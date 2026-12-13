@@ -208,7 +208,7 @@ const STRINGS = {
   daemon_stop: { ar: 'الديمون وقف.', en: 'daemon stopped.' },
   daemon_nothing_due: { ar: 'مفيش حاجة معادها جه.', en: 'nothing is due.' },
   daemon_rescheduled: { ar: '  هتتكرر بكرة: {id} · {at}', en: '  repeats: {id} · {at}' },
-  help_title: { ar: 'HORUS v0.4 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.4 - one agent on top of a gate it cannot open by itself.' }
+  help_title: { ar: 'HORUS v0.6 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.6 - one agent on top of a gate it cannot open by itself.' }
 };
 
 const APPROVAL_WORDS = {

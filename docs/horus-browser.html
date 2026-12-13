@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>HORUS v0.5 — نسخة المتصفح</title>
+<title>HORUS v0.6 — نسخة المتصفح</title>
 <meta name="description" content="نفس نواة HORUS، شغالة في المتصفح: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.">
 <style>
   :root {
@@ -67,7 +67,7 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <h1>HORUS <span>v0.5</span> — نسخة المتصفح</h1>
+    <h1>HORUS <span>v0.6</span> — نسخة المتصفح</h1>
     <p class="sub">نفس النواة اللي بتشتغل في الطرفية، بس في صفحة: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.</p>
     <div class="badges">
       <span class="badge">النواة: <b>src/ زي ما هي</b></span>
@@ -139,6 +139,9 @@
     <ul>
       <li><b>نفس النواة:</b> الملفات تحت <span class="mono">src/</span> و<span class="mono">agent/</span> هي نفسها اللي الـ CLI بيشغلها. اللي اتغير تلات ملفات ربط بس: التوقيع، التخزين، والبريد.</li>
       <li><b>التوقيع هنا HMAC-SHA256</b> بمفتاح جوه الصفحة، مش Ed25519 زي نسخة Node. السبب إن WebCrypto بيوقّع بشكل غير متزامن والمنفذ متزامن. يعني التوقيع بيثبت إن الكبسولة اتولدت من النواة اللي في الصفحة دي، مش إنها جاية من جهاز تاني.</li>
+      <li><b>v0.6 في الطرفية، مش في الصفحة:</b> مفتاح النواة بيتحفظ في ملف (Ed25519) والتقرير بيتوقّع بيه، والسجل بيتربط برأس سلسلة البيتكوين مع أوراق OpenTimestamps، والساعة بترفض لو رجعت لورا. الصفحة ما بتعملش ده: توقيعها HMAC بمفتاح في <span class="mono">localStorage</span>، وما فيهاش شبكة للـ anchor ولا عميل OTS. اللي بيشترك بينهم هو النواة والبوابة والسجل.</li>
+      <li><b>نافذة الموافقة بتطبع القيم الحقيقية:</b> اللي بتشوفه جوه النافذة هو نفس البايتات اللي هتتنفذ، ومعاها بصمة <span class="mono">gate_params_hash</span>، ومحدش بيألّف النص ده غير النواة.</li>
+      <li><b>relay مش شغال في الصفحة دي:</b> <span class="mono">tools/relay.js</span> موجود ومختبر، بس الصفحة المنشورة ما بتوصلوش. تشغيله محتاج سيرفر بتاعك وتوكن.</li>
       <li><b>الإيميل في المتصفح ملف مش إرسال:</b> المتصفح ما بيفتحش socket خام. الرسالة بتتكتب في مخزن الصفحة والنتيجة بتقول <span class="mono">sent:false</span>، وتقدر تنزّلها. الإرسال الحقيقي محتاج relay، والمنفذ جاهز ليه.</li>
       <li><b>البحث الحي محتاج endpoint بـ CORS:</b> الصفحة بتستخدم فهرس العيّنة المرفق. لو حطيت نقطة بحث بترجّع <span class="mono">{"results":[...]}</span> بصلاحية CORS، البحث هيبقى حي.</li>
       <li><b>الحالة على الجهاز ده:</b> السجل والتفويضات في <span class="mono">localStorage</span>. اللي بيمسح بيانات المتصفح بيمسحهم. ده دليل عبث، مش حماية.</li>
@@ -148,7 +151,7 @@
 
   <footer>
     <a href="https://github.com/wael-instinct/horus">المستودع</a> · <a href="./demo.html">العرض القديم</a> · MIT<br>
-    HORUS v0.5 — نموذج مبدئي، مش حد أمني إنتاجي.
+    HORUS v0.6 — نموذج مبدئي، مش حد أمني إنتاجي.
   </footer>
 </div>
 
@@ -3347,7 +3350,7 @@ const STRINGS = {
   daemon_stop: { ar: 'الديمون وقف.', en: 'daemon stopped.' },
   daemon_nothing_due: { ar: 'مفيش حاجة معادها جه.', en: 'nothing is due.' },
   daemon_rescheduled: { ar: '  هتتكرر بكرة: {id} · {at}', en: '  repeats: {id} · {at}' },
-  help_title: { ar: 'HORUS v0.4 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.4 - one agent on top of a gate it cannot open by itself.' }
+  help_title: { ar: 'HORUS v0.6 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.6 - one agent on top of a gate it cannot open by itself.' }
 };
 
 const APPROVAL_WORDS = {
