@@ -1,8 +1,8 @@
 {
   "name": "horus-core",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": false,
-  "description": "HORUS v0.4 - one agent on top of an authority kernel: a live web search and real SMTP mail behind the gate, every risky action waits for the human, and everything lands in a hash-chained ledger",
+  "description": "HORUS v0.5 - one agent on top of an authority kernel: the same gate, ledger and tools in the terminal and in the browser, with a live web search and real SMTP mail in Node",
   "main": "src/pipeline.js",
   "bin": {
     "horus": "./horus"
@@ -10,7 +10,8 @@
   "scripts": {
     "test": "node tests/run.js",
     "demo": "node src/cli-demo.js",
-    "agent": "node agent/cli.js"
+    "agent": "node agent/cli.js",
+    "bundle": "node tools/bundle.js"
   },
   "engines": {
     "node": ">=18"
@@ -18,11 +19,13 @@
   "dependencies": {},
   "license": "MIT",
   "keywords": [
-    "ai-agents",
     "agent-safety",
-    "authorization",
+    "ai-agents",
     "audit-log",
+    "authorization",
+    "browser",
     "ed25519",
+    "webcrypto",
     "zero-dependency"
   ],
   "repository": {

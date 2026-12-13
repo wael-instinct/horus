@@ -1,10 +1,10 @@
-# HORUS v0.4
+# HORUS v0.5
 
-**One agent on top of an authority layer: it plans a task in Arabic or English, searches the live web, sends real email, and every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit. A grant you give once still holds tomorrow, and a registered task runs at its time with nobody at the keyboard.**
+**One agent on top of an authority layer: it plans a task in Arabic or English, searches the live web, sends real email, and every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit. A grant you give once still holds tomorrow, a registered task runs at its time with nobody at the keyboard, and the same core runs in a browser page as well as a terminal.**
 
-[العربية](README.ar.md) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [MIT](LICENSE)
+[العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [MIT](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 84 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 93 tests, all green.
 
 ## Run it in one command
 
@@ -61,7 +61,8 @@ The first two lines say where the search goes and whether the mail really leaves
 The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 84 passed, 0 failed
+node tests/run.js            # 93 passed, 0 failed
+node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
 node examples/quickstart.js  # the smallest run that shows the gate, the refusal and the ledger
 ```
@@ -89,6 +90,42 @@ That is not the only limit. Also true today, and stated here rather than discove
 - **The persisted state is a file on this machine.** `state/grants.json` and `state/ledger.jsonl` survive the process, not the disk. Nothing signs the files individually and nothing replicates them; back them up or lose them.
 - **The hash chain is unkeyed.** It catches an edit anywhere in the history, including an edit made in an earlier run, and a chain that no longer verifies refuses every further append. It does not stop someone who has write access to the file and rewrites the whole thing from scratch: the chain has no secret in it. Signing each event is a later step, and the README will say so when it exists.
 - **The authority object belongs to the human at the terminal**, and the daemon holds the same object the CLI builds. In one process the kernel cannot verify that it came from a person, so "unattended" means "the standing grant decided", not "someone was watching". That is the same limit as above, seen from the other side.
+
+## What v0.5 adds: the same core in a browser
+
+**[Open the browser build](https://wael-instinct.github.io/horus/horus-browser.html)** - one HTML file, no server, no network, and nothing to install.
+
+It is not a mock-up of the pipeline. `tools/bundle.js` reads the require graph from `web/entry.js`, which is the same `agent/agent.js` and the same `src/*` the CLI runs, and swaps exactly three files for their browser counterparts:
+
+| File | Node | Browser | Why |
+| --- | --- | --- | --- |
+| crypto port | `src/adapters/crypto.node.js` (Ed25519) | `src/adapters/crypto.browser.js` (HMAC-SHA256 and a synchronous SHA-256) | WebCrypto signs asynchronously and the port is synchronous |
+| storage port | `agent/storage.node.js` (fs) | `agent/storage.browser.js` (localStorage, memory fallback) | a page has no filesystem |
+| mail transport | `agent/mailer.smtp.js` (net, tls) | `web/mailer.none.js` | a page cannot open a raw socket |
+
+Everything else is the same code: the risk table, the policy and risk engines, the kernel, the signed capsule, the six gateway checks, the verification levels, the four tools, the planners, the approval queue, the standing grants and the hash-chained ledger. A test runs the same request through the page's bundle and through the Node agent and asserts that both write the same ledger events in the same order.
+
+What the page does:
+
+- a request box, in Arabic or English, with the scripted planner (a model key in a public page would be a published key, so the page does not offer one);
+- the plan, printed step by step with each step's risk level;
+- a real gate: the R3 send opens a dialog with the action, its parameters and the reason, and nothing runs until you press the button;
+- the results with their verification level, and the final status;
+- the ledger as a table with the chain's head, a **verify** button that recomputes the whole chain, and an **export** button that downloads the same JSON the CLI writes;
+- standing grants: create one with a name, actions, budget and expiry, run a task unattended under it, and see anything outside it waiting in a queue with approve and deny;
+- the state lives in `localStorage`, so a grant survives a reload. A test creates the grant in one page and runs a gated step under it in a fresh one.
+
+### What is different in the page, and what that costs
+
+The page says this about itself, and so does the README:
+
+- **The signature is HMAC-SHA256, not Ed25519.** WebCrypto can sign with Ed25519 but only asynchronously, and the crypto port is synchronous by design. The MAC proves the capsule was minted by the kernel object in this page and that no field of it changed. It does not prove the capsule came from somewhere else, because the verifying key is the same secret. A capsule from one page is refused by another page's kernel, and a capsule with an edited field is refused, both by test. Closing that gap properly needs the async signing path written down in `docs/runtime-port.md`.
+- **Email writes a message, it does not send.** A page cannot open a TCP socket, so `email.send` composes the real RFC 5322 message, keeps it in the page's store, offers it for download, and the result says `sent: false`. The seam is one factory in `agent/mailer.js`: a browser build points it at a relay that accepts `{ from, to, raw }`. Until that relay exists, the honest answer is a file, not a fake success.
+- **Search is the bundled sample index.** The live search needs `fetch` to a CORS-enabled endpoint, and DuckDuckGo's HTML endpoint is not one. The provider seam is the same one the CLI uses, so a CORS-enabled endpoint makes the page's search live with no change to the tool.
+- **The store belongs to the browser.** `localStorage` on this device: it survives a reload, not a cleared profile, and anyone with the device can read it. Tamper evidence, not tamper proofing.
+- **Pi Browser is untested.** The page has no external assets and nothing a webview cannot do, and that is the whole of the Pi claim today. Nobody has opened it inside Pi Browser and said so, so the README does not claim it.
+
+`node tools/bundle.js` rebuilds the page from the sources: 37 modules, one file, about 240 KB, no dependencies. The bundler refuses to emit anything if the graph reaches a Node built-in, so the port stays real instead of quietly breaking at runtime.
 
 ## What v0.4 adds: the tools reach the world
 
@@ -406,11 +443,12 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (84 in total)
+## The other tests (93 in total)
 
 - **PERSIST (4)**: a grant created in one process still holds in the next one, with its scope, conditions, budget, spent uses and expiry, and still covers the step it names; the ledger is one chain across two runs and the second run's export carries the first; an edit in an earlier run is caught at its sequence number and the next start refuses to append; two processes appending 20 events each produce 40 events in one contiguous chain.
 - **SCHEDULE (5)**: a task fires at its time with nobody at the keyboard and the console says what ran; a scheduled run queues the step outside its grant instead of blocking, and never asks a person a question; a task whose time passed while the daemon was down runs exactly once on the next start; a run interrupted by a dead daemon is reported and never silently repeated; register, list and remove survive the process, and a time is parsed rather than guessed.
 - **AGENT (14)**: a full scripted task from plan to verified ledger; a `no` that stops the task and leaves no message; Arabic output in Arabic and English in English with the identical machine structure; a refusal in the request's language with an English code; no tool outside the gateway; the model used only with a key and the key never in the ledger or the output; a model proposing an unknown action refused by the kernel; the registry as the extension point; an unattended run under a grant; a breached condition refusing (ceiling, target, expiry); a grant that an agent cannot create, cannot cover R4, and cannot be written without an expiry; a request with no recipient; the schedule time computed; an edited export failing its own check.
+- **BROWSER (9)**: the page is one self-contained file and its bundle defines the core; its SHA-256 matches Node byte for byte including Arabic, and its ids are random; a full task in the page produces the same ledger events in the same order as the Node agent; a `no` at the gate stops the task and the refusal is recorded; an edited capsule is refused and another page's kernel cannot mint for this one; an edit to an earlier event breaks the chain at its sequence number; a grant created in one page still covers a gated step after a reload, without asking the dialog again; the mail tool writes a real message and reports `sent:false`; and the bundle carries no Node built-in while the bundler refuses one.
 - **TOOLS (12)**: the search parser reads a page captured from a real DuckDuckGo response, unwraps the redirect links and drops the ads; a page with nothing parseable throws instead of reporting an empty world; Brave sends the key in a header and never echoes it; the library default stays offline and the command line default is the live web; an Arabic subject is encoded as an RFC 2047 word, the body decodes back byte for byte, and a newline in a subject cannot become a header; a real SMTP server receives the message and the ledger records it; AUTH PLAIN logs in for real and the password never reaches the result, the transcript or the ledger; a refused recipient fails the step and nothing is reported as sent; STARTTLS is taken when offered, with EHLO again after the upgrade; with no server the result says `sent:false`; and the network seam is three files while the core still reaches none of it.
 - **RUNTIME (5)**: the core reaches no Node built-in and the crypto port is the only binding; the signing key and the port are reachable from exactly the right files; the agent touches the filesystem in one file and the network only where it is meant to; nothing knows a blockchain exists; the package stays dependency-free.
 - **INTENT**: a request in Arabic and its English pair produce the same plan, archiving is understood in both languages and stays R2, an unknown request fails closed with `NO_STEPS`, and an English request walks the full path from the R3 gate to `COMPLETED`.
@@ -440,7 +478,8 @@ Say it plainly, because a security tool that oversells itself is worse than none
 - **V3 is not always real.** If a tool registers no `independentVerify`, verification fails (fail closed) instead of pretending it verified.
 - **Idempotency is in memory.** It stops duplicates inside one process; a restart forgets.
 - **The key is in memory.** No vault, no rotation, no hardware-backed signing.
-- **A browser build does not exist yet.** The seams are there and tested; the implementation is not.
+- **The browser build is a prototype of the same prototype.** Its signature is a MAC rather than Ed25519, its mail writes a file instead of sending, its search is the bundled index until a CORS endpoint is configured, and its state is one browser's `localStorage`. It proves the core ports without a rewrite; it is not a hardened build.
+- **Pi Browser is untested.** The page needs nothing a webview cannot do, but nobody has opened it inside Pi Browser and said so.
 - **No pricing, no invoices, no licence server.**
 
 ## Repository layout
@@ -461,6 +500,12 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `agent/mailer.js` | the mail seam: composes the RFC 5322 message, picks the transport, and holds no socket |
 | `agent/mailer.smtp.js` | the SMTP client on `net` and `tls`: STARTTLS, AUTH, dot-stuffing, the server's own reply |
 | `agent/text.js` | the small runtime-agnostic text helpers the search and the mail share (entities, base64) |
+| `agent/storage.browser.js` | the storage port over localStorage, with a memory fallback |
+| `src/adapters/crypto.browser.js` | the crypto port in a page: synchronous SHA-256, HMAC-SHA256 signatures |
+| `web/entry.js` | the browser entry point: the same agent, wired to the browser adapters |
+| `web/page.template.html` | the page: request, gate dialog, ledger, grants and queue |
+| `tools/bundle.js` | the dependency-free bundler that writes `docs/horus-browser.html` |
+| `docs/horus-browser.html` | the browser build itself: the generated page, served by GitHub Pages |
 | `agent/report.js` | the report and the email body, in the request's language |
 | `agent/approval.js` | the terminal prompt, and a scripted channel for the tests |
 | `agent/queue.js` | the approval queue: what waits for a human, in a JSON file |
@@ -487,7 +532,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-live-search.txt`, `docs/run-smtp.txt`, `docs/run-automation.txt`, `docs/run-daemon.txt` | real console output: both languages, the live search, a real SMTP delivery opened on the server, the automation walkthrough, and the daemon firing a task |
 | `docs/runtime-port.md` | what a browser port has to implement |
 | `docs/demo.html` | the single-file Arabic demo page, live at https://wael-instinct.github.io/horus/demo.html |
-| `tests/` | the 84 tests, with a runner that needs nothing, and a real SMTP server for the mail tests |
+| `tests/` | the 93 tests, with a runner that needs nothing, a real SMTP server for the mail tests, and a sandbox that runs the browser bundle |
 
 ## Contributing
 

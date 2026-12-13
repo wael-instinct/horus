@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HORUS v0.5 — نسخة المتصفح</title>
+<meta name="description" content="نفس نواة HORUS، شغالة في المتصفح: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.">
+<style>
+  :root {
+    --bg: #0f1420; --card: #171e2d; --card2: #1e2739; --line: #2a3548;
+    --ink: #e8edf6; --muted: #93a1b8; --accent: #4da3ff; --ok: #35c48b; --warn: #f0b429; --bad: #ef6461;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; line-height: 1.65; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 18px 14px 60px; }
+  header.top { padding: 6px 0 14px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .2px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 13px; margin: 0; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .badge { font-size: 11px; border: 1px solid var(--line); background: var(--card); color: var(--muted); padding: 3px 8px; border-radius: 999px; }
+  .badge b { color: var(--ink); font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .card h2 small { color: var(--muted); font-weight: 400; font-size: 11px; }
+  textarea, input, select { width: 100%; background: #0c111b; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-family: inherit; font-size: 14px; }
+  textarea { min-height: 74px; resize: vertical; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .row > * { flex: 1 1 120px; }
+  button { font-family: inherit; font-size: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--card2); color: var(--ink); padding: 9px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #06111f; font-weight: 700; }
+  button.ghost { background: transparent; }
+  button.danger { color: var(--bad); border-color: #4a2a2f; }
+  button:disabled { opacity: .55; cursor: default; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { font-size: 12px; padding: 5px 9px; border-radius: 999px; background: #0c111b; border: 1px solid var(--line); color: var(--muted); cursor: pointer; }
+  pre.log { background: #0b0f18; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; min-height: 60px; max-height: 420px; overflow: auto; direction: ltr; text-align: left; }
+  pre.log.ar { direction: rtl; text-align: right; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); }
+  .status.ok { color: var(--ok); border-color: #1e4636; background: #10251d; }
+  .status.bad { color: var(--bad); border-color: #4a2a2f; background: #241416; }
+  .status.warn { color: var(--warn); border-color: #4a3d1a; background: #241f10; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; }
+  td.mono, .mono { font-family: var(--mono); direction: ltr; text-align: left; }
+  .tablewrap { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
+  .note { color: var(--muted); font-size: 12px; }
+  .note b { color: var(--ink); }
+  .honest { border: 1px dashed #3a4560; }
+  .honest ul { margin: 8px 0 0; padding-inline-start: 18px; color: var(--muted); font-size: 12.5px; }
+  .honest li { margin-bottom: 6px; }
+  .modal { position: fixed; inset: 0; background: rgba(6, 10, 18, .78); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 20; }
+  .modal.on { display: flex; }
+  .modal .box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; max-width: 560px; width: 100%; padding: 16px; max-height: 90vh; overflow: auto; }
+  .modal h3 { margin: 0 0 8px; font-size: 16px; color: var(--warn); }
+  .modal pre { background: #0b0f18; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; direction: ltr; text-align: left; }
+  .modal .acts { display: flex; gap: 8px; margin-top: 12px; }
+  .modal .acts button { flex: 1; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 22px; line-height: 1.9; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>HORUS <span>v0.5</span> — نسخة المتصفح</h1>
+    <p class="sub">نفس النواة اللي بتشتغل في الطرفية، بس في صفحة: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.</p>
+    <div class="badges">
+      <span class="badge">النواة: <b>src/ زي ما هي</b></span>
+      <span class="badge">التوقيع: <b id="alg">hmac-sha256</b></span>
+      <span class="badge">التخزين: <b id="store">…</b></span>
+      <span class="badge">المخطط: <b>scripted</b></span>
+    </div>
+  </header>
+
+  <section class="card">
+    <h2>الطلب <small>اكتب اللي عايزه بالعربي أو بالإنجليزي</small></h2>
+    <textarea id="request" placeholder="ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com"></textarea>
+    <div class="chips">
+      <span class="chip" data-req="ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com">عربي: بحث + تقرير + إرسال</span>
+      <span class="chip" data-req="search for AI agent governance, write a report and email it to demo@example.com">English: search, report, send</span>
+      <span class="chip" data-req="ابحث عن حوكمة الوكلاء واكتب تقرير">عربي: من غير إرسال</span>
+    </div>
+    <div class="row">
+      <button class="primary" id="run">شغّل</button>
+      <button class="ghost" id="clear-log">نضّف الخرج</button>
+    </div>
+    <p class="note" id="run-note">الخطوات اللي فيها خطر بتقف وتستنى موافقتك في نافذة. السكوت مش موافقة.</p>
+  </section>
+
+  <section class="card">
+    <h2>الخطة والتنفيذ <small>خرج الوكيل زي ما هو</small></h2>
+    <pre class="log" id="log">جاهز. اكتب طلب واضغط شغّل.</pre>
+  </section>
+
+  <section class="card">
+    <h2>السجل <small>سلسلة تجزئة واحدة على كل تشغيل</small></h2>
+    <div class="row" style="align-items:center">
+      <span id="chain-status" class="status warn">لسه مفيش أحداث</span>
+      <button class="ghost" id="verify">تحقق من السلسلة</button>
+      <button class="ghost" id="export">نزّل نسخة</button>
+      <button class="ghost danger" id="reset">امسح الحالة</button>
+    </div>
+    <div class="tablewrap" style="margin-top:10px">
+      <table>
+        <thead><tr><th>#</th><th>الحدث</th><th>الإجراء</th><th>التجزئة</th></tr></thead>
+        <tbody id="ledger-body"><tr><td colspan="4" class="empty">مفيش أحداث لسه.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>التفويضات القائمة <small>تفويض ضيق بتاريخ انتهاء، بيعيش بعد ما تقفل الصفحة</small></h2>
+    <div class="row">
+      <input id="grant-id" placeholder="اسم التفويض (مثال: morning-summary)">
+      <input id="grant-days" type="number" min="1" max="365" value="7" title="أيام">
+      <input id="grant-uses" type="number" min="1" max="100" value="7" title="أقصى استخدام">
+    </div>
+    <div class="chips" id="grant-actions">
+      <label class="chip"><input type="checkbox" value="web.search" checked> web.search</label>
+      <label class="chip"><input type="checkbox" value="files.write" checked> files.write</label>
+      <label class="chip"><input type="checkbox" value="email.send"> email.send</label>
+    </div>
+    <div class="row">
+      <button class="ghost" id="grant-create">أنشئ تفويض</button>
+      <button class="ghost" id="run-unattended">شغّل من غير إنسان تحت التفويض</button>
+    </div>
+    <div id="grants" class="note" style="margin-top:10px">مفيش تفويضات.</div>
+    <h2 style="margin-top:16px">الطابور <small>اللي برّه التفويض بيستنى هنا</small></h2>
+    <div id="queue" class="note">الطابور فاضي.</div>
+  </section>
+
+  <section class="card honest">
+    <h2>اللي الصفحة دي بتعمله واللي ما بتعملوش</h2>
+    <ul>
+      <li><b>نفس النواة:</b> الملفات تحت <span class="mono">src/</span> و<span class="mono">agent/</span> هي نفسها اللي الـ CLI بيشغلها. اللي اتغير تلات ملفات ربط بس: التوقيع، التخزين، والبريد.</li>
+      <li><b>التوقيع هنا HMAC-SHA256</b> بمفتاح جوه الصفحة، مش Ed25519 زي نسخة Node. السبب إن WebCrypto بيوقّع بشكل غير متزامن والمنفذ متزامن. يعني التوقيع بيثبت إن الكبسولة اتولدت من النواة اللي في الصفحة دي، مش إنها جاية من جهاز تاني.</li>
+      <li><b>الإيميل في المتصفح ملف مش إرسال:</b> المتصفح ما بيفتحش socket خام. الرسالة بتتكتب في مخزن الصفحة والنتيجة بتقول <span class="mono">sent:false</span>، وتقدر تنزّلها. الإرسال الحقيقي محتاج relay، والمنفذ جاهز ليه.</li>
+      <li><b>البحث الحي محتاج endpoint بـ CORS:</b> الصفحة بتستخدم فهرس العيّنة المرفق. لو حطيت نقطة بحث بترجّع <span class="mono">{"results":[...]}</span> بصلاحية CORS، البحث هيبقى حي.</li>
+      <li><b>الحالة على الجهاز ده:</b> السجل والتفويضات في <span class="mono">localStorage</span>. اللي بيمسح بيانات المتصفح بيمسحهم. ده دليل عبث، مش حماية.</li>
+      <li><b>مفيش Pi ولا بلوكتشين:</b> النواة ما تعرفش إن فيهم حاجة. الصفحة بتشتغل في Pi Browser زي أي متصفح.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <a href="https://github.com/wael-instinct/horus">المستودع</a> · <a href="./demo.html">العرض القديم</a> · MIT<br>
+    HORUS v0.5 — نموذج مبدئي، مش حد أمني إنتاجي.
+  </footer>
+</div>
+
+<div class="modal" id="gate">
+  <div class="box">
+    <h3>مطلوب موافقة بشرية</h3>
+    <p class="note" id="gate-why">الوكيل عايز يعمل خطوة باسمك.</p>
+    <pre id="gate-lines"></pre>
+    <div class="acts">
+      <button class="primary" id="gate-yes">أوافق</button>
+      <button class="danger" id="gate-no">أرفض</button>
+    </div>
+  </div>
+</div>
+
+<!--BUNDLE-->
+<script>
+(function () {
+  'use strict';
+  var H = window.HorusBrowser;
+  if (!H) { document.getElementById('log').textContent = 'الحزمة ما اتحملتش.'; return; }
+
+  var AUTHORITY = { kind: 'human', userId: 'user-browser' };
+  var logEl = document.getElementById('log');
+  var chainEl = document.getElementById('chain-status');
+  var ledgerBody = document.getElementById('ledger-body');
+  var running = false;
+
+  document.getElementById('alg').textContent = H.port.algorithm || H.port.name;
+  document.getElementById('store').textContent = H.storage.persistent ? 'localStorage' : 'memory';
+
+  function append(line) {
+    if (logEl.dataset.fresh !== '1') { logEl.textContent = ''; logEl.dataset.fresh = '1'; }
+    logEl.textContent += (logEl.textContent ? '\n' : '') + line;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // The approval channel. The agent asks; a person answers. No answer, no execution.
+  var approval = {
+    ask: function (view) {
+      return new Promise(function (resolve) {
+        var modal = document.getElementById('gate');
+        document.getElementById('gate-lines').textContent = (view && view.lines ? view.lines.join('\n') : '');
+        document.getElementById('gate-why').textContent = (view && view.prompt) || '';
+        modal.classList.add('on');
+        function close(answer) {
+          modal.classList.remove('on');
+          document.getElementById('gate-yes').onclick = null;
+          document.getElementById('gate-no').onclick = null;
+          resolve(answer);
+        }
+        document.getElementById('gate-yes').onclick = function () { close(true); };
+        document.getElementById('gate-no').onclick = function () { close(false); };
+      });
+    }
+  };
+
+  var agent = H.createAgent({
+    approval: approval,
+    out: append,
+    searchProvider: 'offline'
+  });
+
+  function setStatus(kind, text) {
+    chainEl.className = 'status ' + kind;
+    chainEl.textContent = text;
+  }
+
+  function renderLedger() {
+    var events = agent.horus.ledger.list();
+    var chain = agent.horus.ledger.verifyChain();
+    ledgerBody.innerHTML = '';
+    if (events.length === 0) {
+      ledgerBody.innerHTML = '<tr><td colspan="4" class="empty">مفيش أحداث لسه.</td></tr>';
+      setStatus('warn', 'لسه مفيش أحداث');
+      return;
+    }
+    events.slice().reverse().forEach(function (event) {
+      var row = document.createElement('tr');
+      var action = (event.data && (event.data.action || (event.data.steps ? 'steps:' + event.data.steps.length : ''))) || '';
+      row.innerHTML = '<td class="mono">' + event.seq + '</td>' +
+        '<td class="mono">' + String(event.type) + '</td>' +
+        '<td class="mono">' + String(action) + '</td>' +
+        '<td class="mono">' + String(event.hash || '').slice(0, 12) + '</td>';
+      ledgerBody.appendChild(row);
+    });
+    if (chain.ok) setStatus('ok', events.length + ' حدث · السلسلة سليمة · ' + String(chain.head || '').slice(0, 10));
+    else setStatus('bad', 'السلسلة مكسورة عند ' + chain.seq + ' · ' + (chain.reason || ''));
+  }
+
+  function renderGrants() {
+    var grants = agent.horus.kernel.listStandingGrants();
+    var box = document.getElementById('grants');
+    if (!grants.length) { box.innerHTML = 'مفيش تفويضات.'; return; }
+    box.innerHTML = grants.map(function (grant) {
+      return '<div class="mono" style="margin:4px 0">' + grant.id + ' · ' + grant.actions.join(',') +
+        ' · ' + grant.spent + '/' + grant.budget.maxUses + ' · ينتهي ' + String(grant.expiresAt).slice(0, 10) +
+        (grant.revokedAt ? ' · ملغي' : '') + '</div>';
+    }).join('');
+  }
+
+  function renderQueue() {
+    var items = agent.listQueue();
+    var box = document.getElementById('queue');
+    if (!items.length) { box.innerHTML = 'الطابور فاضي.'; return; }
+    box.innerHTML = items.map(function (item) {
+      return '<div style="margin:6px 0;border-bottom:1px solid #2a3548;padding-bottom:6px">' +
+        '<span class="mono">' + item.id + '</span> · ' + (item.capability || '-') + ' · ' + (item.steps || []).length + ' خطوة' +
+        '<div style="margin-top:4px"><button class="ghost" data-approve="' + item.id + '">وافق</button> ' +
+        '<button class="ghost danger" data-deny="' + item.id + '">ارفض</button></div></div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('[data-approve]'), function (btn) {
+      btn.onclick = async function () {
+        btn.disabled = true;
+        try { await agent.approveQueued(btn.getAttribute('data-approve'), { authority: AUTHORITY }); }
+        catch (err) { append('خطأ: ' + (err && err.message ? err.message : err)); }
+        renderLedger(); renderQueue();
+      };
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-deny]'), function (btn) {
+      btn.onclick = function () {
+        try { agent.denyQueued(btn.getAttribute('data-deny'), { authority: AUTHORITY }); }
+        catch (err) { append('خطأ: ' + (err && err.message ? err.message : err)); }
+        renderLedger(); renderQueue();
+      };
+    });
+  }
+
+  async function run(request, unattended, capability) {
+    if (running) return;
+    if (!request) { append('اكتب طلب الأول.'); return; }
+    running = true;
+    document.getElementById('run').disabled = true;
+    try {
+      var result = await agent.run({
+        request: request,
+        authority: AUTHORITY,
+        unattended: Boolean(unattended),
+        capability: capability || null
+      });
+      append('');
+      append('الحالة: ' + (result && result.status ? result.status : '?') + ' · السلسلة: ' + (result && result.chain && result.chain.ok ? 'سليمة' : '—'));
+    } catch (err) {
+      append('فشل: ' + (err && err.message ? err.message : err));
+    } finally {
+      running = false;
+      document.getElementById('run').disabled = false;
+      renderLedger(); renderGrants(); renderQueue();
+    }
+  }
+
+  document.getElementById('run').onclick = function () {
+    run(document.getElementById('request').value.trim(), false, null);
+  };
+
+  document.getElementById('clear-log').onclick = function () {
+    logEl.textContent = 'جاهز.';
+    logEl.dataset.fresh = '0';
+  };
+
+  Array.prototype.forEach.call(document.querySelectorAll('.chip[data-req]'), function (chip) {
+    chip.onclick = function () { document.getElementById('request').value = chip.getAttribute('data-req'); };
+  });
+
+  document.getElementById('verify').onclick = function () {
+    var chain = agent.horus.ledger.verifyChain();
+    renderLedger();
+    append('');
+    append(chain.ok
+      ? 'السلسلة سليمة · ' + chain.length + ' حدث · آخر تجزئة ' + String(chain.head || '').slice(0, 16)
+      : 'السلسلة مكسورة عند ' + chain.seq + ' · ' + (chain.reason || ''));
+  };
+
+  document.getElementById('export').onclick = function () {
+    var chain = agent.horus.ledger.verifyChain();
+    var payload = { exportedAt: new Date().toISOString(), chain: chain, events: agent.horus.ledger.list() };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'horus-ledger-' + Date.now() + '.json';
+    link.click();
+    setTimeout(function () { URL.revokeObjectURL(link.href); }, 2000);
+  };
+
+  document.getElementById('reset').onclick = function () {
+    if (!window.confirm('ده هيمسح السجل والتفويضات والطابور من المتصفح. متأكد؟')) return;
+    var paths = ['/workspace/state/ledger.jsonl', '/workspace/state/grants.json', '/workspace/state/schedule.json', '/workspace/queue.json'];
+    paths.forEach(function (path) { try { H.storage.remove(path); } catch (err) {} });
+    agent = H.createAgent({ approval: approval, out: append, searchProvider: 'offline' });
+    logEl.textContent = 'الحالة اتمسحت.';
+    logEl.dataset.fresh = '0';
+    renderLedger(); renderGrants(); renderQueue();
+  };
+
+  document.getElementById('grant-create').onclick = function () {
+    var id = (document.getElementById('grant-id').value || '').trim();
+    if (!id) { append('اكتب اسم للتفويض الأول.'); return; }
+    var actions = Array.prototype.slice.call(document.querySelectorAll('#grant-actions input:checked')).map(function (input) { return input.value; });
+    if (!actions.length) { append('اختار إجراء واحد على الأقل.'); return; }
+    var days = Math.max(1, Math.min(365, Number(document.getElementById('grant-days').value) || 7));
+    var maxUses = Math.max(1, Math.min(100, Number(document.getElementById('grant-uses').value) || 7));
+    try {
+      agent.createStandingGrant({
+        id: id,
+        capability: id,
+        actions: actions,
+        params: {},
+        budget: { maxUses: maxUses, perDay: 1 },
+        expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+        note: 'created in the browser page',
+        authority: AUTHORITY,
+        lang: 'ar'
+      });
+    } catch (err) {
+      append('رفض: ' + (err && err.message ? err.message : err));
+    }
+    renderLedger(); renderGrants();
+  };
+
+  document.getElementById('run-unattended').onclick = function () {
+    var id = (document.getElementById('grant-id').value || '').trim();
+    if (!id) { append('اكتب اسم التفويض اللي عايز تشغّل تحته.'); return; }
+    run(document.getElementById('request').value.trim(), true, id);
+  };
+
+  renderLedger(); renderGrants(); renderQueue();
+})();
+</script>
+</body>
+</html>

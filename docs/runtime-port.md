@@ -28,6 +28,27 @@ Note what a browser cannot do here: a browser cannot open a raw TCP socket, so a
 cannot speak SMTP itself. It has to hand the composed message to an HTTP relay. That is a real
 difference from the Node build, and the README says so rather than implying the two are identical.
 
+## What v0.5 actually ships
+
+The three ports have browser implementations now, and the page at `docs/horus-browser.html` runs the
+same core through them:
+
+| Port | Browser file | What it does | What it gives up |
+| --- | --- | --- | --- |
+| crypto | `src/adapters/crypto.browser.js` | synchronous SHA-256 in JavaScript, `crypto.getRandomValues` for ids, HMAC-SHA256 for the capsule | the signature is a MAC, so the verifier holds the signing secret; Ed25519 needs the async path below |
+| storage | `agent/storage.browser.js` | `localStorage` with a memory fallback, same contract, `withLock` is a plain call | no cross-process lock, because a page has one thread; the store belongs to one browser |
+| mail | `web/mailer.none.js` | throws, so the mail tool uses its file transport and says `sent:false` | no SMTP: a page cannot open a raw socket |
+
+`tools/bundle.js` swaps exactly those three files into the require graph and writes one HTML file. It
+refuses to emit a bundle if the graph reaches a Node built-in, which is what keeps the port honest
+rather than hopeful. `tests/browser.test.js` runs the emitted bundle in a sandbox and compares its
+ledger events with the Node agent's for the same request.
+
+The mail seam is the one that still has an unimplemented half: `agent/mailer.js` takes its socket
+work from one factory, so a browser build points that factory at a `fetch` to a relay that accepts
+`{ from, to, raw }`. That relay does not exist in this repository, and the page says so instead of
+pretending a file was delivered.
+
 ## The crypto contract
 
 Seven functions. Nothing in `src/` calls anything else for a hash, an id or a signature.
