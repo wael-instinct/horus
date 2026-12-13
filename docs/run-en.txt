@@ -1,0 +1,33 @@
+mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
+request: search for AI agent governance, write a report and email it to demo@example.com
+
+stage 1: gather sources
+plan (1 step):
+  1. web.search  R0 · approval: none · why: gather sources about the request before writing anything
+executing through the gateway:
+  [1/1] web.search  OK (V1) — 3 sources
+
+stage 2: write and act
+plan (2 steps):
+  1. files.write  R1 · approval: policy · why: save the report inside the task space, not outside it
+  2. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
+
+--- APPROVAL REQUIRED ---
+the agent wants to do this as you:
+action: email.send   (R3 · explicit approval)
+  to: demo@example.com
+  subject: Summary: AI agent governance
+  body: Hello, Here is the summary you asked for: search for AI agent governance, write a report and email it to demo@example.com Key points: - Authority, not autonomy: what an agent may do without asking — An agent that can mint its own permissio…
+why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
+nothing has run. your answer decides: yes runs it, no is recorded and stops the task.
+approve? [y/N] 
+y
+  approval recorded: apr-0c719f5dd0530a57 (channel: cli)
+executing through the gateway:
+  [1/2] files.write  OK (V4) — runs/run-a7d531be/report.md (2042 bytes)
+  [2/2] email.send  OK (V4) — to demo@example.com · msg-bb443daa3de0 (a file in outbox, no network)
+
+status: COMPLETED · done
+
+ledger: 30 events · chain ok · head 436423955e189c53
+ledger exported: .horus-workspace/runs/run-a7d531be/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace/runs/run-a7d531be/ledger.json

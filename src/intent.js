@@ -74,7 +74,30 @@ function createPlanningEngine() {
     }
     return { intent: intent.intent, steps };
   }
-  return { plan };
+
+  // v0.2: adopt a plan an agent built. The plan is data, not authority: this keeps only the two
+  // fields a step may have, rejects wildcards and non-object params, and hands the result to the
+  // same kernel. Nothing here can widen what the gate will allow.
+  function adopt(steps) {
+    if (!Array.isArray(steps) || steps.length === 0) throw new Error('NO_STEPS: the planner produced no steps');
+    const adopted = [];
+    for (const step of steps) {
+      if (!step || typeof step.action !== 'string' || !step.action) throw new Error('PLAN_INVALID: a step has no action');
+      if (step.action.includes('*')) throw new Error('PLAN_INVALID: wildcards are not allowed in actions');
+      const raw = step.params === undefined || step.params === null ? {} : step.params;
+      if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('PLAN_INVALID: params must be an object for ' + step.action);
+      let params;
+      try {
+        params = JSON.parse(JSON.stringify(raw));
+      } catch (err) {
+        throw new Error('PLAN_INVALID: params are not plain JSON for ' + step.action);
+      }
+      adopted.push({ action: step.action, params, origin: 'planner' });
+    }
+    return { intent: 'agent-plan', steps: adopted };
+  }
+
+  return { plan, adopt };
 }
 
 module.exports = { createIntentEngine, createPlanningEngine, RULES_AR, RULES_EN };

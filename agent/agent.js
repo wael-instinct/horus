@@ -1,0 +1,515 @@
+'use strict';
+// One agent, on top of the gate. He takes a request in Arabic or in English, plans it, and then
+// every single tool call goes through the Execution Gateway of Core v1. There is no other path to
+// a tool in this file: no handler is ever called directly, and the registry refuses a call that
+// does not carry a gateway ticket.
+//
+// The agent proposes. The kernel signs. The gateway checks every call. The ledger records
+// everything. If the human says no, the task stops and the refusal is in the ledger.
+const { createHorus } = require('../src/pipeline');
+const { RISK_TABLE } = require('../src/contracts');
+const { verifyChain } = require('../src/ledger');
+const port = require('../src/crypto-port');
+const storage = require('./storage');
+const { createAgentTools } = require('./tools');
+const { createSearch } = require('./search');
+const { createModelClient } = require('./model');
+const { createQueue } = require('./queue');
+const { createScriptedPlanner, createModelPlanner } = require('./planner');
+const { t, approvalWord, stepWord, policyReason, errorText, detectLang } = require('./i18n');
+
+const AGENT_ID = 'agent-horus';
+
+// The state code stays English (it is machine-readable); the gloss is for the person reading.
+const STATUS_GLOSS = {
+  COMPLETED: { ar: 'خلصت', en: 'done' },
+  REJECTED: { ar: 'مرفوضة', en: 'refused' },
+  QUEUED: { ar: 'مستنية موافقتك', en: 'waiting for you' },
+  FAILED: { ar: 'فشلت', en: 'failed' },
+  REFUSED: { ar: 'مرفوضة قبل التنفيذ', en: 'refused before running' }
+};
+
+function clip(text, max) {
+  const value = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim();
+  return value.length > max ? value.slice(0, max - 1) + '…' : value;
+}
+
+function createAgent(opts) {
+  const options = opts || {};
+  const userId = options.userId || 'user-wael';
+  const out = options.out || ((line) => console.log(line));
+  const env = options.env || (typeof process !== 'undefined' ? process.env : {});
+  const workspace = storage.resolve(options.workspace || '.horus-workspace', '.');
+  const search = options.search || createSearch({ env });
+  const modelClient = options.model || createModelClient({ env });
+  const tools = createAgentTools({ workspace, search, extraTools: options.extraTools });
+  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now });
+  const queue = options.queue || createQueue({ file: storage.resolve(workspace, 'queue.json'), now: options.now });
+  const approval = options.approval || null;
+  const agentId = options.agentId || AGENT_ID;
+  const runsDir = storage.resolve(workspace, 'runs');
+  storage.mkdirp(runsDir);
+
+  function riskOf(action) {
+    const tool = tools.registry.get(action);
+    return tool ? tool.riskLevel : null;
+  }
+
+  function approvalOf(action) {
+    const level = riskOf(action);
+    return level && RISK_TABLE[level] ? RISK_TABLE[level].approval : 'NONE';
+  }
+
+  function choosePlanner(mode) {
+    const wanted = mode || options.mode || 'auto';
+    if (wanted === 'scripted') return { planner: createScriptedPlanner(), forced: true };
+    if (wanted === 'model') {
+      if (!modelClient.configured()) throw new Error('MODEL_KEY_MISSING: --model needs HORUS_MODEL_KEY (or OPENAI_API_KEY)');
+      return { planner: createModelPlanner({ client: modelClient, registry: tools.registry }), forced: false };
+    }
+    if (modelClient.configured()) {
+      return { planner: createModelPlanner({ client: modelClient, registry: tools.registry }), forced: false };
+    }
+    return { planner: createScriptedPlanner(), forced: false };
+  }
+
+  function modeLine(lang, planner, forced) {
+    if (planner.mode === 'model') {
+      const info = modelClient.describe();
+      return t(lang, 'mode_model', { baseUrl: info.baseUrl, model: info.model });
+    }
+    return t(lang, forced && modelClient.configured() ? 'mode_forced_scripted' : 'mode_scripted');
+  }
+
+  function planLines(lang, steps) {
+    const lines = [t(lang, steps.length === 1 ? 'plan_heading_one' : 'plan_heading', { n: steps.length })];
+    steps.forEach((step, index) => {
+      lines.push(t(lang, 'step_line', {
+        i: index + 1,
+        action: step.action,
+        risk: riskOf(step.action) || '?',
+        approval: approvalWord(lang, approvalOf(step.action)),
+        why: step.why || stepWord(lang, step.action)
+      }));
+    });
+    return lines;
+  }
+
+  function gateLines(lang, gate, step) {
+    const level = gate.riskLevel;
+    const kind = gate.approvalKind || approvalOf(gate.action);
+    const lines = [
+      '',
+      t(lang, 'gate_heading'),
+      t(lang, 'gate_wants'),
+      t(lang, 'gate_action', { action: gate.action, risk: level || '?', approval: approvalWord(lang, kind) })
+    ];
+    const params = (step && step.params) || {};
+    for (const [name, value] of Object.entries(params)) {
+      lines.push(t(lang, 'gate_param', { name, value: clip(value, 240) }));
+    }
+    lines.push(t(lang, 'gate_why', { why: (step && step.why) || stepWord(lang, gate.action) }));
+    const policyText = policyReason(lang, gate.code);
+    if (policyText) lines.push(t(lang, 'gate_policy', { reason: policyText, code: gate.code || '' }));
+    lines.push(t(lang, 'gate_wait'));
+    return lines;
+  }
+
+  function detailFor(lang, action, outcome) {
+    const data = (outcome && outcome.result && outcome.result.data) || null;
+    if (!data) return '';
+    if (action === 'web.search') {
+      const count = (data.results || []).length;
+      const key = count === 1 ? 'results_found_one' : (count === 2 ? 'results_found_two' : 'results_found');
+      return t(lang, key, { n: count });
+    }
+    if (action === 'files.write') return t(lang, 'wrote_file', { path: data.path, bytes: data.bytes });
+    if (action === 'files.read') return t(lang, 'read_file', { path: data.path, bytes: data.bytes });
+    if (action === 'email.send') return t(lang, 'sent_mail', { to: data.to, messageId: data.messageId });
+    return '';
+  }
+
+  function resultLines(lang, run) {
+    const results = (run && run.results) || [];
+    if (results.length === 0) return [];
+    const lines = [t(lang, 'executing')];
+    results.forEach((row, index) => {
+      const outcome = row.outcome || {};
+      const verify = outcome.verification && outcome.verification.level ? outcome.verification.level : '-';
+      lines.push(t(lang, 'step_result', {
+        i: index + 1,
+        n: results.length,
+        action: row.action,
+        status: outcome.ok ? t(lang, 'done_ok') : t(lang, 'done_fail'),
+        verify,
+        detail: detailFor(lang, row.action, outcome)
+      }));
+    });
+    return lines;
+  }
+
+  function ledgerSummary(lang, runId) {
+    const events = horus.ledger.list();
+    const chain = horus.ledger.verifyChain();
+    const file = storage.resolve(runsDir, runId + '/ledger.json');
+    storage.writeText(file, JSON.stringify({
+      runId,
+      exportedAt: new Date().toISOString(),
+      chain,
+      events
+    }, null, 2));
+    return [
+      '',
+      t(lang, 'ledger_line', {
+        n: chain.length,
+        ok: t(lang, chain.ok ? 'chain_ok' : 'chain_broken'),
+        head: String(chain.head || '').slice(0, 16)
+      }),
+      t(lang, 'ledger_export', { path: shownPath(file) })
+    ];
+  }
+
+  // Paths in the output are relative to where the command ran, so a transcript is readable.
+  function shownPath(file) {
+    const cwd = storage.cwd();
+    const rel = storage.relative(cwd, file);
+    return rel && !rel.startsWith('..') ? rel : file;
+  }
+
+  function verifyLedgerFile(file) {
+    const parsed = JSON.parse(storage.readText(file));
+    const events = Array.isArray(parsed.events) ? parsed.events : [];
+    return { chain: verifyChain(events), events, runId: parsed.runId || null };
+  }
+
+  async function runInteractiveStage(ctx) {
+    const run = await horus.runTask({
+      authority: ctx.authority,
+      agentId,
+      steps: ctx.steps,
+      text: ctx.request,
+      capability: ctx.capability
+    });
+    if (run.status !== 'PENDING_APPROVAL') {
+      for (const line of resultLines(ctx.lang, run)) out(line);
+      return run;
+    }
+    if (!approval) {
+      // No channel to ask: the task stays where it is, and says so. Silence is never approval.
+      out(t(ctx.lang, 'gate_wait'));
+      return run;
+    }
+    const gates = run.gate || run.missing || [];
+    for (const gate of gates) {
+      const step = ctx.steps.find((s) => s.action === gate.action);
+      const lines = gateLines(ctx.lang, gate, step);
+      for (const line of lines) out(line);
+      out(t(ctx.lang, 'gate_prompt'));
+      const yes = await approval.ask({
+        lines,
+        prompt: t(ctx.lang, 'gate_prompt'),
+        action: gate.action,
+        riskLevel: gate.riskLevel
+      });
+      if (!yes) {
+        horus.rejectTask({ taskId: run.taskId, action: gate.action, reason: 'refused at the terminal', authority: ctx.authority });
+        out(t(ctx.lang, 'refused'));
+        return { status: 'REJECTED', taskId: run.taskId, results: [], refusedAction: gate.action };
+      }
+      const record = horus.kernel.grantApproval({
+        taskId: run.taskId,
+        action: gate.action,
+        riskLevel: gate.riskLevel,
+        authority: ctx.authority,
+        channel: 'cli'
+      });
+      out(t(ctx.lang, 'approved', { id: record.id, channel: 'cli' }));
+    }
+    const resumed = await horus.resumeTask({ taskId: run.taskId, authority: ctx.authority });
+    for (const line of resultLines(ctx.lang, resumed)) out(line);
+    return resumed;
+  }
+
+  async function runUnattendedStage(ctx) {
+    const coverage = horus.kernel.standingCoverage({ capability: ctx.capability, steps: ctx.steps });
+    const runnable = [];
+    const waiting = [];
+    ctx.steps.forEach((step, index) => {
+      const row = coverage[index];
+      if (row.needsApproval && !row.covered) {
+        waiting.push({ step, row });
+        out(t(ctx.lang, 'coverage_queued', { action: step.action, risk: row.riskLevel || '?' }));
+      } else if (row.covered) {
+        out(t(ctx.lang, 'coverage_covered', { action: step.action, risk: row.riskLevel || '?', grantId: row.grantId }));
+        runnable.push(step);
+      } else {
+        runnable.push(step);
+      }
+    });
+
+    let last = null;
+    if (runnable.length > 0) {
+      last = await horus.runTask({
+        authority: ctx.authority,
+        agentId,
+        steps: runnable,
+        text: ctx.request,
+        capability: ctx.capability
+      });
+      for (const line of resultLines(ctx.lang, last)) out(line);
+      if (last.status === 'PENDING_APPROVAL') {
+        // The kernel refused to cover a step we thought was runnable. Fail closed: queue it.
+        const gates = last.gate || last.missing || [];
+        for (const gate of gates) {
+          const step = runnable.find((s) => s.action === gate.action) || { action: gate.action, params: {} };
+          waiting.push({ step, row: gate });
+        }
+      }
+    }
+
+    if (waiting.length > 0) {
+      const item = queue.add({
+        runId: ctx.runId,
+        capability: ctx.capability,
+        lang: ctx.lang,
+        request: ctx.request,
+        steps: waiting.map((row) => ({
+          action: row.step.action,
+          params: row.step.params,
+          why: row.step.why || stepWord(ctx.lang, row.step.action),
+          riskLevel: row.row.riskLevel || riskOf(row.step.action),
+          approvalKind: row.row.approvalKind || approvalOf(row.step.action)
+        }))
+      });
+      horus.ledger.append({
+        type: 'approval.queued',
+        taskId: last && last.taskId ? last.taskId : null,
+        actor: 'agent:' + agentId,
+        data: {
+          queueId: item.id,
+          capability: ctx.capability,
+          steps: item.steps.map((s) => ({ action: s.action, riskLevel: s.riskLevel }))
+        }
+      });
+      out(t(ctx.lang, 'queued_line', { id: item.id }));
+      return { status: 'QUEUED', queued: [item], results: (last && last.results) || [] };
+    }
+    return last || { status: 'NO_STEPS', results: [] };
+  }
+
+  async function run(input) {
+    const req = input || {};
+    const request = String(req.request || '').trim();
+    if (!request) throw new Error('NO_REQUEST: a request is required');
+    const lang = req.lang && req.lang !== 'auto' ? req.lang : detectLang(request);
+    const chosen = choosePlanner(req.mode);
+    const planner = chosen.planner;
+    const runId = 'run-' + port.randomHex(4);
+    const authority = req.authority;
+    const unattended = Boolean(req.unattended);
+    const capability = req.capability || null;
+    const overrides = { to: req.to, query: req.query };
+
+    out(modeLine(lang, planner, chosen.forced));
+    out(t(lang, 'request', { text: request }));
+    if (unattended) out(t(lang, 'unattended_heading', { capability: capability || '?' }));
+
+    if (unattended && !capability) {
+      out(errorText(lang, 'NO_CAPABILITY') + ' (NO_CAPABILITY)');
+      return { status: 'REFUSED', code: 'NO_CAPABILITY', lang, runId, mode: planner.mode };
+    }
+
+    let gathered = [];
+    let stage1 = null;
+    let stage2 = null;
+    try {
+      stage1 = await planner.plan({ request, lang, runId, phase: 'gather', context: {}, overrides });
+      if (stage1.steps.length > 0) {
+        out('');
+        out(t(lang, 'stage_gather'));
+        for (const line of planLines(lang, stage1.steps)) out(line);
+        const ctx = { lang, steps: stage1.steps, request, authority, capability, runId };
+        const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
+        if (result.status === 'REJECTED' || result.status === 'REFUSED') {
+          return finish(lang, runId, planner, result);
+        }
+        gathered = collectResults(result.results, stage1.steps);
+      }
+
+      stage2 = await planner.plan({ request, lang, runId, phase: 'compose', context: { results: gathered }, overrides });
+      for (const note of (stage2.notes || [])) {
+        if (note === 'MISSING_RECIPIENT') out(errorText(lang, 'MISSING_RECIPIENT') + ' (MISSING_RECIPIENT)');
+      }
+      if (stage2.steps.length > 0) {
+        out('');
+        out(t(lang, 'stage_compose'));
+        for (const line of planLines(lang, stage2.steps)) out(line);
+        const ctx = { lang, steps: stage2.steps, request, authority, capability, runId };
+        const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
+        return finish(lang, runId, planner, result);
+      }
+      if (stage1 && stage1.steps.length === 0) {
+        out(t(lang, 'plan_empty') + ' (NO_STEPS)');
+        return finish(lang, runId, planner, { status: 'FAILED', code: 'NO_STEPS', results: [] });
+      }
+      return finish(lang, runId, planner, { status: 'COMPLETED', results: [] });
+    } catch (err) {
+      const code = errorCodeOf(err);
+      out(errorText(lang, code, String(err && err.message ? err.message : err)) + ' (' + code + ')');
+      return finish(lang, runId, planner, { status: 'FAILED', code, reason: String(err && err.message ? err.message : err), results: [] });
+    }
+  }
+
+  function collectResults(results, steps) {
+    const collected = [];
+    for (const row of results || []) {
+      const data = row.outcome && row.outcome.result && row.outcome.result.data;
+      if (!data) continue;
+      if (Array.isArray(data.results)) {
+        for (const item of data.results) collected.push(item);
+      }
+    }
+    return collected;
+  }
+
+  function finish(lang, runId, planner, result) {
+    out('');
+    out(t(lang, 'status_line', { status: result.status + (STATUS_GLOSS[result.status] ? ' · ' + STATUS_GLOSS[result.status][lang] : '') }));
+    for (const line of ledgerSummary(lang, runId)) out(line);
+    return Object.assign({}, result, {
+      runId,
+      lang,
+      mode: planner.mode,
+      workspace,
+      ledgerLength: horus.ledger.length,
+      chain: horus.ledger.verifyChain()
+    });
+  }
+
+  function errorCodeOf(err) {
+    const message = String(err && err.message ? err.message : err);
+    const match = message.match(/\b([A-Z][A-Z0-9_]{3,})\b/);
+    return match ? match[1] : 'FAILED';
+  }
+
+  function listQueue() {
+    return queue.list('pending');
+  }
+
+  async function approveQueued(id, input) {
+    const req = input || {};
+    const item = queue.get(id);
+    if (!item) throw new Error('QUEUE_UNKNOWN: ' + id);
+    const lang = req.lang || item.lang || 'en';
+    const steps = item.steps || [];
+    out(t(lang, 'queue_item', { id: item.id, capability: item.capability || '-', at: item.createdAt, n: steps.length }));
+    for (const line of planLines(lang, steps)) out(line);
+    const run = await horus.runTask({
+      authority: req.authority,
+      agentId,
+      steps,
+      text: item.request || '',
+      capability: null
+    });
+    if (run.status !== 'PENDING_APPROVAL') {
+      for (const line of resultLines(lang, run)) out(line);
+      queue.resolve(id, { status: 'approved', taskId: run.taskId });
+      return run;
+    }
+    for (const gate of (run.gate || run.missing || [])) {
+      const record = horus.kernel.grantApproval({
+        taskId: run.taskId,
+        action: gate.action,
+        riskLevel: gate.riskLevel,
+        authority: req.authority,
+        channel: 'queue'
+      });
+      out(t(lang, 'approved', { id: record.id, channel: 'queue' }));
+    }
+    const resumed = await horus.resumeTask({ taskId: run.taskId, authority: req.authority });
+    for (const line of resultLines(lang, resumed)) out(line);
+    queue.resolve(id, { status: 'approved', taskId: run.taskId });
+    out(t(lang, 'queue_approved', { id }));
+    return resumed;
+  }
+
+  function denyQueued(id, input) {
+    const req = input || {};
+    const item = queue.get(id);
+    if (!item) throw new Error('QUEUE_UNKNOWN: ' + id);
+    const lang = req.lang || item.lang || 'en';
+    queue.resolve(id, { status: 'denied', reason: req.reason || 'denied by the owner' });
+    horus.ledger.append({
+      type: 'approval.queue_denied',
+      taskId: null,
+      actor: 'user:' + userId,
+      data: { queueId: id, capability: item.capability || null, steps: (item.steps || []).map((s) => s.action) }
+    });
+    out(t(lang, 'queue_denied', { id }));
+    return { id, status: 'denied' };
+  }
+
+  function createStandingGrant(input) {
+    const req = input || {};
+    const lang = req.lang || 'en';
+    try {
+      const grant = horus.kernel.grantStandingGrant({
+        id: req.id,
+        capability: req.capability,
+        actions: req.actions,
+        params: req.params,
+        budget: req.budget,
+        expiresAt: req.expiresAt,
+        note: req.note,
+        authority: req.authority
+      });
+      out(t(lang, 'grant_created', { id: grant.id }));
+      out(t(lang, 'grant_heading', { id: grant.id, capability: grant.capability }));
+      out(t(lang, 'grant_line', {
+        actions: grant.actions.join(', '),
+        maxUses: grant.budget.maxUses,
+        perDay: grant.budget.perDay === null ? '∞' : grant.budget.perDay,
+        expiresAt: grant.expiresAt
+      }));
+      return grant;
+    } catch (err) {
+      out(t(lang, 'grant_refused', { reason: String(err.message), code: errorCodeOf(err) }));
+      throw err;
+    }
+  }
+
+  return {
+    userId,
+    agentId,
+    workspace,
+    horus,
+    tools,
+    queue,
+    search,
+    modelClient,
+    run,
+    listQueue,
+    approveQueued,
+    denyQueued,
+    createStandingGrant,
+    verifyLedgerFile,
+    riskOf,
+    approvalOf,
+    planLines,
+    gateLines,
+    resultLines
+  };
+}
+
+// The next time a daily schedule should fire, in local time. Pure, so a test can pin it.
+function nextDailyAt(time, from) {
+  const match = String(time || '').match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (!match) throw new Error('SCHEDULE_INVALID: use HH:MM, 24 hours');
+  const base = from ? new Date(from) : new Date();
+  const next = new Date(base.getTime());
+  next.setHours(Number(match[1]), Number(match[2]), 0, 0);
+  if (next.getTime() <= base.getTime()) next.setDate(next.getDate() + 1);
+  return next;
+}
+
+module.exports = { createAgent, nextDailyAt, AGENT_ID, clip };

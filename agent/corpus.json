@@ -1,0 +1,85 @@
+{
+  "note": "A bundled sample index for the offline search transport. These are not live results and the URLs are not real pages: the offline engine searches this file so the whole flow runs with no network and no key. Set HORUS_SEARCH_URL to search a real endpoint instead.",
+  "docs": [
+    {
+      "id": "gov-01",
+      "lang": "en",
+      "title": "Authority, not autonomy: what an agent may do without asking",
+      "url": "https://example.org/horus-corpus/authority-not-autonomy",
+      "snippet": "An agent that can mint its own permission has no permission model at all. The useful split is proposal from authorization: the agent proposes an action, a separate component decides whether it is allowed, and a third one executes it. Every serious incident in agent deployments traces back to a component that could do two of those three jobs at once.",
+      "tags": ["governance", "authorization", "agents", "approval", "security"]
+    },
+    {
+      "id": "gov-02",
+      "lang": "en",
+      "title": "The approval gate: why a risk table beats a prompt",
+      "url": "https://example.org/horus-corpus/risk-table-approval-gate",
+      "snippet": "Teams often rely on a sentence in the system prompt to stop an agent from sending email. A table that maps each action class to an approval kind and a verification level is testable, and a test is the difference between a policy and a wish. Reads run, low-impact writes run under policy, sends wait for a human.",
+      "tags": ["approval", "risk", "policy", "governance", "email"]
+    },
+    {
+      "id": "gov-03",
+      "lang": "en",
+      "title": "Audit trails that survive a restart: hash chains and what they prove",
+      "url": "https://example.org/horus-corpus/hash-chained-audit",
+      "snippet": "A hash chain proves that a record was not edited after the fact, provided you keep the head somewhere the writer cannot rewrite. It does not prove the record was true when written, and it does not survive a process restart unless the chain is exported. Both limits are worth stating in the same sentence as the claim.",
+      "tags": ["audit", "ledger", "logging", "governance"]
+    },
+    {
+      "id": "gov-04",
+      "lang": "en",
+      "title": "Standing grants: automating a task without automating trust",
+      "url": "https://example.org/horus-corpus/standing-grants",
+      "snippet": "Automation needs a way to act without a human present. A standing grant gives one named task a narrow capability, a budget, a condition and an expiry. Anything outside it queues for the human, because silence is not consent. The grant is the same approval the human would give at the gate, given once in advance.",
+      "tags": ["automation", "grants", "approval", "governance", "budget"]
+    },
+    {
+      "id": "gov-05",
+      "lang": "ar",
+      "title": "السلطة مش الاستقلالية: إيه اللي الوكيل يعمله من غير ما يسأل",
+      "url": "https://example.org/horus-corpus/authority-not-autonomy-ar",
+      "snippet": "الوكيل اللي يقدر يطلّع تصريح لنفسه معناها إن مفيش عندك موديل صلاحيات أصلاً. التقسيم المفيد: الوكيل يقترح، ومكوّن تاني يقرر، ومكوّن تالت ينفّذ. كل حادثة جدية في نشر الوكلاء سببها مكوّن قدر يعمل وظيفتين من التلاتة مع بعض.",
+      "tags": ["حوكمة", "تصريح", "وكلاء", "موافقة", "أمان"]
+    },
+    {
+      "id": "gov-06",
+      "lang": "ar",
+      "title": "بوابة الموافقة: ليه جدول المخاطر أقوى من جملة في البرومبت",
+      "url": "https://example.org/horus-corpus/risk-table-approval-gate-ar",
+      "snippet": "كتير من الفرق بتحط جملة في تعليمات النظام تمنع الوكيل إنه يبعت بريد. الجدول اللي بيربط كل نوع إجراء بنوع موافقة ومستوى تحقق قابل للاختبار، والفرق بين سياسة وأمنية إن فيه اختبار. القراءة بتشتغل، والكتابة منخفضة الأثر بتشتغل بالسياسة، والإرسال بيستنى إنسان.",
+      "tags": ["موافقة", "مخاطر", "سياسة", "حوكمة", "بريد"]
+    },
+    {
+      "id": "gov-07",
+      "lang": "ar",
+      "title": "سجل تدقيق يعيش بعد إعادة التشغيل: سلسلة التجزئة وحدودها",
+      "url": "https://example.org/horus-corpus/hash-chained-audit-ar",
+      "snippet": "سلسلة التجزئة بتثبت إن السجل ما اتعدلش بعد كتابته، بشرط تحفظ آخر تجزئة في مكان الكاتب ما يقدرش يغيّره. هي مش بتثبت إن الكلام كان صح وقت كتابته، ومش بتعيش بعد إعادة تشغيل العملية إلا لو صدّرت السلسلة. الحدّين لازم يتقالوا في نفس الجملة مع الادعاء.",
+      "tags": ["تدقيق", "سجل", "حوكمة"]
+    },
+    {
+      "id": "gov-08",
+      "lang": "ar",
+      "title": "تفويض قائم: تشغيل مهمة أوتوماتيك من غير ما تأتمن الوكيل على كل حاجة",
+      "url": "https://example.org/horus-corpus/standing-grants-ar",
+      "snippet": "الأتمتة محتاجة الوكيل يتصرف من غير إنسان موجود. التفويض القائم بيدي مهمة واحدة مسماة قدرة ضيقة، وميزانية، وشرط، وتاريخ انتهاء. أي حاجة برّه التفويض بتستنى في طابور للموافقة، لأن السكوت مش موافقة. التفويض هو نفس الموافقة اللي هتديها على البوابة، بس مرة واحدة ومقدماً.",
+      "tags": ["أتمتة", "تفويض", "موافقة", "حوكمة", "ميزانية"]
+    },
+    {
+      "id": "gov-09",
+      "lang": "ar",
+      "title": "سوق وكلاء الذكاء الاصطناعي: إيه اللي بيتقاس فعلاً في 2026",
+      "url": "https://example.org/horus-corpus/agent-market-ar",
+      "snippet": "سوق وكلاء الذكاء الاصطناعي بقى بيتقاس بحاجات عملياتية أكتر من حجم الموديل: نسبة المهام اللي خلصت من غير تدخل، وتكلفة التشغيل للمهمة، وعدد المرات اللي الوكيل وقف فيها يستنى موافقة بشرية، وكم حادثة أمنية اتسجلت. الفرق اللي بتعرف تجاوب على الأسئلة دي هي اللي بتاخد العقود.",
+      "tags": ["سوق", "وكلاء", "تكلفة", "حوكمة", "أتمتة"]
+    },
+    {
+      "id": "gov-10",
+      "lang": "en",
+      "title": "What buyers of AI agents actually measure",
+      "url": "https://example.org/horus-corpus/agent-market",
+      "snippet": "The agent market is moving from model size to operational numbers: how many tasks finish without a human, cost per finished task, how often the agent stopped to ask, and how many security incidents were recorded. Teams that can answer those four questions win the contracts, because they are the only ones a buyer can audit.",
+      "tags": ["market", "agents", "cost", "governance", "automation"]
+    }
+  ]
+}

@@ -4,7 +4,7 @@
 //      -> Orchestrator -> Execution Gateway [signature, expiry, revocation, scope, uses, idempotency]
 //      -> Tool -> Verification -> User -> Audit Ledger at every step.
 // There is no second path. If a component is missing or throws, the task does not run.
-const crypto = require('crypto');
+const port = require('./crypto-port');
 const { createLedger } = require('./ledger');
 const { createToolRegistry } = require('./registry');
 const { createPolicyEngine } = require('./policy');
@@ -62,9 +62,10 @@ function createHorus(opts) {
   async function runTask(input) {
     const req = input || {};
     const task = {
-      id: 'task-' + crypto.randomBytes(8).toString('hex'),
+      id: 'task-' + port.randomHex(8),
       agentId: req.agentId || 'agent-main',
       request: req.text || '',
+      capability: req.capability || null,
       state: null,
       plan: null,
       capsule: null,
@@ -75,13 +76,19 @@ function createHorus(opts) {
     };
     tasks.set(task.id, task);
     task.state = 'CREATED';
-    ledger.append({ type: 'task.created', taskId: task.id, actor: 'user:' + userId, data: { request: task.request, agentId: task.agentId } });
+    ledger.append({ type: 'task.created', taskId: task.id, actor: 'user:' + userId, data: { request: task.request, agentId: task.agentId, capability: task.capability } });
 
     let intent;
     let plan;
     try {
-      intent = intentEngine.parse({ text: req.text, to: req.to, path: req.path, content: req.content, subject: req.subject, body: req.body, query: req.query });
-      plan = planningEngine.plan(intent);
+      if (Array.isArray(req.steps) && req.steps.length > 0) {
+        // v0.2: an agent may hand the pipeline a plan it built itself. It is still only a
+        // proposal: it goes through the same kernel, the same risk table and the same gate.
+        plan = planningEngine.adopt(req.steps);
+      } else {
+        intent = intentEngine.parse({ text: req.text, to: req.to, path: req.path, content: req.content, subject: req.subject, body: req.body, query: req.query });
+        plan = planningEngine.plan(intent);
+      }
       if (plan.steps.length === 0) throw new Error('NO_STEPS: the request did not map to any known action');
     } catch (err) {
       transition(task, 'FAILED', { reason: String(err.message) });
@@ -98,7 +105,10 @@ function createHorus(opts) {
       transition(task, 'REJECTED', { code: 'POLICY_DENY' });
       return { status: 'REJECTED', taskId: task.id, assessments: assessment.assessments, reason: 'policy denied the plan' };
     }
-    if (assessment.decision === 'NEEDS_APPROVAL') {
+    // A task that carries a capability may be covered by a standing grant, and only the kernel
+    // can say so. Let authorize() decide; it throws APPROVAL_REQUIRED if the grant does not cover
+    // the step, and that path already lands in PENDING_APPROVAL with the missing list.
+    if (assessment.decision === 'NEEDS_APPROVAL' && !task.capability) {
       transition(task, 'PENDING_APPROVAL', { riskLevel: assessment.riskLevel });
       return {
         status: 'PENDING_APPROVAL',
@@ -121,6 +131,7 @@ function createHorus(opts) {
         agentId: task.agentId,
         steps: task.plan.steps,
         authority,
+        capability: task.capability,
         maxUses: task.plan.steps.length
       });
     } catch (err) {
@@ -189,7 +200,7 @@ function createHorus(opts) {
   function viewTask(taskId) {
     const t = getTask(taskId);
     return {
-      id: t.id, state: t.state, agentId: t.agentId, request: t.request,
+      id: t.id, state: t.state, agentId: t.agentId, request: t.request, capability: t.capability,
       plan: t.plan, capsule: t.capsule, assessments: t.assessments,
       results: t.results.map((r) => ({ action: r.action, ok: r.outcome.ok, code: r.outcome.code })),
       history: t.history

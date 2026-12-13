@@ -9,3 +9,5 @@ Thumbs.db
 *.tgz
 .idea/
 .vscode/
+
+.horus-workspace/

@@ -1,6 +1,6 @@
 'use strict';
 // Canonical JSON + SHA-256. Used for signing and for the ledger hash chain.
-const crypto = require('crypto');
+const port = require('./crypto-port');
 
 function canonical(value) {
   if (value === undefined) return 'null';
@@ -11,7 +11,7 @@ function canonical(value) {
 }
 
 function sha256(text) {
-  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+  return port.sha256(text);
 }
 
 function shortHash(h) {

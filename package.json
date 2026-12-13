@@ -1,12 +1,13 @@
 {
   "name": "horus-core",
-  "version": "1.0.0",
+  "version": "0.2.0",
   "private": false,
-  "description": "HORUS Core v1 - Authority Kernel, signed authorization capsules, execution gateway, hash-chained audit ledger",
+  "description": "HORUS v0.2 - one agent on top of an authority kernel: every risky action stops at a gate, waits for the human, and lands in a hash-chained ledger",
   "main": "src/pipeline.js",
   "scripts": {
     "test": "node tests/run.js",
-    "demo": "node src/cli-demo.js"
+    "demo": "node src/cli-demo.js",
+    "agent": "node agent/cli.js"
   },
   "engines": {
     "node": ">=18"

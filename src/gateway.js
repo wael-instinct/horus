@@ -7,10 +7,11 @@
 //   4. the action and its parameters are inside allowedActions and scope
 //   5. an idempotency key prevents double execution
 //   6. any failure refuses the call and records a security incident
-const crypto = require('crypto');
+const port = require('./crypto-port');
 const { TICKET } = require('./_gateway-token');
 const { validateCapsuleShape, RISK_TABLE } = require('./contracts');
 const { canonical, sha256 } = require('./canonical');
+const { checkParamScope } = require('./scope');
 
 function createExecutionGateway(opts) {
   const options = opts || {};
@@ -59,12 +60,7 @@ function createExecutionGateway(opts) {
     if (shapeErrors.length > 0) return { ok: false, reason: 'capsule shape invalid: ' + shapeErrors.join('; ') };
     try {
       const { signature, ...body } = capsule;
-      const valid = crypto.verify(
-        null,
-        Buffer.from(canonical(body), 'utf8'),
-        kernelPublicKey,
-        Buffer.from(signature, 'base64')
-      );
+      const valid = port.verify(canonical(body), kernelPublicKey, signature);
       return valid ? { ok: true } : { ok: false, reason: 'signature does not verify against the Authority Kernel public key' };
     } catch (err) {
       return { ok: false, reason: 'signature verification threw: ' + String(err && err.message) };
@@ -78,29 +74,8 @@ function createExecutionGateway(opts) {
       return { ok: false, reason: 'action ' + action + ' has no scope rules in the capsule' };
     }
     if (!rules) return { ok: true };
-    const input = params || {};
-    for (const key of Object.keys(input)) {
-      const rule = rules[key];
-      if (!rule) return { ok: false, reason: 'parameter ' + key + ' is not covered by the capsule scope' };
-      const value = input[key];
-      if (Array.isArray(rule.allow)) {
-        if (Array.isArray(value)) {
-          const bad = value.filter((v) => !rule.allow.includes(v));
-          if (bad.length > 0) return { ok: false, reason: 'value(s) outside scope for ' + key + ': ' + bad.join(',') };
-        } else if (!rule.allow.includes(value)) {
-          return { ok: false, reason: 'value outside scope for ' + key + ': ' + String(value) };
-        }
-      }
-      if (typeof rule.allowPrefix === 'string') {
-        if (typeof value !== 'string' || !value.startsWith(rule.allowPrefix)) {
-          return { ok: false, reason: 'path outside scope for ' + key + ': ' + String(value) };
-        }
-      }
-      if (typeof rule.max === 'number' && typeof value === 'number' && value > rule.max) {
-        return { ok: false, reason: 'value above scope maximum for ' + key + ': ' + value + ' > ' + rule.max };
-      }
-    }
-    return { ok: true };
+    // The per-parameter rules live in src/scope.js, shared with the kernel's standing-grant check.
+    return checkParamScope(rules, params);
   }
 
   async function execute(input) {

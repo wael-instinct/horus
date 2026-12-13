@@ -6,10 +6,11 @@
 // and the kernel's own userId. An agent principal is refused and logged as an incident.
 // No Agent Sovereignty (invariant 1): a capsule is only issued after Policy + Risk have spoken
 // and every required approval exists as a record the kernel itself created.
-const crypto = require('crypto');
+const port = require('./crypto-port');
 const { generateKernelKeys } = require('./keys');
 const { canonical, sha256 } = require('./canonical');
 const { RISK_TABLE, maxRisk, validateCapsuleShape } = require('./contracts');
+const { checkParamScope } = require('./scope');
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
@@ -58,6 +59,10 @@ function createAuthorityKernel(opts) {
   const policyGrants = new Map();
   const agentStates = new Map();
   const issuedCapsules = new Map();
+  // v0.2 - standing grants: a narrow pre-authorization for one named task, with conditions,
+  // a budget and an expiry. Same approval model, recorded once instead of per task.
+  const standingGrants = new Map(); // grantId -> grant
+  const standingUses = new Map();   // taskId + ':' + action -> synthesized approval record
 
   function incident(type, data) {
     const event = ledger.append({
@@ -109,7 +114,7 @@ function createAuthorityKernel(opts) {
       throw new Error('policy grant is not registered by a human');
     }
     const approval = {
-      id: 'apr-' + crypto.randomBytes(8).toString('hex'),
+      id: 'apr-' + port.randomHex(8),
       taskId: req.taskId,
       action: req.action,
       riskLevel: level,
@@ -150,13 +155,197 @@ function createAuthorityKernel(opts) {
     return policyGrants.get(req.id);
   }
 
-  function findApproval(taskId, action, riskLevel) {
+  function findApproval(taskId, action, riskLevel, capability, params) {
     for (const approval of approvals.values()) {
       if (approval.taskId === taskId && approval.action === action && approval.riskLevel === riskLevel) {
         return approval;
       }
     }
+    if (!capability) return null;
+    const grant = standingFor(capability, action, riskLevel, params);
+    if (!grant) return null;
+    const key = taskId + ':' + action;
+    if (standingUses.has(key)) return standingUses.get(key);
+    const usedAt = new Date(now()).toISOString();
+    grant.uses.push(usedAt);
+    const record = {
+      id: 'apr-standing-' + port.randomHex(6),
+      taskId,
+      action,
+      riskLevel,
+      kind: 'STANDING_GRANT',
+      grantId: grant.id,
+      capability: grant.capability,
+      approvedBy: { kind: 'human', userId: grant.createdBy.userId, via: 'standing grant' },
+      approvedAt: usedAt,
+      channel: 'standing-grant',
+      reauthenticated: false,
+      policyGrantId: null,
+      limits: { budget: grant.budget, uses: grant.uses.length, expiresAt: grant.expiresAt }
+    };
+    standingUses.set(key, record);
+    ledger.append({
+      type: 'approval.standing_used', taskId, actor: 'authority-kernel',
+      data: {
+        grantId: grant.id, capability: grant.capability, action, riskLevel,
+        uses: grant.uses.length, maxUses: grant.budget.maxUses, expiresAt: grant.expiresAt
+      }
+    });
+    return record;
+  }
+
+  // ---- standing grants (v0.2) ----------------------------------------------
+  // A standing grant is the same approval the human gives at the gate, given once, in advance,
+  // for one named task, with three kinds of limit:
+  //   - which actions it covers: an explicit list, no wildcards, never R4
+  //   - the conditions on their parameters, in the one scope language: {allow}, {allowPrefix},
+  //     {max}. A ceiling is a {max} rule. A breached condition means the step is NOT covered.
+  //   - a budget ({maxUses}, optional {perDay}) and an expiry date.
+  // Anything outside it needs the human at the gate. Silence is never approval.
+  function dayKey(date) {
+    return new Date(date).toISOString().slice(0, 10);
+  }
+
+  function standingView(grant) {
+    return {
+      id: grant.id, capability: grant.capability, actions: grant.actions.slice(),
+      params: grant.params, budget: grant.budget, expiresAt: grant.expiresAt,
+      note: grant.note, createdAt: grant.createdAt, revokedAt: grant.revokedAt,
+      uses: grant.uses.length, remaining: Math.max(0, grant.budget.maxUses - grant.uses.length)
+    };
+  }
+
+  function grantStandingGrant(input) {
+    const req = input || {};
+    requireHuman(req.authority, 'grant a standing approval', req);
+    const id = String(req.id || '').trim();
+    if (!id) throw new Error('grantStandingGrant: id required');
+    if (standingGrants.has(id)) throw new Error('grantStandingGrant: duplicate grant id ' + id);
+    const capability = String(req.capability || '').trim();
+    if (!capability) throw new Error('grantStandingGrant: capability (the named task) is required');
+    const actions = Array.isArray(req.actions) ? req.actions.slice() : [];
+    if (actions.length === 0) throw new Error('grantStandingGrant: actions required - a grant that covers nothing is a mistake, not a default');
+    for (const action of actions) {
+      if (typeof action !== 'string' || !action || action.includes('*')) {
+        throw new Error('grantStandingGrant: actions must be explicit action names, no wildcards');
+      }
+      if (!registry.has(action)) throw new Error('grantStandingGrant: unknown action ' + action);
+      const level = registry.get(action).riskLevel;
+      if (level === 'R4') throw new Error('grantStandingGrant: R4 (money, keys, final deletion) can never be covered by a standing grant');
+      if ((level === 'R2' || level === 'R3') && !(req.params && req.params[action])) {
+        throw new Error('grantStandingGrant: action ' + action + ' is ' + level + ' - a standing approval for it must declare conditions (params scope): who it may be sent to, or the ceiling on an amount');
+      }
+    }
+    if (!req.expiresAt || !Number.isFinite(new Date(req.expiresAt).getTime())) {
+      throw new Error('grantStandingGrant: expiresAt required - a standing approval with no expiry is an open door');
+    }
+    if (new Date(req.expiresAt).getTime() <= new Date(now()).getTime()) {
+      throw new Error('grantStandingGrant: expiresAt is already in the past');
+    }
+    const budgetIn = req.budget || {};
+    const maxUses = budgetIn.maxUses;
+    if (!Number.isInteger(maxUses) || maxUses < 1) throw new Error('grantStandingGrant: budget.maxUses must be a positive integer');
+    const perDay = budgetIn.perDay === undefined || budgetIn.perDay === null ? null : budgetIn.perDay;
+    if (perDay !== null && (!Number.isInteger(perDay) || perDay < 1)) throw new Error('grantStandingGrant: budget.perDay must be a positive integer');
+    const grant = {
+      id,
+      capability,
+      actions,
+      params: req.params || {},
+      budget: { maxUses, perDay },
+      expiresAt: new Date(req.expiresAt).toISOString(),
+      note: req.note || null,
+      createdBy: { kind: 'human', userId },
+      createdAt: new Date(now()).toISOString(),
+      revokedAt: null,
+      uses: []
+    };
+    standingGrants.set(id, grant);
+    ledger.append({
+      type: 'approval.standing_granted', taskId: null, actor: 'user:' + userId,
+      data: {
+        grantId: id, capability, actions, params: grant.params, budget: grant.budget,
+        expiresAt: grant.expiresAt, note: grant.note
+      }
+    });
+    return standingView(grant);
+  }
+
+  function revokeStandingGrant(input) {
+    const req = input || {};
+    requireHuman(req.authority, 'revoke a standing approval', req);
+    const grant = standingGrants.get(req.id);
+    if (!grant) throw new Error('revokeStandingGrant: unknown grant ' + req.id);
+    grant.revokedAt = new Date(now()).toISOString();
+    ledger.append({
+      type: 'approval.standing_revoked', taskId: null, actor: 'user:' + userId,
+      data: { grantId: grant.id, capability: grant.capability, reason: req.reason || 'revoked by the owner' }
+    });
+    return standingView(grant);
+  }
+
+  // Does a live grant cover this step, right now? Used by the agent to decide what may run
+  // unattended, and by findApproval to turn a covered step into an approval reference.
+  function standingFor(capability, action, riskLevel, params) {
+    if (!capability) return null;
+    if (riskLevel === 'R4') return null;
+    const nowMs = new Date(now()).getTime();
+    const today = dayKey(now());
+    for (const grant of standingGrants.values()) {
+      if (grant.capability !== capability) continue;
+      if (grant.revokedAt) continue;
+      if (new Date(grant.expiresAt).getTime() <= nowMs) continue;
+      if (!grant.actions.includes(action)) continue;
+      if (grant.uses.length >= grant.budget.maxUses) continue;
+      if (grant.budget.perDay) {
+        const usedToday = grant.uses.filter((at) => dayKey(at) === today).length;
+        if (usedToday >= grant.budget.perDay) continue;
+      }
+      const rules = grant.params ? grant.params[action] : null;
+      if (rules) {
+        const scopeCheck = checkParamScope(rules, params);
+        if (!scopeCheck.ok) continue;   // a breached condition means not covered, never a partial allow
+      }
+      return grant;
+    }
     return null;
+  }
+
+  function listStandingGrants() {
+    return Array.from(standingGrants.values()).map(standingView);
+  }
+
+  // A read-only look, so the agent can show the human what will run and what will wait.
+  // It never consumes budget and never appends to the ledger.
+  function standingCoverage(input) {
+    const req = input || {};
+    const steps = req.steps || [];
+    const rows = [];
+    for (const step of steps) {
+      let assessed;
+      try {
+        assessed = assessStep(step, null);
+      } catch (err) {
+        rows.push({
+          action: step && step.action, riskLevel: null, decision: 'DENY', code: 'FAIL_CLOSED',
+          approvalKind: null, needsApproval: true, covered: false, grantId: null
+        });
+        continue;
+      }
+      const needsApproval = assessed.decision === 'NEEDS_APPROVAL';
+      const grant = needsApproval ? standingFor(req.capability, assessed.action, assessed.riskLevel, assessed.params) : null;
+      rows.push({
+        action: assessed.action,
+        riskLevel: assessed.riskLevel,
+        decision: assessed.decision,
+        code: assessed.code,
+        approvalKind: assessed.approvalKind || null,
+        needsApproval,
+        covered: Boolean(grant),
+        grantId: grant ? grant.id : null
+      });
+    }
+    return rows;
   }
 
   // ---- assessment ----------------------------------------------------------
@@ -238,12 +427,12 @@ function createAuthorityKernel(opts) {
 
   // ---- capsule -------------------------------------------------------------
   function sign(body) {
-    return crypto.sign(null, Buffer.from(canonical(body), 'utf8'), privateKey).toString('base64');
+    return port.sign(canonical(body), privateKey);
   }
 
   function verifySignature(capsule) {
     const { signature, ...body } = capsule;
-    return crypto.verify(null, Buffer.from(canonical(body), 'utf8'), publicKey, Buffer.from(signature, 'base64'));
+    return port.verify(canonical(body), publicKey, signature);
   }
 
   function authorize(input) {
@@ -267,7 +456,7 @@ function createAuthorityKernel(opts) {
     const missing = [];
     for (const a of plan.assessments) {
       if (a.decision !== 'NEEDS_APPROVAL') continue;
-      const approval = findApproval(taskId, a.action, a.riskLevel);
+      const approval = findApproval(taskId, a.action, a.riskLevel, req.capability, a.params);
       if (!approval) {
         missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason });
       } else {
@@ -287,7 +476,7 @@ function createAuthorityKernel(opts) {
     const issuedAt = new Date(now()).toISOString();
     const expiresAt = new Date(new Date(now()).getTime() + (req.ttlMs || ttlMs)).toISOString();
     const body = {
-      id: 'cap-' + crypto.randomBytes(9).toString('hex'),
+      id: 'cap-' + port.randomHex(9),
       taskId,
       agentId: req.agentId,
       userId,
@@ -298,7 +487,7 @@ function createAuthorityKernel(opts) {
       issuedAt,
       expiresAt,
       maxUses: Number.isInteger(req.maxUses) ? req.maxUses : req.steps.length,
-      nonce: crypto.randomBytes(16).toString('hex')
+      nonce: port.randomHex(16)
     };
     const capsule = Object.assign({}, body, { signature: sign(body) });
     const shapeErrors = validateCapsuleShape(capsule);
@@ -365,6 +554,10 @@ function createAuthorityKernel(opts) {
     grantApproval,
     rejectApproval,
     registerPolicyGrant,
+    grantStandingGrant,
+    revokeStandingGrant,
+    listStandingGrants,
+    standingCoverage,
     authorize,
     revoke,
     isRevoked,

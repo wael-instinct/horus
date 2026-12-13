@@ -2,13 +2,13 @@
 // Minimal test runner: no dependencies, works in Termux, exit code 1 on any failure.
 const path = require('path');
 
-const FILES = ['core.test.js', 'invariants.test.js', 'acceptance.test.js', 'intent.test.js', 'demo-engine.test.js', 'structure.test.js'];
+const FILES = ['core.test.js', 'invariants.test.js', 'acceptance.test.js', 'intent.test.js', 'agent.test.js', 'demo-engine.test.js', 'structure.test.js', 'runtime.test.js'];
 
 async function main() {
   let pass = 0;
   const failures = [];
   const started = Date.now();
-  console.log('HORUS Core v1 - test run');
+  console.log('HORUS v0.2 - test run');
   console.log('node ' + process.version + '  ' + new Date().toISOString());
   for (const file of FILES) {
     const tests = require(path.join(__dirname, file));
