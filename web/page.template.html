@@ -203,7 +203,9 @@
         // a phone reader should not be shown a prompt line it cannot type into.
         var lines = (view && view.lines ? view.lines : []).filter(function (l) { return !/\[y\/N\]/.test(String(l)); });
         document.getElementById('gate-lines').textContent = lines.join('\n');
-        document.getElementById('gate-why').textContent = (view && view.prompt) || '';
+        // The page writes this sentence itself. The terminal's own question ('approve? [y/N]')
+        // is not something a page can answer, and nothing here comes from the model.
+        document.getElementById('gate-why').textContent = 'مفيش حاجة هتتنفذ قبل ما تضغط أوافق. الرفض بيتسجل في السجل والمهمة بتقف.';
         modal.classList.add('on');
         function close(answer) {
           modal.classList.remove('on');
