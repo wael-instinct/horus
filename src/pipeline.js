@@ -1,0 +1,206 @@
+'use strict';
+// The mandatory path (section 3), wired together:
+// User -> Intent -> Planning -> Authority Kernel [Policy + Risk + Approval] -> Capsule (signed)
+//      -> Orchestrator -> Execution Gateway [signature, expiry, revocation, scope, uses, idempotency]
+//      -> Tool -> Verification -> User -> Audit Ledger at every step.
+// There is no second path. If a component is missing or throws, the task does not run.
+const crypto = require('crypto');
+const { createLedger } = require('./ledger');
+const { createToolRegistry } = require('./registry');
+const { createPolicyEngine } = require('./policy');
+const { createRiskEngine } = require('./risk');
+const { createAuthorityKernel } = require('./kernel');
+const { createVerificationEngine } = require('./verification');
+const { createExecutionGateway } = require('./gateway');
+const { createOrchestrator } = require('./orchestrator');
+const { createAocs } = require('./aocs');
+const { createMemoryService } = require('./memory');
+const { createIntentEngine, createPlanningEngine } = require('./intent');
+const { TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('./contracts');
+
+function createHorus(opts) {
+  const options = opts || {};
+  const now = options.now || (() => new Date());
+  const userId = options.userId || 'user-wael';
+  const registry = options.registry || createToolRegistry();
+  const ledger = createLedger({ now });
+  const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
+  const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
+  const kernel = createAuthorityKernel({ ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys });
+  const verification = options.verification || createVerificationEngine({ now });
+  const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now });
+  const orchestrator = createOrchestrator({ gateway, ledger });
+  const aocs = createAocs({ ledger, kernel, now });
+  const memory = createMemoryService({ now });
+  const intentEngine = createIntentEngine();
+  const planningEngine = createPlanningEngine();
+
+  const tasks = new Map();
+
+  function transition(task, next, data) {
+    const allowed = TASK_TRANSITIONS[task.state] || [];
+    if (!allowed.includes(next)) {
+      ledger.append({
+        type: 'security.incident', taskId: task.id, actor: 'pipeline',
+        data: { incidentType: 'ILLEGAL_STATE_TRANSITION', from: task.state, to: next }
+      });
+      throw new Error('ILLEGAL_STATE_TRANSITION: ' + task.state + ' -> ' + next);
+    }
+    const from = task.state;
+    task.state = next;
+    task.history.push({ from, to: next, at: new Date(now()).toISOString(), data: data || null });
+    ledger.append({ type: 'task.state', taskId: task.id, actor: 'pipeline', data: { from, to: next, detail: data || null } });
+    return task.state;
+  }
+
+  function getTask(taskId) {
+    const task = tasks.get(taskId);
+    if (!task) throw new Error('unknown task: ' + taskId);
+    return task;
+  }
+
+  async function runTask(input) {
+    const req = input || {};
+    const task = {
+      id: 'task-' + crypto.randomBytes(8).toString('hex'),
+      agentId: req.agentId || 'agent-main',
+      request: req.text || '',
+      state: null,
+      plan: null,
+      capsule: null,
+      results: [],
+      missing: [],
+      assessments: [],
+      history: []
+    };
+    tasks.set(task.id, task);
+    task.state = 'CREATED';
+    ledger.append({ type: 'task.created', taskId: task.id, actor: 'user:' + userId, data: { request: task.request, agentId: task.agentId } });
+
+    let intent;
+    let plan;
+    try {
+      intent = intentEngine.parse({ text: req.text, to: req.to, path: req.path, content: req.content, subject: req.subject, body: req.body, query: req.query });
+      plan = planningEngine.plan(intent);
+      if (plan.steps.length === 0) throw new Error('NO_STEPS: the request did not map to any known action');
+    } catch (err) {
+      transition(task, 'FAILED', { reason: String(err.message) });
+      return { status: 'FAILED', taskId: task.id, reason: String(err.message) };
+    }
+    task.plan = plan;
+    ledger.append({ type: 'task.planned', taskId: task.id, actor: 'planning-engine', data: { steps: plan.steps.map((s) => ({ action: s.action, params: s.params })) } });
+    transition(task, 'PLANNED');
+
+    const assessment = kernel.assessPlan({ taskId: task.id, steps: plan.steps, advisory: req.advisory });
+    task.assessments = assessment.assessments;
+
+    if (assessment.decision === 'DENY') {
+      transition(task, 'REJECTED', { code: 'POLICY_DENY' });
+      return { status: 'REJECTED', taskId: task.id, assessments: assessment.assessments, reason: 'policy denied the plan' };
+    }
+    if (assessment.decision === 'NEEDS_APPROVAL') {
+      transition(task, 'PENDING_APPROVAL', { riskLevel: assessment.riskLevel });
+      return {
+        status: 'PENDING_APPROVAL',
+        taskId: task.id,
+        riskLevel: assessment.riskLevel,
+        assessments: assessment.assessments,
+        gate: assessment.assessments
+          .filter((a) => a.decision === 'NEEDS_APPROVAL')
+          .map((a) => ({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason }))
+      };
+    }
+    return authorizeAndRun(task, req.authority);
+  }
+
+  async function authorizeAndRun(task, authority) {
+    let capsule;
+    try {
+      capsule = kernel.authorize({
+        taskId: task.id,
+        agentId: task.agentId,
+        steps: task.plan.steps,
+        authority,
+        maxUses: task.plan.steps.length
+      });
+    } catch (err) {
+      if (err.code === 'APPROVAL_REQUIRED') {
+        task.missing = err.missing;
+        if (task.state !== 'PENDING_APPROVAL') transition(task, 'PENDING_APPROVAL', { missing: err.missing });
+        return { status: 'PENDING_APPROVAL', taskId: task.id, missing: err.missing, assessments: task.assessments };
+      }
+      if (task.state === 'PLANNED' || task.state === 'PENDING_APPROVAL') transition(task, 'REJECTED', { code: err.code || 'AUTHORIZE_FAILED', reason: String(err.message) });
+      return { status: 'REJECTED', taskId: task.id, reason: String(err.message), code: err.code || 'AUTHORIZE_FAILED' };
+    }
+    task.capsule = capsule;
+    if (task.state === 'PENDING_APPROVAL') transition(task, 'AUTHORIZED', { capsuleId: capsule.id });
+    else transition(task, 'AUTHORIZED', { capsuleId: capsule.id });
+    return executeTask(task);
+  }
+
+  async function executeTask(task) {
+    transition(task, 'EXECUTING');
+    const run = await orchestrator.runPlan({ capsule: task.capsule, steps: task.plan.steps });
+    task.results = run.results;
+    if (!run.ok) {
+      const code = run.code || 'FAILED';
+      if (code === 'CAPSULE_REVOKED') {
+        transition(task, 'REVOKED', { code });
+        return { status: 'REVOKED', taskId: task.id, capsule: task.capsule, results: run.results, reason: run.reason };
+      }
+      if (code === 'VERIFICATION_FAILED') {
+        transition(task, 'FAILED_VERIFICATION', { code });
+        return { status: 'FAILED_VERIFICATION', taskId: task.id, capsule: task.capsule, results: run.results, reason: run.reason };
+      }
+      transition(task, 'FAILED', { code, reason: run.reason });
+      return { status: 'FAILED', taskId: task.id, capsule: task.capsule, results: run.results, code, reason: run.reason };
+    }
+    transition(task, 'VERIFYING');
+    const allVerified = run.results.every((r) => r.outcome.ok && r.outcome.verification && r.outcome.verification.passed);
+    if (!allVerified) {
+      transition(task, 'FAILED_VERIFICATION', { code: 'VERIFICATION_FAILED' });
+      return { status: 'FAILED_VERIFICATION', taskId: task.id, capsule: task.capsule, results: run.results };
+    }
+    transition(task, 'COMPLETED');
+    return { status: 'COMPLETED', taskId: task.id, capsule: task.capsule, results: run.results };
+  }
+
+  async function resumeTask(input) {
+    const req = input || {};
+    const task = getTask(req.taskId);
+    if (TERMINAL_TASK_STATES.includes(task.state)) {
+      return { status: task.state, taskId: task.id, reason: 'task is already terminal' };
+    }
+    if (task.state !== 'PENDING_APPROVAL') {
+      return { status: task.state, taskId: task.id, reason: 'task is not waiting for approval' };
+    }
+    return authorizeAndRun(task, req.authority);
+  }
+
+  function rejectTask(input) {
+    const req = input || {};
+    const task = getTask(req.taskId);
+    if (TERMINAL_TASK_STATES.includes(task.state)) return { status: task.state, taskId: task.id };
+    kernel.rejectApproval({ taskId: task.id, action: req.action, reason: req.reason, authority: req.authority });
+    transition(task, 'REJECTED', { reason: req.reason || 'rejected by the owner' });
+    return { status: 'REJECTED', taskId: task.id };
+  }
+
+  function viewTask(taskId) {
+    const t = getTask(taskId);
+    return {
+      id: t.id, state: t.state, agentId: t.agentId, request: t.request,
+      plan: t.plan, capsule: t.capsule, assessments: t.assessments,
+      results: t.results.map((r) => ({ action: r.action, ok: r.outcome.ok, code: r.outcome.code })),
+      history: t.history
+    };
+  }
+
+  return {
+    userId, ledger, registry, policy, risk, kernel, verification, gateway,
+    orchestrator, aocs, memory, intentEngine, planningEngine,
+    runTask, resumeTask, rejectTask, viewTask, getTask, RISK_TABLE
+  };
+}
+
+module.exports = { createHorus };

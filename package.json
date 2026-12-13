@@ -1,0 +1,32 @@
+{
+  "name": "horus-core",
+  "version": "1.0.0",
+  "private": false,
+  "description": "HORUS Core v1 - Authority Kernel, signed authorization capsules, execution gateway, hash-chained audit ledger",
+  "main": "src/pipeline.js",
+  "scripts": {
+    "test": "node tests/run.js",
+    "demo": "node src/cli-demo.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {},
+  "license": "MIT",
+  "keywords": [
+    "ai-agents",
+    "agent-safety",
+    "authorization",
+    "audit-log",
+    "ed25519",
+    "zero-dependency"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wael-instinct/horus.git"
+  },
+  "homepage": "https://github.com/wael-instinct/horus#readme",
+  "bugs": {
+    "url": "https://github.com/wael-instinct/horus/issues"
+  }
+}

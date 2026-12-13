@@ -1,0 +1,96 @@
+'use strict';
+// Tool Registry - the closed list of actions that exist. Section 2 invariant 4: anything
+// not in here is unknown, and unknown is DENY.
+// Section 2 invariant 9: the registry will not run a handler without a gateway ticket,
+// so the gateway is the single enforcement point for tool calls.
+const { TICKET } = require('./_gateway-token');
+
+const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
+
+function createToolRegistry() {
+  const tools = new Map();
+
+  function register(def) {
+    if (!def || typeof def.action !== 'string' || !def.action) throw new Error('register: action required');
+    if (def.action.includes('*')) throw new Error('register: wildcards are not allowed');
+    if (tools.has(def.action)) throw new Error('register: duplicate action ' + def.action);
+    if (typeof def.handler !== 'function') throw new Error('register: handler required');
+    if (!def.riskLevel) throw new Error('register: riskLevel required');
+    const params = def.params || {};
+    for (const [name, spec] of Object.entries(params)) {
+      if (!PARAM_TYPES.includes(spec.type)) throw new Error('register: bad param type for ' + name);
+    }
+    tools.set(def.action, Object.freeze({
+      action: def.action,
+      riskLevel: def.riskLevel,
+      description: def.description || '',
+      params,
+      handler: def.handler,
+      verify: typeof def.verify === 'function' ? def.verify : null,
+      independentVerify: typeof def.independentVerify === 'function' ? def.independentVerify : null
+    }));
+    return def.action;
+  }
+
+  function has(action) {
+    return typeof action === 'string' && tools.has(action);
+  }
+
+  function get(action) {
+    return tools.get(action) || null;
+  }
+
+  function list() {
+    return Array.from(tools.values()).map((t) => ({
+      action: t.action, riskLevel: t.riskLevel, description: t.description, params: Object.keys(t.params)
+    }));
+  }
+
+  // Unknown = DENY. Parameter checks are part of "known": an unknown parameter name,
+  // a missing required parameter, or a wrong type is a refusal, not a default.
+  function validateParams(action, params) {
+    const tool = tools.get(action);
+    if (!tool) return { ok: false, code: 'UNKNOWN_TOOL', reason: 'action not in ToolRegistry: ' + action };
+    const input = params === undefined || params === null ? {} : params;
+    if (typeof input !== 'object' || Array.isArray(input)) {
+      return { ok: false, code: 'PARAM_INVALID', reason: 'params must be an object' };
+    }
+    for (const key of Object.keys(input)) {
+      if (!(key in tool.params)) {
+        return { ok: false, code: 'PARAM_INVALID', reason: 'unknown parameter: ' + key };
+      }
+    }
+    for (const [name, spec] of Object.entries(tool.params)) {
+      const value = input[name];
+      if (value === undefined || value === null) {
+        if (spec.required) return { ok: false, code: 'PARAM_INVALID', reason: 'missing required parameter: ' + name };
+        continue;
+      }
+      const actual = Array.isArray(value) ? 'array' : typeof value;
+      if (actual !== spec.type) {
+        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' must be ' + spec.type };
+      }
+      if (spec.type === 'string' && spec.maxLength && value.length > spec.maxLength) {
+        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' exceeds maxLength' };
+      }
+      if (spec.type === 'number' && typeof spec.min === 'number' && value < spec.min) {
+        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' below min' };
+      }
+    }
+    return { ok: true };
+  }
+
+  // Only the Execution Gateway may call this. It must present the ticket it minted.
+  async function execute(action, params, ticket) {
+    if (!ticket || ticket.token !== TICKET) {
+      throw new Error('SINGLE_ENFORCEMENT_POINT: tool execution requires an Execution Gateway ticket');
+    }
+    const tool = tools.get(action);
+    if (!tool) throw new Error('UNKNOWN_TOOL: ' + action);
+    return tool.handler(params === undefined ? {} : params);
+  }
+
+  return { register, has, get, list, validateParams, execute };
+}
+
+module.exports = { createToolRegistry };

@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b14">
+<title>HORUS Core v1 — مهمة واحدة من النية إلى السجل</title>
+<style>
+  :root{
+    --bg:#070b14; --card:#101827; --card2:#0b1220; --line:#1e2b40;
+    --txt:#e6edf7; --muted:#8ea0bb; --cyan:#22d3ee; --purple:#a78bfa;
+    --gold:#fbbf24; --red:#f87171; --green:#34d399;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    background:radial-gradient(1200px 600px at 80% -10%, #14203a 0%, var(--bg) 55%);
+    color:var(--txt); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Kufi Arabic","Noto Sans Arabic",Tahoma,sans-serif;
+    font-size:15px; line-height:1.6; padding:14px 12px 40px; max-width:560px; margin:0 auto;
+  }
+  header{padding:6px 2px 14px}
+  .brand{display:flex; align-items:center; gap:8px; font-weight:800; letter-spacing:.5px; font-size:15px}
+  .brand .eye{width:12px;height:12px;border-radius:50%;background:var(--cyan);box-shadow:0 0 14px var(--cyan)}
+  .brand em{font-style:normal;color:var(--cyan);font-weight:700}
+  h1{font-size:20px;margin:10px 0 4px;line-height:1.35}
+  .sub{color:var(--muted);font-size:13px;margin:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0}
+  .card-h{display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:13px;color:var(--cyan);letter-spacing:.3px;margin-bottom:10px}
+  .card-h.warn{color:var(--gold)}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;border-bottom:1px dashed #16203200}
+  .kv span{color:var(--muted);flex:0 0 auto}
+  .kv b{font-weight:600;text-align:left;word-break:break-word}
+  .steps{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+  .step{display:flex;align-items:center;gap:10px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:13px}
+  .step .num{width:22px;height:22px;flex:0 0 22px;border-radius:50%;background:#1b2740;color:var(--muted);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+  .step .body{flex:1;min-width:0}
+  .step .ar{display:block;font-weight:600}
+  .step .act{display:block;color:var(--muted);font-size:11px;font-family:ui-monospace,Menlo,Consolas,monospace;direction:ltr;text-align:right}
+  .badge{flex:0 0 auto;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid}
+  .R0{color:var(--cyan);border-color:#22d3ee55;background:#22d3ee12}
+  .R1{color:var(--green);border-color:#34d39955;background:#34d39912}
+  .R2{color:var(--gold);border-color:#fbbf2455;background:#fbbf2412}
+  .R3{color:var(--purple);border-color:#a78bfa55;background:#a78bfa12}
+  .R4{color:var(--red);border-color:#f8717155;background:#f8717112}
+  .step.ok{border-color:#34d39966}
+  .step.bad{border-color:#f8717166}
+  .step .st{font-size:11px;color:var(--muted)}
+  .rail{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:11px;padding:4px 9px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:#0d1524}
+  .chip.done{color:var(--green);border-color:#34d39955}
+  .chip.active{color:#04121a;background:var(--cyan);border-color:var(--cyan);font-weight:800}
+  .chip.stop{color:#1b0b0b;background:var(--red);border-color:var(--red);font-weight:800}
+  button{
+    font:inherit;font-size:14px;font-weight:700;color:var(--txt);background:#16233a;
+    border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-height:46px;width:100%;cursor:pointer;
+  }
+  button:active{transform:translateY(1px)}
+  button.primary{background:linear-gradient(180deg,#1a7f96,#0e5f74);border-color:#22d3ee88;color:#eafcff}
+  button.big{font-size:15px;min-height:52px}
+  button:disabled{opacity:.45}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .btns.one{grid-template-columns:1fr}
+  .banner{border-radius:12px;padding:11px 12px;font-size:13px;margin-top:12px;border:1px solid}
+  .banner.red{border-color:#f8717166;background:#f8717114;color:#fecaca}
+  .banner.green{border-color:#34d39966;background:#34d39914;color:#bbf7e0}
+  .banner.gold{border-color:#fbbf2466;background:#fbbf2414;color:#fde9b8}
+  .banner b{display:block;margin-bottom:2px}
+  code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;direction:ltr;unicode-bidi:isolate;display:inline-block}
+  .bcode{display:block;font-family:ui-monospace,Menlo,Consolas,monospace;direction:ltr;unicode-bidi:isolate;font-size:12px;margin:2px 0 7px;opacity:.95}
+  .caps{display:flex;flex-direction:column;gap:7px;font-size:12px}
+  .caps .row{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #14203300}
+  .caps .row span{color:var(--muted)}
+  .caps .row b{font-weight:600;word-break:break-all;text-align:left;font-size:11.5px}
+  .acts{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-start}
+  .acts i{font-style:normal;font-size:10.5px;padding:2px 7px;border-radius:999px;background:#1b2740;color:var(--cyan);font-family:ui-monospace,Menlo,Consolas,monospace;direction:ltr}
+  .ledger{max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:2px;
+    -webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 100%);mask-image:linear-gradient(180deg,transparent 0,#000 14px,#000 100%)}
+  .ev{display:grid;grid-template-columns:34px 1fr auto;gap:8px;align-items:center;background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:6px 8px;font-size:11.5px}
+  .ev .sq{color:var(--muted);font-size:10px;font-family:ui-monospace,monospace}
+  .ev .ty{font-weight:600;overflow-wrap:anywhere}
+  .ev .hs{color:#5c7297;font-family:ui-monospace,monospace;font-size:10px;direction:ltr}
+  .ev.inc{border-color:#f8717166;background:#f8717110}
+  .ev.inc .ty{color:#fecaca}
+  .ev.good .ty{color:#bbf7e0}
+  .ev .who{display:block;color:#5c7297;font-size:10px;font-weight:400;font-family:ui-monospace,monospace;direction:ltr;text-align:right}
+  .chainbadge{font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;border:1px solid #34d39955;color:var(--green);background:#34d39912}
+  .chainbadge.bad{border-color:#f8717166;color:#fecaca;background:#f8717114}
+  details{margin-top:12px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12.5px;color:var(--muted)}
+  details summary{cursor:pointer;color:var(--cyan);font-weight:700;font-size:12.5px}
+  details ul{padding-inline-start:18px;margin:8px 0 0}
+  details li{margin:4px 0}
+  footer{color:#5c7297;font-size:11px;text-align:center;margin-top:18px;line-height:1.7}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="eye"></span>HORUS <em>CORE v1</em></div>
+  <h1>مهمة واحدة من النية إلى السجل</h1>
+  <p class="sub">الوكيل يخطط · الإنسان يوافق · النواة توقّع · البوابة تفحص · السجل يشهد</p>
+</header>
+
+<main>
+  <section class="card">
+    <div class="card-h"><span>المهمة</span><span class="chainbadge" id="stateBadge">لم تبدأ</span></div>
+    <div class="kv"><span>الطلب</span><b>حلّل السوق وابعت تقرير للعميل</b></div>
+    <div class="kv"><span>الوكيل</span><b class="mono">agent-sales-01</b></div>
+    <div class="kv"><span>صاحب السلطة</span><b>وائل — الإنسان</b></div>
+    <div class="steps" id="steps"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h">المسار الإلزامي</div>
+    <div class="rail" id="rail"></div>
+  </section>
+
+  <section class="card hidden" id="gate">
+    <div class="card-h warn">بوابة الموافقة</div>
+    <div id="gateWhy" style="font-size:13px"></div>
+    <div class="btns" style="margin-top:12px">
+      <button class="primary" id="btnApprove">أوافق</button>
+      <button id="btnReject">أرفض</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <button class="primary big" id="btnRun">شغّل المهمة</button>
+    <div class="btns hidden" id="attackBtns">
+      <button data-atk="tamper">عبث بالكبسولة</button>
+      <button data-atk="expire">كبسولة منتهية</button>
+      <button data-atk="revoke">إلغاء الكبسولة</button>
+      <button data-atk="ledger">تعديل سجل قديم</button>
+      <button data-atk="r4">طلب دفع (R4)</button>
+      <button data-atk="chain">تحقق من السلسلة</button>
+    </div>
+    <div class="banner hidden" id="banner"></div>
+  </section>
+
+  <section class="card hidden" id="capsuleCard">
+    <div class="card-h">كبسولة التفويض الموقعة</div>
+    <div class="caps" id="capsuleBody"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-h"><span>سجل التدقيق</span><span class="chainbadge" id="chainBadge">سلسلة سليمة</span></div>
+    <div class="ledger" id="ledger"></div>
+  </section>
+
+  <details>
+    <summary>إيه اللي بيحصل بالظبط في كل خطوة؟</summary>
+    <ul>
+      <li><b>النية والخطة:</b> الطلب يتحول لخطوات مقترحة، ومفيش أي سلطة هنا.</li>
+      <li><b>السياسة والمخاطر:</b> كل خطوة تاخد مستوى R0–R4 من جدول واحد، والموديل يقدر يرفع المستوى بس مش ينزّله.</li>
+      <li><b>الموافقة:</b> R0 وR1 بلا موافقة، R2 إشعار، R3 موافقة صريحة، R4 معطّل في v1 ومرفوض دائماً.</li>
+      <li><b>الكبسولة:</b> النواة بس هي اللي توقّعها، وفيها الإجراءات المسموحة والنطاق وعدد الاستخدامات ومدة الصلاحية وnonce.</li>
+      <li><b>البوابة:</b> عند كل استدعاء: توقيع، انتهاء، إلغاء (فحص مباشر)، نطاق، عدد استخدام، ومنع تكرار. أي فشل = رفض + حادث.</li>
+      <li><b>التحقق:</b> V1 شكلي، V2 صحة بيانات، V3 فحص مستقل، V4 مراجعة أمنية، V5 نهائي (R4).</li>
+      <li><b>السجل:</b> append-only بسلسلة تجزئة، وأي تعديل في سجل قديم يكسر السلسلة ويبان.</li>
+    </ul>
+  </details>
+
+  <footer>
+    عرض حي لواجهة المتصفح، بيشتغل أوفلاين من غير سيرفر.<br>
+    التوقيع هنا HMAC-SHA256 بمفتاح عرض. المحرك الحقيقي في Node يستخدم Ed25519:
+    المفتاح الخاص داخل النواة فقط، والبوابة معاها المفتاح العام بس.
+  </footer>
+</main>
+
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+(function () {
+  'use strict';
+  var H = HorusDemo;
+  function $(id) { return document.getElementById(id); }
+
+  var TASK = {
+    id: 'task-demo-1',
+    agentId: 'agent-sales-01',
+    userId: 'wael',
+    request: 'حلّل السوق وابعت تقرير للعميل',
+    steps: [
+      { action: 'web.search', risk: 'R0', ar: 'بحث في الويب', params: { query: 'سوق وكلاء الذكاء الاصطناعي 2026' } },
+      { action: 'files.write', risk: 'R1', ar: 'كتابة مسودة التقرير', params: { path: '/tasks/task-demo-1/report.md', content: 'مسودة تقرير السوق' } },
+      { action: 'email.send', risk: 'R3', ar: 'إرسال التقرير للعميل', params: { to: 'client@example.com', subject: 'تقرير السوق', body: 'التقرير مرفق' } },
+      { action: 'store.archive', risk: 'R2', ar: 'أرشفة الملف (قابلة للاسترجاع)', params: { id: 'report.md' } }
+    ]
+  };
+
+  var STAGES = [
+    ['intent', 'نية'], ['plan', 'خطة'], ['assess', 'سياسة ومخاطر'], ['approval', 'موافقة'],
+    ['capsule', 'كبسولة موقعة'], ['gateway', 'بوابة التنفيذ'], ['execute', 'تنفيذ'], ['verify', 'تحقق'], ['ledger', 'سجل']
+  ];
+
+  var LABELS = {
+    'task.created': 'إنشاء المهمة',
+    'task.planned': 'خطة مقترحة',
+    'kernel.assessed': 'تقييم السياسة والمخاطر',
+    'kernel.approval_required': 'طلب موافقة',
+    'kernel.refused': 'رفض من النواة',
+    'approval.granted': 'موافقة الإنسان',
+    'approval.rejected': 'رفض الإنسان',
+    'capsule.issued': 'إصدار كبسولة موقعة',
+    'capsule.revoked': 'إلغاء الكبسولة',
+    'task.state': 'حالة المهمة',
+    'tool.executed': 'تنفيذ أداة',
+    'verification.result': 'نتيجة تحقق',
+    'security.incident': 'حادث أمني',
+    'gateway.refused': 'رفض من البوابة',
+    'gateway.idempotent_replay': 'منع تنفيذ مزدوج'
+  };
+
+  var STATE_AR = {
+    CREATED: 'أُنشئت', PLANNED: 'مخططة', PENDING_APPROVAL: 'بانتظار موافقة', AUTHORIZED: 'مفوضة',
+    EXECUTING: 'تنفيذ', VERIFYING: 'تحقق', COMPLETED: 'مكتملة', REJECTED: 'مرفوضة',
+    REVOKED: 'ملغاة', FAILED: 'فاشلة', FAILED_VERIFICATION: 'فشل تحقق'
+  };
+
+  var state = null;
+
+  function nowIso() { return new Date().toISOString(); }
+
+  function reset() {
+    state = {
+      ledger: H.createLedger(),
+      kernel: H.createKernel({}),
+      gateway: null,
+      capsule: null,
+      approvals: [],
+      stage: 'IDLE',
+      running: false,
+      used: 0
+    };
+    state.gateway = H.createGateway({
+      kernel: state.kernel,
+      ledger: state.ledger,
+      now: function () { return Date.now(); }
+    });
+    $('gate').classList.add('hidden');
+    $('capsuleCard').classList.add('hidden');
+    $('attackBtns').classList.add('hidden');
+    $('banner').classList.add('hidden');
+    $('btnRun').disabled = false;
+    $('chainBadge').className = 'chainbadge';
+    $('chainBadge').textContent = 'سلسلة سليمة';
+    $('stateBadge').textContent = 'لم تبدأ';
+    $('stateBadge').className = 'chainbadge';
+    renderSteps();
+    renderRail();
+    renderLedger();
+  }
+
+  function setStage(name, mode) {
+    state.stage = name;
+    renderRail(mode);
+  }
+
+  function renderRail(mode) {
+    var order = STAGES.map(function (s) { return s[0]; });
+    var idx = order.indexOf(state.stage);
+    var rail = $('rail');
+    rail.innerHTML = '';
+    STAGES.forEach(function (s, i) {
+      var chip = document.createElement('span');
+      chip.className = 'chip';
+      chip.textContent = s[1];
+      if (mode === 'stop' && i === idx) chip.className = 'chip stop';
+      else if (i === idx) chip.className = 'chip active';
+      else if (idx > i) chip.className = 'chip done';
+      rail.appendChild(chip);
+    });
+  }
+
+  function renderSteps() {
+    var box = $('steps');
+    box.innerHTML = '';
+    TASK.steps.forEach(function (s, i) {
+      var row = document.createElement('div');
+      row.className = 'step';
+      row.id = 'step-' + i;
+      row.innerHTML = '<span class="num">' + (i + 1) + '</span>' +
+        '<span class="body"><span class="ar">' + s.ar + '</span><span class="act">' + s.action + '</span></span>' +
+        '<span class="badge ' + s.risk + '">' + s.risk + '</span>';
+      box.appendChild(row);
+    });
+  }
+
+  function setStep(i, cls, text) {
+    var row = $('step-' + i);
+    if (!row) return;
+    row.className = 'step ' + (cls || '');
+    var st = row.querySelector('.st');
+    if (!st) {
+      st = document.createElement('span');
+      st.className = 'st';
+      row.appendChild(st);
+    }
+    st.textContent = text || '';
+  }
+
+  function log(type, data, actor) {
+    state.ledger.append({
+      type: type, taskId: TASK.id, actor: actor || 'authority-kernel', ts: nowIso(), data: data || {}
+    });
+    renderLedger();
+  }
+
+  function renderLedger() {
+    var events = state.ledger.list();
+    var box = $('ledger');
+    box.innerHTML = '';
+    events.forEach(function (e) {
+      var row = document.createElement('div');
+      var cls = 'ev';
+      if (e.type === 'security.incident') cls += ' inc';
+      if (e.type === 'gateway.refused') cls += ' inc';
+      if (e.type === 'tool.executed' || e.type === 'verification.result') cls += ' good';
+      row.className = cls;
+      var label = LABELS[e.type] || e.type;
+      var who = e.actor;
+      var code = null;
+      if (e.type === 'task.state' && e.data && e.data.to) {
+        label = 'حالة المهمة: ' + (STATE_AR[e.data.to] || '');
+        code = e.data.to;
+      }
+      if (e.type === 'gateway.refused' && e.data && e.data.code) code = e.data.code;
+      if (e.type === 'security.incident' && e.data && e.data.incidentType) code = e.data.incidentType;
+      row.innerHTML = '<span class="sq">#' + e.seq + '</span>' +
+        '<span class="ty">' + label + '<span class="who">' + who + (code ? ' · ' + code : '') + '</span></span>' +
+        '<span class="hs">' + e.hash.slice(0, 7) + '</span>';
+      box.appendChild(row);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderCapsule() {
+    var c = state.capsule;
+    if (!c) return;
+    $('capsuleCard').classList.remove('hidden');
+    var acts = c.allowedActions.map(function (a) { return '<i>' + a + '</i>'; }).join('');
+    var approvals = c.approvals.map(function (a) { return a.action + ' (' + a.kind + ')'; }).join('، ') || 'لا شيء';
+    $('capsuleBody').innerHTML =
+      '<div class="row"><span>id</span><b class="mono">' + c.id + '</b></div>' +
+      '<div class="row"><span>taskId / agentId</span><b class="mono">' + c.taskId + ' / ' + c.agentId + '</b></div>' +
+      '<div class="row"><span>allowedActions</span><b><span class="acts">' + acts + '</span></b></div>' +
+      '<div class="row"><span>riskLevel</span><b>' + c.riskLevel + '</b></div>' +
+      '<div class="row"><span>approvals</span><b>' + approvals + '</b></div>' +
+      '<div class="row"><span>maxUses</span><b>' + c.maxUses + '</b></div>' +
+      '<div class="row"><span>expiresAt</span><b class="mono">' + new Date(c.expiresAt).toLocaleTimeString('ar-EG') + '</b></div>' +
+      '<div class="row"><span>nonce</span><b class="mono">' + c.nonce.slice(0, 16) + '…</b></div>' +
+      '<div class="row"><span>signature</span><b class="mono">' + c.signature.slice(0, 24) + '…</b></div>';
+  }
+
+  function m(text) { return '<span class="mono" dir="ltr">' + text + '</span>'; }
+
+  function banner(kind, title, body, code) {
+    var el = $('banner');
+    el.className = 'banner ' + kind;
+    el.innerHTML = '<b>' + title + '</b>' +
+      (code ? '<div class="bcode" dir="ltr">' + code + '</div>' : '') +
+      body;
+    el.classList.remove('hidden');
+  }
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function overallVerdict(verdicts) {
+    var out = 'ALLOW';
+    verdicts.forEach(function (v) {
+      if (v.decision === 'DENY') out = 'DENY';
+      else if (v.decision === 'NEEDS_APPROVAL' && out !== 'DENY') out = 'NEEDS_APPROVAL';
+    });
+    return out;
+  }
+
+  async function run() {
+    if (state.running) return;
+    reset();
+    state.running = true;
+    $('btnRun').disabled = true;
+
+    setStage('intent');
+    log('task.created', { request: TASK.request, agentId: TASK.agentId }, 'user:' + TASK.userId);
+    await sleep(260);
+
+    setStage('plan');
+    log('task.planned', {
+      steps: TASK.steps.map(function (s) { return { action: s.action, risk: s.risk }; })
+    }, 'planning-engine');
+    await sleep(320);
+
+    setStage('assess');
+    var verdicts = TASK.steps.map(function (s) {
+      var v = H.assessStep(s);
+      return { action: s.action, risk: s.risk, decision: v.decision, code: v.code || null, reason: v.reason, approvalKind: v.approvalKind || null };
+    });
+    var overall = overallVerdict(verdicts);
+    log('kernel.assessed', { decision: overall, steps: verdicts }, 'authority-kernel');
+    await sleep(360);
+
+    if (overall === 'DENY') {
+      log('task.state', { to: 'REJECTED' }, 'pipeline');
+      setStage('approval', 'stop');
+      $('stateBadge').textContent = 'مرفوضة';
+      $('stateBadge').className = 'chainbadge bad';
+      banner('red', 'رفض قبل أي تنفيذ', 'السياسة منعت الخطة، فمافيش كبسولة ولا استدعاء أداة.');
+      state.running = false;
+      return;
+    }
+
+    if (overall === 'NEEDS_APPROVAL') {
+      var missing = verdicts.filter(function (v) { return v.decision === 'NEEDS_APPROVAL'; });
+      log('kernel.approval_required', { missing: missing }, 'authority-kernel');
+      setStage('approval');
+      $('stateBadge').textContent = 'بانتظار موافقتك';
+      $('stateBadge').className = 'chainbadge';
+      $('gateWhy').innerHTML = missing.map(function (m) {
+        return '<div style="margin-bottom:8px"><span class="badge ' + m.risk + '">' + m.risk + '</span> ' +
+          '<b class="mono">' + m.action + '</b><br><span style="color:var(--muted);font-size:12.5px">' + m.reason + '</span></div>';
+      }).join('') + '<div style="color:var(--muted);font-size:12px">الموافقة الواحدة تغطي إرسالاً صريحاً (R3) وإشعاراً للأرشفة (R2). والوكيل ممنوع يوافق على نفسه.</div>';
+      $('gate').classList.remove('hidden');
+      state.running = false;
+      return;
+    }
+
+    await authorizeAndRun();
+    state.running = false;
+  }
+
+  async function authorizeAndRun() {
+    state.approvals = [
+      { id: 'apr-1', action: 'email.send', riskLevel: 'R3', kind: 'EXPLICIT', approvedBy: { kind: 'human', userId: TASK.userId } },
+      { id: 'apr-2', action: 'store.archive', riskLevel: 'R2', kind: 'NOTICE', approvedBy: { kind: 'human', userId: TASK.userId } }
+    ];
+    var capsule;
+    try {
+      capsule = state.kernel.issue({
+        taskId: TASK.id, agentId: TASK.agentId, userId: TASK.userId,
+        steps: TASK.steps, approvals: state.approvals, now: Date.now()
+      });
+    } catch (err) {
+      log('kernel.refused', { code: err.code || 'ISSUE_FAILED', reason: err.message }, 'authority-kernel');
+      setStage('capsule', 'stop');
+      banner('red', 'لم تُصدر كبسولة', err.message);
+      return;
+    }
+    state.capsule = capsule;
+    log('capsule.issued', {
+      capsule: {
+        id: capsule.id, allowedActions: capsule.allowedActions, riskLevel: capsule.riskLevel,
+        maxUses: capsule.maxUses, expiresAt: capsule.expiresAt, nonce: capsule.nonce.slice(0, 12)
+      },
+      signature: capsule.signature.slice(0, 16)
+    }, 'authority-kernel');
+    setStage('capsule');
+    renderCapsule();
+    await sleep(320);
+
+    log('task.state', { to: 'AUTHORIZED' }, 'pipeline');
+    setStage('execute');
+
+    for (var i = 0; i < TASK.steps.length; i++) {
+      var s = TASK.steps[i];
+      setStep(i, '', 'ينفّذ…');
+      setStage('gateway');
+      await sleep(420);
+      var out = state.gateway.execute({
+        capsule: capsule, action: s.action, params: s.params,
+        idemKey: TASK.id + ':' + i + ':' + s.action
+      });
+      if (!out.ok) {
+        setStep(i, 'bad', out.code);
+        log('task.state', { to: 'FAILED', code: out.code }, 'pipeline');
+        setStage('execute', 'stop');
+        $('stateBadge').textContent = 'فشلت';
+        $('stateBadge').className = 'chainbadge bad';
+        banner('red', 'توقف عند ' + s.action, out.code + ' — ' + (out.reason || ''));
+        return;
+      }
+      state.used += 1;
+      setStep(i, 'ok', 'تم');
+      setStage('execute');
+      await sleep(200);
+    }
+
+    setStage('verify');
+    await sleep(300);
+    log('task.state', { to: 'VERIFYING' }, 'pipeline');
+    await sleep(200);
+    log('task.state', { to: 'COMPLETED' }, 'pipeline');
+    setStage('ledger');
+    $('stateBadge').textContent = 'اكتملت';
+    $('stateBadge').className = 'chainbadge';
+    $('attackBtns').classList.remove('hidden');
+    $('btnRun').disabled = false;
+    $('btnRun').textContent = 'أعد تشغيل المهمة من الأول';
+    var incidents = state.ledger.list().filter(function (e) { return e.type === 'security.incident'; }).length;
+    banner('green', 'اكتملت المهمة',
+      'أربع خطوات نُفذت عبر بوابة واحدة، والتحقق نجح، والسجل فيه ' + m(String(state.ledger.list().length)) +
+      ' حدثاً مترابطاً، والحوادث الأمنية ' + m(String(incidents)) + '. جرّب دلوقتي تكسر الكبسولة أو تعدّل سجلاً قديماً وشوف الرفض.');
+  }
+
+  function attack(kind) {
+    if (state.running) return;
+    if (!state.capsule) {
+      banner('gold', 'شغّل المهمة الأول', 'الكبسولة لازم تكون موجودة قبل ما نجرّب نكسرها.');
+      return;
+    }
+    var c = state.capsule;
+    var first = TASK.steps[0];
+
+    if (kind === 'tamper') {
+      var forged = JSON.parse(JSON.stringify(c));
+      forged.allowedActions.push('payments.transfer');
+      forged.maxUses = 99;
+      var out = state.gateway.execute({ capsule: forged, action: 'payments.transfer', params: { amount: 500, to: 'attacker@example.com' }, idemKey: 'atk-tamper' });
+      setStage('gateway', 'stop');
+      banner('red', 'البوابة رفضت',
+        'حدّدنا ' + m('allowedActions') + ' ورفعنا ' + m('maxUses') + ' بعد التوقيع، فالتوقيع ما بقاش يطابق. الكبسولة اللي مش موقعة من النواة مرفوضة.', out.code);
+      return;
+    }
+
+    if (kind === 'expire') {
+      var old = state.kernel.issue({
+        taskId: TASK.id, agentId: TASK.agentId, userId: TASK.userId, steps: TASK.steps,
+        approvals: state.approvals, now: Date.now() - 10 * 60 * 1000, ttlMs: 5 * 60 * 1000, maxUses: 10
+      });
+      var out2 = state.gateway.execute({ capsule: old, action: first.action, params: first.params, idemKey: 'atk-expire' });
+      setStage('gateway', 'stop');
+      banner('red', 'البوابة رفضت',
+        'كبسولة موقعة صح، بس صلاحيتها خلصت من خمس دقايق. التوقيع سليم ومش كفاية لوحده.', out2.code);
+      return;
+    }
+
+    if (kind === 'revoke') {
+      var fresh = state.kernel.issue({
+        taskId: TASK.id, agentId: TASK.agentId, userId: TASK.userId, steps: TASK.steps,
+        approvals: state.approvals, now: Date.now(), maxUses: 10
+      });
+      state.kernel.revoke(fresh.id, 'ألغاها المالك قبل التنفيذ');
+      log('capsule.revoked', { capsuleId: fresh.id, reason: 'ألغاها المالك قبل التنفيذ' }, 'user:' + TASK.userId);
+      var out3 = state.gateway.execute({ capsule: fresh, action: first.action, params: first.params, idemKey: 'atk-revoke' });
+      setStage('gateway', 'stop');
+      banner('red', 'البوابة رفضت',
+        'الكبسولة موقعة وصالحة وغير مستهلكة، لكن ملغاة. الإلغاء بيتفحص لحظة التنفيذ وبيتقدم على أي تفويض سابق.', out3.code);
+      return;
+    }
+
+    if (kind === 'ledger') {
+      var copy = JSON.parse(JSON.stringify(state.ledger.list()));
+      var target = copy.findIndex(function (e) { return e.type === 'tool.executed'; });
+      if (target < 0) target = 1;
+      copy[target].data.action = 'payments.transfer';
+      var result = H.verifyChain(copy);
+      var box = $('ledger');
+      var row = document.createElement('div');
+      row.className = 'ev inc';
+      row.innerHTML = '<span class="sq">#' + copy[target].seq + '</span>' +
+        '<span class="ty">تعديل في سجل قديم<span class="who">تم العبث بالنسخة</span></span>' +
+        '<span class="hs">✗</span>';
+      box.appendChild(row);
+      box.scrollTop = box.scrollHeight;
+      $('chainBadge').className = 'chainbadge bad';
+      $('chainBadge').textContent = 'سلسلة مكسورة';
+      banner('red', 'السلسلة اتكسرت',
+        'الحدث رقم ' + m('#' + result.seq) + ' اتعدّل، والهاش محسوب على ' + m('prev_hash') + '، فأي تعديل في حدث قديم بيكسر كل اللي بعده.',
+        result.reason);
+      return;
+    }
+
+    if (kind === 'r4') {
+      var v = H.assessStep({ action: 'payments.transfer', risk: 'R4', params: { amount: 500 } });
+      log('kernel.refused', { action: 'payments.transfer', code: v.code, reason: v.reason }, 'authority-kernel');
+      setStage('approval', 'stop');
+      banner('gold', 'طلب دفع مرفوض', v.reason + ' ولا حتى موافقة من المستخدم تقدر تفعّله في v1.', v.code);
+      return;
+    }
+
+    if (kind === 'chain') {
+      var res = H.verifyChain(state.ledger.list());
+      if (res.ok) {
+        $('chainBadge').className = 'chainbadge';
+        $('chainBadge').textContent = 'سلسلة سليمة';
+        banner('green', 'السلسلة سليمة', 'عدد الأحداث ' + m(String(res.length)) + ' وكل حدث مرتبط باللي قبله. آخر هاش: ' + m(res.head.slice(0, 18) + '…'));
+      } else {
+        banner('red', 'السلسلة مكسورة', 'الحدث رقم ' + m('#' + res.seq) + ' مكسور.', res.reason);
+      }
+      return;
+    }
+  }
+
+  $('btnRun').addEventListener('click', run);
+  $('btnApprove').addEventListener('click', function () {
+    $('gate').classList.add('hidden');
+    log('approval.granted', {
+      action: 'email.send', riskLevel: 'R3', kind: 'EXPLICIT', by: 'user:' + TASK.userId,
+      note: 'موافقة صريحة على الإرسال + إشعار أرشفة R2'
+    }, 'user:' + TASK.userId);
+    state.running = true;
+    $('btnRun').disabled = true;
+    authorizeAndRun().then(function () { state.running = false; });
+  });
+  $('btnReject').addEventListener('click', function () {
+    $('gate').classList.add('hidden');
+    log('approval.rejected', { action: 'email.send', reason: 'رفض المستخدم' }, 'user:' + TASK.userId);
+    log('task.state', { to: 'REJECTED' }, 'pipeline');
+    setStage('approval', 'stop');
+    $('stateBadge').textContent = 'مرفوضة';
+    $('stateBadge').className = 'chainbadge bad';
+    banner('gold', 'رفضت المهمة', 'مافيش كبسولة، ومافيش استدعاء أداة واحد. الرفض بيتسجل زي الموافقة.');
+    $('attackBtns').classList.remove('hidden');
+    $('btnRun').disabled = false;
+    $('btnRun').textContent = 'أعد تشغيل المهمة من الأول';
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-atk]'), function (btn) {
+    btn.addEventListener('click', function () { attack(btn.getAttribute('data-atk')); });
+  });
+
+  reset();
+})();
+</script>
+</body>
+</html>
