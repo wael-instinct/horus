@@ -8,13 +8,14 @@ Small repository, short rules. Read them before a pull request.
 node tests/run.js
 ```
 
-39 tests, no install, about a tenth of a second. A pull request that leaves the suite red will not be merged, and a pull request that makes the suite green by deleting a test will be closed.
+44 tests, no install, about a tenth of a second. A pull request that leaves the suite red will not be merged, and a pull request that makes the suite green by deleting a test will be closed.
 
 ## The rules that do not bend
 
 - **Zero dependencies.** Node builtins only. No dev dependencies, no build step, no transpiler. The `STRUCTURE` tests enforce this.
 - **No network at run time.** The gateway and the kernel must work on a phone with no connection. The tests check for `fetch`, `http`, `https` and `net` in `src/`.
 - **Do not weaken an invariant.** If you think INV-01 to INV-10 is wrong, open an issue and argue it in the open. Do not quietly relax a check, and do not delete the test that pins it.
+- **Two languages, one plan.** The intent rules exist in Arabic and in English. If you add a pattern to one, add its pair to the other and let `tests/intent.test.js` prove both sides map to the same plan.
 - **Unknown is DENY.** New code paths fail closed. A missing key, a throwing engine or an unregistered action is a refusal, never a default allow.
 - **The signing key stays in `kernel.js`.** A structural test asserts nothing else imports `keys.js`. Keep it that way.
 - **Say what it does not do.** If your change makes one of the limits in the README wrong, update the README in the same pull request. English and Arabic both.

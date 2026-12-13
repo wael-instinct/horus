@@ -38,7 +38,7 @@ const horus = createHorus({ userId, registry });
   const run = await horus.runTask({
     authority: human,
     agentId: 'agent-1',
-    text: 'ابحث واكتب تقرير وابعته',
+    text: 'search the web, write a report, and email it',   // Arabic works the same way
     query: 'agent governance',
     path: '/tasks/t1/report.md',
     content: 'draft report',
@@ -46,6 +46,8 @@ const horus = createHorus({ userId, registry });
     subject: 'report',
     body: 'attached'
   });
+  console.log('0) request:', 'search the web, write a report, and email it');
+  console.log('   plan:', run.assessments.map((x) => x.action).join(' -> '));
   console.log('1) status:', run.status);           // PENDING_APPROVAL
   console.log('   gate:', run.gate.map((g) => g.action + ' ' + g.riskLevel + ' ' + g.approvalKind).join(', '));
 
