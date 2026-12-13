@@ -2,7 +2,7 @@
 
 **One agent on top of an authority layer: it plans a task in Arabic or English, searches the live web, sends real email, and every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit. A grant you give once still holds tomorrow, a registered task runs at its time with nobody at the keyboard, and the same core runs in a browser page as well as a terminal.**
 
-[العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [MIT](LICENSE)
+[العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [AGPL-3.0](LICENSE)
 
 Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 103 tests, all green.
 
@@ -611,4 +611,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md). Short version: run the tests, keep zero
 
 ## License
 
-MIT, copyright Wael Sabry George. See [LICENSE](LICENSE).
+AGPL-3.0, copyright Wael Sabry George. See [LICENSE](LICENSE).
+
+The licence changed from MIT on 2026-12-13. Commits up to and including `88318d6` were published under MIT and stay under MIT; everything from the licence commit forward is AGPL-3.0. The reason is the one AGPL exists for: this is a system that runs as a service, and anyone who runs a modified HORUS for other people has to publish their changes to it. If you want to use it in closed source, ask me for a commercial licence instead of assuming one.
