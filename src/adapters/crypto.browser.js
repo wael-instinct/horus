@@ -165,6 +165,14 @@ module.exports = {
   publicKeyFromPem(pem) {
     return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '') };
   },
+  // In the page the "key" is a shared secret, so exporting it is exporting the MAC key. The page
+  // says so; nothing here pretends otherwise.
+  exportPrivatePem(privateKey) {
+    return 'hmac-sha256:' + (privateKey && privateKey.key ? privateKey.key : '');
+  },
+  importPrivatePem(pem) {
+    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '').trim() };
+  },
   sign(text, privateKey) {
     const key = hexToBytes(privateKey && privateKey.key ? privateKey.key : '');
     return toBase64(hmacBytes(key, utf8Bytes(text)));

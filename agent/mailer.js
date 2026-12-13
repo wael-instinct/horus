@@ -89,18 +89,25 @@ function createMailer(opts) {
   const fromName = String(options.fromName || env.HORUS_MAIL_FROM_NAME || '');
   const timeoutMs = Number(options.timeoutMs || env.HORUS_SMTP_TIMEOUT_MS || 20000);
   const tlsOptions = options.tlsOptions || {};
+  // A relay is the browser's transport: the page composes the message and a small server does the
+  // SMTP. It is off unless a URL is configured.
+  const relayUrl = String(options.relayUrl || env.HORUS_MAIL_RELAY || '');
+  const relayToken = String(options.relayToken || env.HORUS_MAIL_RELAY_TOKEN || '');
   // The transport is decided here, once: 'file' forces the offline fallback even when a server is
   // configured, which is what --mail file is for.
   const forced = options.transport === 'file' ? 'file' : (options.transport === 'smtp' ? 'smtp' : 'auto');
   const smtpFactory = options.smtpFactory || ((config) => require('./mailer.smtp').createSmtpClient(config));
 
   function configured() {
-    return forced !== 'file' && Boolean(host && from);
+    if (forced === 'file') return false;
+    if (relayUrl) return true;
+    return Boolean(host && from);
   }
 
   // What a person may read: the server and the login name, never the password.
   function describe() {
     if (!configured()) return { transport: 'file', reason: forced === 'file' ? 'forced by --mail file' : 'no HORUS_SMTP_HOST' };
+    if (relayUrl) return { transport: 'relay', url: relayUrl, auth: Boolean(relayToken), from };
     return { transport: 'smtp', host, port, secure, auth: Boolean(user), from };
   }
 
@@ -117,8 +124,30 @@ function createMailer(opts) {
       messageId,
       date: req.date
     });
+    if (relayUrl) {
+      const relay = require('./mailer.relay').createRelayTransport({ url: relayUrl, token: relayToken });
+      const delivered = await relay.send({
+        from,
+        to: req.to,
+        subject: req.subject,
+        body: req.body,
+        raw: composed.raw,
+        paramsHash: req.paramsHash
+      });
+      return {
+        sent: true,
+        transport: 'relay',
+        server: relayUrl,
+        messageId,
+        response: delivered.response,
+        accepted: delivered.accepted || [req.to],
+        transcript: [],
+        raw: composed.raw,
+        encoding: composed.encoding
+      };
+    }
     const client = smtpFactory({ host, port, secure, user, pass, timeoutMs, tlsOptions });
-    const delivered = await client.send({ from, to: [req.to], raw: composed.raw });
+    const delivered = await client.send({ from, to: [from === req.to ? req.to : req.to], raw: composed.raw });
     return {
       sent: true,
       transport: 'smtp',

@@ -91,8 +91,9 @@ function helpText(lang) {
   lines.push('  ./horus schedule list | remove <id>');
   lines.push('  ./horus daemon [--tick 5] [--once]   ' + (ar ? 'يفضل شغال ويشغّل اللي معاده جه' : 'stays up and fires what is due'));
   lines.push('  ./horus state   ' + (ar ? 'السجل المستمر والتفويضات والجدول والطابور' : 'the persisted ledger, grants, schedule and queue'));
-  lines.push('  ./horus anchor [--verify <file>]   ' + (ar ? 'ارسِ آخر تجزئة على بلوك بيتكوين عام، أو تحقق من مرساة محفوظة' : 'anchor the head to a public Bitcoin block, or verify a stored anchor'));
-  lines.push('  ./horus verify-export <file>   ' + (ar ? 'تحقق من نسخة سجل موقعة من النواة' : 'verify a signed ledger export'));
+  lines.push('  ./horus anchor [--ots] [--verify <file>]   ' + (ar ? 'ارسِ آخر تجزئة على بلوك بيتكوين عام، أو تحقق من مرساة محفوظة' : 'anchor the head to a public Bitcoin block, or verify a stored anchor'));
+  lines.push('  ./horus key [--publish <file>]   ' + (ar ? 'اطبع المفتاح العام ووقع عليه، وانشره مرة واحدة' : 'print the kernel public key, its fingerprint, and publish it once'));
+  lines.push('  ./horus verify-export <file> [--key <pem>]   ' + (ar ? 'تحقق من نسخة سجل موقعة من النواة' : 'verify a signed ledger export'));
   lines.push('');
   lines.push(ar
     ? 'المفتاح: HORUS_MODEL_KEY (أو OPENAI_API_KEY) و HORUS_MODEL_BASE_URL و HORUS_MODEL_NAME. من غير مفتاح، المخطط scripted بيشتغل لوحده.'
@@ -329,7 +330,12 @@ async function anchorCommand(argv, out) {
     let signatureOk = false;
     if (anchor.attestation) {
       try {
-        signatureOk = port.verify(anchor.attestation.body, port.publicKeyFromPem(anchor.attestation.publicKeyPem), anchor.attestation.signature);
+        const published = flags.key ? storage.readText(storage.resolve(storage.cwd(), String(flags.key))) : null;
+        signatureOk = port.verify(anchor.attestation.body, port.publicKeyFromPem(published || anchor.attestation.publicKeyPem), anchor.attestation.signature);
+        if (signatureOk && published && anchor.attestation.publicKeyPem && published.trim() !== anchor.attestation.publicKeyPem.trim()) {
+          signatureOk = false;
+          out('the anchor was signed by a key that is not the published one');
+        }
       } catch (err) {
         signatureOk = false;
       }
@@ -344,6 +350,18 @@ async function anchorCommand(argv, out) {
   }
 
   const record = await agent.anchor.record({ head: chain.head, length: chain.length });
+  // OpenTimestamps: the hash is committed to public calendars, not only dated by a block we read.
+  // The proof is pending until a Bitcoin transaction confirms, and the record says so.
+  let ots = null;
+  if (flags.ots) {
+    try {
+      ots = await agent.ots.stamp(port.sha256(String(chain.head)));
+      out('opentimestamps: ' + ots.accepted + ' calendar(s) accepted the digest · pending a Bitcoin confirmation');
+    } catch (err) {
+      ots = { error: String(err && err.message ? err.message : err) };
+      out('opentimestamps: not submitted · ' + ots.error);
+    }
+  }
   const clock = agent.clockGuard ? agent.clockGuard.check() : null;
   const attestation = agent.horus.kernel.attest({
     what: 'ledger-anchor',
@@ -357,7 +375,8 @@ async function anchorCommand(argv, out) {
   // outside, not only from a local file the device owner can edit.
   const anchored = Object.assign({}, record, {
     highestSeen: clock && clock.ok ? clock.highestSeen : null,
-    attestation
+    attestation,
+    ots
   });
   storage.mkdirp(agent.state.anchors);
   const file = storage.resolve(agent.state.anchors, 'anchor-' + chain.length + '-' + String(chain.head).slice(0, 8) + '.json');
@@ -378,6 +397,9 @@ async function verifyExportCommand(argv, out) {
     return;
   }
   const parsedFile = JSON.parse(storage.readText(file));
+  // Checking against a published copy is the whole point: a signature verified with the key inside
+  // the same file proves nothing about who signed it.
+  const publishedPem = parsed.flags && parsed.flags.key ? storage.readText(storage.resolve(storage.cwd(), String(parsed.flags.key))) : null;
   const events = Array.isArray(parsedFile.events) ? parsedFile.events : [];
   const chain = verifyChain(events);
   const attestation = parsedFile.attestation || null;
@@ -386,7 +408,14 @@ async function verifyExportCommand(argv, out) {
   let lengthOk = false;
   if (attestation) {
     try {
-      signatureOk = port.verify(attestation.body, port.publicKeyFromPem(attestation.publicKeyPem), attestation.signature);
+      const verifyKeyPem = publishedPem || attestation.publicKeyPem;
+      signatureOk = port.verify(attestation.body, port.publicKeyFromPem(verifyKeyPem), attestation.signature);
+      if (signatureOk && publishedPem && attestation.publicKeyPem && publishedPem.trim() !== attestation.publicKeyPem.trim()) {
+        // The file was signed by a different key than the one published. That is exactly the case
+        // this check exists for, so it is a failure, not a footnote.
+        signatureOk = false;
+        out('the file was signed by a key that is not the published one');
+      }
       const body = JSON.parse(attestation.body);
       const at = Number(body.length || 0);
       headOk = at > 0 && at <= events.length && events[at - 1] && events[at - 1].hash === body.head;
@@ -397,9 +426,36 @@ async function verifyExportCommand(argv, out) {
   }
   out('export: ' + file + ' · ' + events.length + ' events');
   out('chain: ' + (chain.ok ? 'ok · head ' + String(chain.head).slice(0, 16) : 'BROKEN at ' + chain.seq + ' · ' + chain.reason));
-  out('kernel signature: ' + (signatureOk ? 'ok' : 'FAILED or missing'));
+  out('kernel signature: ' + (signatureOk ? 'ok' : 'FAILED or missing') + (publishedPem ? ' (against the published key)' : ' (against the key inside the file)'));
   out('attested head matches the chain: ' + (headOk && lengthOk ? 'yes' : 'NO'));
   process.exitCode = chain.ok && signatureOk && headOk ? 0 : 1;
+}
+
+
+// The published key. A signature is worth checking only against a key that existed before the
+// claim was made, so this prints the public half, its fingerprint, and where it lives, and the
+// verify commands take --key <file> to check against a copy kept somewhere else.
+async function keyCommand(argv, out) {
+  const parsed = parseSub(argv);
+  const flags = parsed.flags;
+  const agent = buildAgent(flags, out, { persist: true, approval: null });
+  if (!agent.kernelKeys) {
+    out('this agent has no persisted key: it needs persistence, which is on by default');
+    process.exitCode = 2;
+    return;
+  }
+  const keys = agent.kernelKeys;
+  out('kernel public key: ' + shownPath(keys.publicPath));
+  out('fingerprint: ' + keys.fingerprint);
+  out('private key: ' + shownPath(keys.path) + ' (this machine only)');
+  if (keys.created) out('created now: publish the public file once, then keep it');
+  if (flags.publish) {
+    const target = flags.publish === true ? 'kernel-public.pem' : String(flags.publish);
+    storage.writeText(storage.resolve(storage.cwd(), target), keys.publicKeyPem);
+    out('published to ' + target + ' · commit it, and verify exports with --key ' + target);
+  }
+  out('');
+  out(keys.publicKeyPem.trim());
 }
 
 async function stateCommand(argv, out) {
@@ -457,6 +513,7 @@ async function main() {
     daemon: daemonCommand,
     state: stateCommand,
     anchor: anchorCommand,
+    key: keyCommand,
     'verify-export': verifyExportCommand
   };
   if (subcommands[argv[0]]) {

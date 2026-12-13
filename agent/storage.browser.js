@@ -116,6 +116,11 @@ module.exports = {
   writeText(path, text) {
     writeRaw(normalize(path), String(text));
   },
+  writeTextPrivate(path, text) {
+    // A page has no file modes. Kept so the same code runs; the page says the store is readable by
+    // anyone with the device.
+    writeRaw(normalize(path), String(text));
+  },
   mkdirp() {
     // A flat key space has no directories to create. Kept so callers do not have to care.
     return true;

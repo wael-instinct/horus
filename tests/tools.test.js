@@ -340,7 +340,7 @@ module.exports = [
       const fetchUsers = agentFiles
         .filter((file) => fs.readFileSync(file, 'utf8').includes('fetch('))
         .map(rel).sort();
-      a.equal(fetchUsers.join(','), ['agent/anchor.js', 'agent/model.js', 'agent/search.js'].join(','), 'only the model client, the search and the anchor reach HTTP');
+      a.equal(fetchUsers.join(','), ['agent/anchor.js', 'agent/mailer.relay.js', 'agent/model.js', 'agent/ots.js', 'agent/search.js'].join(','), 'only the model client, the search and the anchor reach HTTP');
 
       const socketUsers = agentFiles
         .filter((file) => /require\('(net|tls)'\)/.test(fs.readFileSync(file, 'utf8')))

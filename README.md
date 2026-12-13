@@ -1,10 +1,10 @@
-# HORUS v0.5
+# HORUS v0.6
 
 **One agent on top of an authority layer: it plans a task in Arabic or English, searches the live web, sends real email, and every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit. A grant you give once still holds tomorrow, a registered task runs at its time with nobody at the keyboard, and the same core runs in a browser page as well as a terminal.**
 
 [العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [MIT](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 93 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 103 tests, all green.
 
 ## Run it in one command
 
@@ -61,7 +61,7 @@ The first two lines say where the search goes and whether the mail really leaves
 The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 93 passed, 0 failed
+node tests/run.js            # 103 passed, 0 failed
 node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
 node examples/quickstart.js  # the smallest run that shows the gate, the refusal and the ledger
@@ -90,6 +90,69 @@ That is not the only limit. Also true today, and stated here rather than discove
 - **The persisted state is a file on this machine.** `state/grants.json` and `state/ledger.jsonl` survive the process, not the disk. Nothing signs the files individually and nothing replicates them; back them up or lose them.
 - **The hash chain is unkeyed.** It catches an edit anywhere in the history, including an edit made in an earlier run, and a chain that no longer verifies refuses every further append. It does not stop someone who has write access to the file and rewrites the whole thing from scratch: the chain has no secret in it. Signing each event is a later step, and the README will say so when it exists.
 - **The authority object belongs to the human at the terminal**, and the daemon holds the same object the CLI builds. In one process the kernel cannot verify that it came from a person, so "unattended" means "the standing grant decided", not "someone was watching". That is the same limit as above, seen from the other side.
+
+## What v0.6 adds: an anchor, a clock that fails closed, and a key that outlives the process
+
+A hash chain proves the history is internally consistent. It does not prove it was never rewritten, and that was the first weakness in the evaluation of v0.5. Three things close most of that gap, and one closes the demo's weakest moment.
+
+### The chain can be anchored outside the machine
+
+```
+$ ./horus anchor --ots
+opentimestamps: 2 calendar(s) accepted the digest · pending a Bitcoin confirmation
+anchored 53 events · head 20b4cc3e920d7290
+block 980022 · 2026-12-13T19:41:47.000Z · blockstream
+highest time seen: 2026-12-13T19:52:31.635Z
+anchor file: .horus-workspace/state/anchors/anchor-53-20b4cc3e.json
+```
+
+The record carries three independent facts about the moment: the ledger head, the tip of the Bitcoin chain at that time (hash, height and the block's own timestamp, read from a public API), and the OpenTimestamps proofs from independent calendar servers. It is signed by the kernel, and it records the highest time this workspace has seen next to the hash.
+
+What each part proves, and what it does not:
+
+- **The block reference** dates the record with a public, append-only fact. Nobody can produce a block hash before the block exists. It does not put our hash inside Bitcoin.
+- **The OpenTimestamps proofs** do commit the digest to public calendars that aggregate into a Bitcoin transaction. They are **pending**: the proof only becomes complete once that transaction confirms, and completing and checking it needs an OpenTimestamps client (`ots upgrade`, `ots verify`). The anchor file says `pending: true`, so nobody has to guess which of the two they hold.
+- **The signature** binds the record to the kernel key, which now lives in the workspace (`state/kernel-key.pem`, owner-only) instead of being made fresh on every start. Its public half is `state/kernel-public.pem`, and `./horus key --publish kernel-public.pem` writes a copy to keep and publish. Verification takes it with `--key`, and a signature made by a different key is a failure, not a footnote.
+
+```
+$ ./horus key --publish kernel-public.pem
+fingerprint: 8c51ec34679c56aa2cc64be712f97a59
+$ ./horus verify-export runs/run-440881e3/ledger.json --key kernel-public.pem
+chain: ok · head 20b4cc3e920d7290
+kernel signature: ok (against the published key)
+attested head matches the chain: yes
+```
+
+Every run export is signed now, and `./horus verify-export` checks the chain, the signature and that the attested head is the head of the exported prefix. The test that matters: an export re-signed with a different key is refused by the published one.
+
+### The clock cannot be walked backwards
+
+`agent/clock.js` keeps the highest time this workspace has ever seen. A run whose device clock is behind it by more than five minutes is refused before anything is planned, and the refusal is recorded:
+
+```
+the device clock is behind the highest time this workspace has seen, so every expiry is untrustworthy and the run is refused (CLOCK_WENT_BACKWARDS)
+```
+
+The anchor carries that same highest-seen time next to the anchored hash, so a rollback is visible from the anchor and not only from a local file. What it does not stop: someone who deletes the clock file, or the whole workspace. That is the same limit as the grants file and the ledger, and it is stated next to them.
+
+### The approval prompt shows the bytes, and the ledger records their hash
+
+The prompt prints the literal parameter values, the body included, with no summary and no clipping except an explicit ceiling that says how much it cut. It ends with the sha256 of the parameters, and the gateway records that same hash in `tool.executed`, so what was approved and what ran can be compared without trusting either display. The display is built from the step object the planner returned, never from model prose.
+
+### The page can send, through a relay that refuses more than it accepts
+
+```
+$ HORUS_RELAY_TOKEN=... HORUS_RELAY_ALLOW=you@example.com HORUS_RELAY_RATE=5 \
+  HORUS_SMTP_HOST=... HORUS_SMTP_USER=... HORUS_SMTP_PASS=... HORUS_MAIL_FROM=you@example.com \
+  node tools/relay.js
+horus relay on :8787 · allow you@example.com · 5/min
+```
+
+The relay checks, in order: the token, the recipient against an allowlist (an address, or `@domain`), that the payload matches the approved parameters (it recomputes the same sha256), and a rate limit per caller. Then it sends over SMTP with the same client the CLI uses. The page points at it with a relay URL and reports `transport: relay` in the result.
+
+What the relay cannot do, in its own words: it does not see your kernel, so it cannot prove a human pressed approve. It proves the message it forwards is the message whose parameters were named, and it refuses everything else. Approval is the gate; the relay is the fence after it.
+
+Nothing above is needed for the demo or the tests: the suite runs offline, with a fake block source, a fake calendar and a local SMTP server, and needs no key and no dependency.
 
 ## What v0.5 adds: the same core in a browser
 
@@ -443,11 +506,13 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (93 in total)
+## The other tests (103 in total)
 
 - **PERSIST (4)**: a grant created in one process still holds in the next one, with its scope, conditions, budget, spent uses and expiry, and still covers the step it names; the ledger is one chain across two runs and the second run's export carries the first; an edit in an earlier run is caught at its sequence number and the next start refuses to append; two processes appending 20 events each produce 40 events in one contiguous chain.
 - **SCHEDULE (5)**: a task fires at its time with nobody at the keyboard and the console says what ran; a scheduled run queues the step outside its grant instead of blocking, and never asks a person a question; a task whose time passed while the daemon was down runs exactly once on the next start; a run interrupted by a dead daemon is reported and never silently repeated; register, list and remove survive the process, and a time is parsed rather than guessed.
 - **AGENT (14)**: a full scripted task from plan to verified ledger; a `no` that stops the task and leaves no message; Arabic output in Arabic and English in English with the identical machine structure; a refusal in the request's language with an English code; no tool outside the gateway; the model used only with a key and the key never in the ledger or the output; a model proposing an unknown action refused by the kernel; the registry as the extension point; an unattended run under a grant; a breached condition refusing (ceiling, target, expiry); a grant that an agent cannot create, cannot cover R4, and cannot be written without an expiry; a request with no recipient; the schedule time computed; an edited export failing its own check.
+- **HARDENING (6)**: one kernel key per workspace with a stable fingerprint and an owner-only private file, and a broken key file refusing instead of silently replacing the key; an export verifying against the published key while a re-signed one is refused; a device clock behind the highest time seen refusing the run and recording it; an anchor carrying a real block from a public chain and a check that catches a different chain; the anchor signed by the kernel with the highest-seen time beside it; and OpenTimestamps submitting to every calendar, keeping each proof byte for byte, and failing when every calendar refuses.
+- **RELAY (4)**: the allowlist is exact addresses and domains and nothing else; the relay refuses without a token, without an allowlist and off the allowlist; a good request is delivered over real SMTP and the rate limit then stops the next one; and the browser mail client reaches it and reports `transport: relay`.
 - **BROWSER (9)**: the page is one self-contained file and its bundle defines the core; its SHA-256 matches Node byte for byte including Arabic, and its ids are random; a full task in the page produces the same ledger events in the same order as the Node agent; a `no` at the gate stops the task and the refusal is recorded; an edited capsule is refused and another page's kernel cannot mint for this one; an edit to an earlier event breaks the chain at its sequence number; a grant created in one page still covers a gated step after a reload, without asking the dialog again; the mail tool writes a real message and reports `sent:false`; and the bundle carries no Node built-in while the bundler refuses one.
 - **TOOLS (12)**: the search parser reads a page captured from a real DuckDuckGo response, unwraps the redirect links and drops the ads; a page with nothing parseable throws instead of reporting an empty world; Brave sends the key in a header and never echoes it; the library default stays offline and the command line default is the live web; an Arabic subject is encoded as an RFC 2047 word, the body decodes back byte for byte, and a newline in a subject cannot become a header; a real SMTP server receives the message and the ledger records it; AUTH PLAIN logs in for real and the password never reaches the result, the transcript or the ledger; a refused recipient fails the step and nothing is reported as sent; STARTTLS is taken when offered, with EHLO again after the upgrade; with no server the result says `sent:false`; and the network seam is three files while the core still reaches none of it.
 - **RUNTIME (5)**: the core reaches no Node built-in and the crypto port is the only binding; the signing key and the port are reachable from exactly the right files; the agent touches the filesystem in one file and the network only where it is meant to; nothing knows a blockchain exists; the package stays dependency-free.
@@ -505,6 +570,12 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `web/entry.js` | the browser entry point: the same agent, wired to the browser adapters |
 | `web/page.template.html` | the page: request, gate dialog, ledger, grants and queue |
 | `tools/bundle.js` | the dependency-free bundler that writes `docs/horus-browser.html` |
+| `agent/anchor.js` | anchors the head to a public chain's tip, and checks a stored anchor |
+| `agent/ots.js` | submits the digest to OpenTimestamps calendars and keeps their proofs |
+| `agent/clock.js` | the highest time seen, and the refusal when the clock goes backwards |
+| `agent/keys-store.js` | the kernel key kept in the workspace, so a published public key means something |
+| `agent/mailer.relay.js` | the browser's mail transport: the composed message, handed to a relay |
+| `tools/relay.js` | the relay: token, allowlist, parameter match, rate limit, then SMTP |
 | `docs/horus-browser.html` | the browser build itself: the generated page, served by GitHub Pages |
 | `agent/report.js` | the report and the email body, in the request's language |
 | `agent/approval.js` | the terminal prompt, and a scripted channel for the tests |
@@ -532,7 +603,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-live-search.txt`, `docs/run-smtp.txt`, `docs/run-automation.txt`, `docs/run-daemon.txt` | real console output: both languages, the live search, a real SMTP delivery opened on the server, the automation walkthrough, and the daemon firing a task |
 | `docs/runtime-port.md` | what a browser port has to implement |
 | `docs/demo.html` | the single-file Arabic demo page, live at https://wael-instinct.github.io/horus/demo.html |
-| `tests/` | the 93 tests, with a runner that needs nothing, a real SMTP server for the mail tests, and a sandbox that runs the browser bundle |
+| `tests/` | the 103 tests, with a runner that needs nothing, a real SMTP server for the mail tests, and a sandbox that runs the browser bundle |
 
 ## Contributing
 

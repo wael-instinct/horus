@@ -34,6 +34,14 @@ module.exports = {
   publicKeyFromPem(pem) {
     return nodeCrypto.createPublicKey(String(pem));
   },
+  // Keeping a key across runs is what makes a published public key mean anything, so the port can
+  // write one out and read it back. PEM is the format every other tool already understands.
+  exportPrivatePem(privateKey) {
+    return privateKey.export({ type: 'pkcs8', format: 'pem' });
+  },
+  importPrivatePem(pem) {
+    return nodeCrypto.createPrivateKey(String(pem));
+  },
   sign(text, privateKey) {
     return nodeCrypto.sign(null, Buffer.from(String(text), 'utf8'), privateKey).toString('base64');
   },

@@ -248,7 +248,9 @@ const { createQueue } = require('agent/queue.js');
 const { createScriptedPlanner, createModelPlanner } = require('agent/planner.js');
 const { statePaths, createJournal, createGrantStore } = require('agent/persistence.js');
 const { createClockGuard } = require('agent/clock.js');
+const { loadOrCreateKernelKeys } = require('agent/keys-store.js');
 const { createAnchor, checkAnchor } = require('agent/anchor.js');
+const { createOts } = require('agent/ots.js');
 const { createSchedule } = require('agent/schedule.js');
 const { nextDailyAt } = require('agent/time.js');
 const { t, approvalWord, stepWord, policyReason, errorText, detectLang } = require('agent/i18n.js');
@@ -288,7 +290,10 @@ function createAgent(opts) {
   const grantsStore = options.grantsStore || (state
     ? createGrantStore({ file: state.grants, lock: state.stateLock, now: options.now })
     : null);
-  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore });
+  // One key for this workspace, not one per process: an export signed today can be checked tomorrow
+  // against a public key that already existed.
+  const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
+  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, keys: kernelKeys });
   const queue = options.queue || createQueue({ file: storage.resolve(workspace, 'queue.json'), now: options.now });
   const schedule = options.schedule || (state
     ? createSchedule({ file: state.schedule, lock: state.stateLock, now: options.now })
@@ -298,6 +303,7 @@ function createAgent(opts) {
     ? createClockGuard({ file: state.clock, now: options.now, toleranceMs: options.clockToleranceMs })
     : null);
   const anchor = options.anchor || createAnchor({ env });
+  const ots = options.ots || createOts({ env });
   const approval = options.approval || null;
   // Which channel answered the gate. 'cli' in the terminal, 'browser' in the page, 'queue' when a
   // person approves a queued item later. It is recorded in the ledger, so it must be true.
@@ -808,6 +814,8 @@ function createAgent(opts) {
     schedule,
     clockGuard,
     anchor,
+    ots,
+    kernelKeys,
     horus,
     tools,
     queue,
@@ -1197,18 +1205,25 @@ function createMailer(opts) {
   const fromName = String(options.fromName || env.HORUS_MAIL_FROM_NAME || '');
   const timeoutMs = Number(options.timeoutMs || env.HORUS_SMTP_TIMEOUT_MS || 20000);
   const tlsOptions = options.tlsOptions || {};
+  // A relay is the browser's transport: the page composes the message and a small server does the
+  // SMTP. It is off unless a URL is configured.
+  const relayUrl = String(options.relayUrl || env.HORUS_MAIL_RELAY || '');
+  const relayToken = String(options.relayToken || env.HORUS_MAIL_RELAY_TOKEN || '');
   // The transport is decided here, once: 'file' forces the offline fallback even when a server is
   // configured, which is what --mail file is for.
   const forced = options.transport === 'file' ? 'file' : (options.transport === 'smtp' ? 'smtp' : 'auto');
   const smtpFactory = options.smtpFactory || ((config) => require('web/mailer.none.js').createSmtpClient(config));
 
   function configured() {
-    return forced !== 'file' && Boolean(host && from);
+    if (forced === 'file') return false;
+    if (relayUrl) return true;
+    return Boolean(host && from);
   }
 
   // What a person may read: the server and the login name, never the password.
   function describe() {
     if (!configured()) return { transport: 'file', reason: forced === 'file' ? 'forced by --mail file' : 'no HORUS_SMTP_HOST' };
+    if (relayUrl) return { transport: 'relay', url: relayUrl, auth: Boolean(relayToken), from };
     return { transport: 'smtp', host, port, secure, auth: Boolean(user), from };
   }
 
@@ -1225,8 +1240,30 @@ function createMailer(opts) {
       messageId,
       date: req.date
     });
+    if (relayUrl) {
+      const relay = require('agent/mailer.relay.js').createRelayTransport({ url: relayUrl, token: relayToken });
+      const delivered = await relay.send({
+        from,
+        to: req.to,
+        subject: req.subject,
+        body: req.body,
+        raw: composed.raw,
+        paramsHash: req.paramsHash
+      });
+      return {
+        sent: true,
+        transport: 'relay',
+        server: relayUrl,
+        messageId,
+        response: delivered.response,
+        accepted: delivered.accepted || [req.to],
+        transcript: [],
+        raw: composed.raw,
+        encoding: composed.encoding
+      };
+    }
     const client = smtpFactory({ host, port, secure, user, pass, timeoutMs, tlsOptions });
-    const delivered = await client.send({ from, to: [req.to], raw: composed.raw });
+    const delivered = await client.send({ from, to: [from === req.to ? req.to : req.to], raw: composed.raw });
     return {
       sent: true,
       transport: 'smtp',
@@ -2015,6 +2052,7 @@ module.exports = { canonical, sha256, shortHash };
 const storage = require('agent/storage.js');
 const { createToolRegistry } = require('src/registry.js');
 const { composeMessage } = require('agent/mailer.js');
+const { canonical, sha256: hashOf } = require('src/canonical.js');
 const port = require('src/crypto-port.js');
 
 const RUN_SPACE = 'runs';
@@ -2119,8 +2157,11 @@ function buildTools(opts) {
         // file in a folder is not a delivery and must never be reported as one.
         const messageId = 'msg-' + port.randomHex(8);
         const bytes = byteLength(p.body);
+        // The same fingerprint the approval prompt shows: a relay can recompute it and refuse a
+        // message that is not the one the caller says was approved.
+        const paramsHash = hashOf(canonical({ to: p.to, subject: p.subject, body: p.body }));
         if (mailer.configured()) {
-          const sent = await mailer.send({ to: p.to, subject: p.subject, body: p.body, messageId });
+          const sent = await mailer.send({ to: p.to, subject: p.subject, body: p.body, messageId, paramsHash });
           const dir = storage.resolve(options.workspace, 'outbox/sent');
           storage.mkdirp(dir);
           storage.writeText(storage.resolve(dir, messageId + '.eml'), sent.raw);
@@ -2128,8 +2169,9 @@ function buildTools(opts) {
             ok: true,
             data: {
               sent: true,
-              transport: 'smtp',
+              transport: sent.transport || 'smtp',
               server: sent.server,
+              paramsHash,
               messageId,
               to: p.to,
               subject: p.subject,
@@ -2174,7 +2216,7 @@ function buildTools(opts) {
         if (!data.path) return { passed: false, detail: 'the result does not say where the message went' };
         const abs = storage.resolve(options.workspace, data.path);
         if (!storage.exists(abs)) return { passed: false, detail: 'no copy of the message is on disk' };
-        if (data.transport === 'smtp') {
+        if (data.transport === 'smtp' || data.transport === 'relay') {
           const accepted = data.sent === true && /^2\d\d/.test(String(data.response || ''));
           return {
             passed: accepted,
@@ -2593,6 +2635,81 @@ function createClockGuard(opts) {
 module.exports = { createClockGuard, DEFAULT_TOLERANCE_MS };
 
   });
+  define("agent/keys-store.js", function (module, exports, require) {
+'use strict';
+// The kernel's signing key, kept in the workspace instead of being made fresh on every start.
+//
+// Why it matters: an export signed by a key that was generated this morning proves only that this
+// morning's process signed it. If the key is the same one tomorrow, and its public half was
+// published before the fact, then a signature can be checked against a key that existed when the
+// claim was made, and a rewritten log re-signed with a brand new key fails that check.
+//
+// Files, next to the rest of the state:
+//   state/kernel-key.pem      the private key. Readable by this user only, where the platform allows.
+//   state/kernel-public.pem   the public key. This is the file a person publishes, and the file
+//                             ./horus verify-export --key <path> checks a signature against.
+//
+// A key file that does not parse is an error, never a fresh key: silently replacing a key would
+// break every signature made with the old one while looking like nothing happened.
+const storage = require('agent/storage.js');
+const port = require('src/crypto-port.js');
+
+function fingerprint(publicKeyPem) {
+  return port.sha256(String(publicKeyPem)).slice(0, 32);
+}
+
+function loadOrCreateKernelKeys(opts) {
+  const options = opts || {};
+  const dir = options.dir;
+  if (!dir) throw new Error('loadOrCreateKernelKeys: a directory is required');
+  const privatePath = storage.resolve(dir, 'kernel-key.pem');
+  const publicPath = storage.resolve(dir, 'kernel-public.pem');
+  storage.mkdirp(dir);
+
+  const havePrivate = storage.exists(privatePath);
+  const havePublic = storage.exists(publicPath);
+  if (havePrivate !== havePublic) {
+    throw new Error('KEY_HALF_MISSING: ' + (havePrivate ? privatePath : publicPath) + ' exists without its pair; refusing to invent one');
+  }
+
+  if (havePrivate) {
+    const privatePem = storage.readText(privatePath);
+    const publicPem = storage.readText(publicPath);
+    let privateKey;
+    try {
+      privateKey = port.importPrivatePem(privatePem);
+    } catch (err) {
+      throw new Error('KEY_UNREADABLE: ' + privatePath + ' is not a key this runtime can load');
+    }
+    return {
+      privateKey,
+      publicKey: port.publicKeyFromPem(publicPem),
+      publicKeyPem: publicPem,
+      path: privatePath,
+      publicPath,
+      created: false,
+      fingerprint: fingerprint(publicPem)
+    };
+  }
+
+  const generated = port.generateKeyPair();
+  const publicPem = port.publicKeyPem(generated.publicKey);
+  storage.writeTextPrivate(privatePath, port.exportPrivatePem(generated.privateKey));
+  storage.writeText(publicPath, publicPem);
+  return {
+    privateKey: generated.privateKey,
+    publicKey: generated.publicKey,
+    publicKeyPem: publicPem,
+    path: privatePath,
+    publicPath,
+    created: true,
+    fingerprint: fingerprint(publicPem)
+  };
+}
+
+module.exports = { loadOrCreateKernelKeys, fingerprint };
+
+  });
   define("agent/anchor.js", function (module, exports, require) {
 'use strict';
 // The anchor: a record of the ledger head that carries a date this device cannot set.
@@ -2714,6 +2831,110 @@ function checkAnchor(anchor, events, opts) {
 }
 
 module.exports = { createAnchor, checkAnchor, SOURCES };
+
+  });
+  define("agent/ots.js", function (module, exports, require) {
+'use strict';
+// OpenTimestamps: committing a hash to a public chain, not just dating it.
+//
+// A calendar server takes a 32-byte digest, keeps it, and folds it into a Bitcoin transaction. The
+// proof it hands back is *pending* until that transaction is confirmed, and completing and checking
+// it needs an OpenTimestamps client (`ots upgrade`, `ots verify`) because the rest of the proof lives
+// in the Bitcoin block header. This file does the part that can be done honestly without shipping a
+// whole OTS implementation: it submits the digest to independent calendars, keeps their answers
+// byte for byte, and records the time each one accepted it.
+//
+// What that proves today: these calendars received this digest at this time, and they publish their
+// aggregation publicly. What it does not prove yet: that the digest is inside a confirmed Bitcoin
+// block. That is what `ots upgrade` adds, and the anchor file says `pending: true` so nobody has to
+// guess which of the two they are holding.
+const DEFAULT_CALENDARS = [
+  'https://alice.btc.calendar.opentimestamps.org/digest',
+  'https://bob.btc.calendar.opentimestamps.org/digest'
+];
+
+function createOts(opts) {
+  const options = opts || {};
+  const env = options.env || {};
+  const calendars = (options.calendars || (env.HORUS_OTS_CALENDARS ? String(env.HORUS_OTS_CALENDARS).split(',') : DEFAULT_CALENDARS))
+    .map((url) => String(url).trim())
+    .filter(Boolean);
+  const transport = options.transport || ((url, init) => globalThis.fetch(url, init));
+  const timeoutMs = options.timeoutMs || 20000;
+
+  function toBase64(bytes) {
+    let out = '';
+    for (let i = 0; i < bytes.length; i += 3) {
+      const b0 = bytes[i];
+      const has1 = i + 1 < bytes.length;
+      const has2 = i + 2 < bytes.length;
+      const b1 = has1 ? bytes[i + 1] : 0;
+      const b2 = has2 ? bytes[i + 2] : 0;
+      out += 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'[b0 >> 2];
+      out += 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'[((b0 & 3) << 4) | (b1 >> 4)];
+      out += has1 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+      out += has2 ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'[b2 & 63] : '=';
+    }
+    return out;
+  }
+
+  async function submitTo(calendar, digestHex) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const response = await transport(calendar, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/octet-stream' },
+        body: hexToBytes(digestHex),
+        signal: controller ? controller.signal : undefined
+      });
+      if (!response || !response.ok) throw new Error('OTS_HTTP_FAILED: ' + (response ? response.status : 'no response'));
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length === 0) throw new Error('OTS_EMPTY_PROOF');
+      return {
+        calendar,
+        proofBase64: toBase64(bytes),
+        bytes: bytes.length,
+        receivedAt: new Date().toISOString(),
+        serverDate: response.headers && response.headers.get ? response.headers.get('date') : null,
+        pending: true
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function stamp(digestHex) {
+    if (!/^[0-9a-f]{64}$/i.test(String(digestHex || ''))) throw new Error('OTS_BAD_DIGEST: a stamp needs a sha256 digest in hex');
+    const results = [];
+    for (const calendar of calendars) {
+      try {
+        results.push(await submitTo(calendar, digestHex));
+      } catch (err) {
+        results.push({ calendar, error: String(err && err.message ? err.message : err) });
+      }
+    }
+    const accepted = results.filter((row) => !row.error);
+    if (accepted.length === 0) throw new Error('OTS_ALL_CALENDARS_FAILED: ' + results.map((row) => row.error).join('; '));
+    return {
+      digest: String(digestHex).toLowerCase(),
+      proofs: results,
+      accepted: accepted.length,
+      note: 'pending: a calendar has the digest, and the proof only becomes complete once its Bitcoin transaction confirms. Complete and check it with an OpenTimestamps client (ots upgrade, ots verify).'
+    };
+  }
+
+  return { stamp, calendars, describe: () => ({ calendars }) };
+}
+
+function hexToBytes(hex) {
+  const text = String(hex || '').replace(/[^0-9a-fA-F]/g, '');
+  const out = new Uint8Array(Math.floor(text.length / 2));
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+module.exports = { createOts, DEFAULT_CALENDARS };
 
   });
   define("agent/schedule.js", function (module, exports, require) {
@@ -3390,6 +3611,73 @@ function createSmtpClient() {
 module.exports = { createSmtpClient };
 
   });
+  define("agent/mailer.relay.js", function (module, exports, require) {
+'use strict';
+// The browser's way to send: a relay. A page cannot open a TCP socket, so it hands the composed
+// message to a small server that does the SMTP itself. This file is the client half, and it is
+// runtime-agnostic on purpose: the same fetch runs in a page and in Node.
+//
+// What the relay is asked to enforce, and what the client therefore has to send honestly:
+//   - the exact bytes (the composed message, unchanged),
+//   - the parameters that were approved, and their hash, so the relay can recompute it and refuse
+//     a message that does not match what the caller says was approved.
+// The client does not decide anything the relay trusts; it just does not lie about the payload.
+function createRelayTransport(opts) {
+  const options = opts || {};
+  const url = String(options.url || '');
+  const token = String(options.token || '');
+  const transport = options.transport || ((target, init) => globalThis.fetch(target, init));
+  const timeoutMs = options.timeoutMs || 20000;
+
+  async function send(input) {
+    const req = input || {};
+    if (!url) throw new Error('RELAY_URL_MISSING: no relay is configured');
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let response;
+    try {
+      response = await transport(url.replace(/\/+$/, '') + '/mail', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-horus-token': token,
+          'x-horus-approval': String(req.paramsHash || '')
+        },
+        body: JSON.stringify({
+          from: req.from,
+          to: req.to,
+          subject: req.subject,
+          body: req.body,
+          raw: req.raw,
+          paramsHash: req.paramsHash
+        }),
+        signal: controller ? controller.signal : undefined
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (err) {
+      payload = null;
+    }
+    if (!response || !response.ok) {
+      const reason = payload && payload.error ? payload.error : 'the relay refused the message (' + (response ? response.status : 'no response') + ')';
+      throw new Error('RELAY_REFUSED: ' + reason);
+    }
+    if (!payload || payload.sent !== true) {
+      throw new Error('RELAY_REFUSED: the relay did not confirm a delivery');
+    }
+    return { response: String(payload.response || 'relay accepted'), accepted: payload.accepted || [req.to] };
+  }
+
+  return { send, url, describe: () => ({ url }) };
+}
+
+module.exports = { createRelayTransport };
+
+  });
   define("agent/report.js", function (module, exports, require) {
 'use strict';
 // The report and the email body the agent composes, in the language of the request.
@@ -3686,6 +3974,14 @@ module.exports = {
   publicKeyFromPem(pem) {
     return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '') };
   },
+  // In the page the "key" is a shared secret, so exporting it is exporting the MAC key. The page
+  // says so; nothing here pretends otherwise.
+  exportPrivatePem(privateKey) {
+    return 'hmac-sha256:' + (privateKey && privateKey.key ? privateKey.key : '');
+  },
+  importPrivatePem(pem) {
+    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '').trim() };
+  },
   sign(text, privateKey) {
     const key = hexToBytes(privateKey && privateKey.key ? privateKey.key : '');
     return toBase64(hmacBytes(key, utf8Bytes(text)));
@@ -3823,6 +4119,11 @@ module.exports = {
     return value;
   },
   writeText(path, text) {
+    writeRaw(normalize(path), String(text));
+  },
+  writeTextPrivate(path, text) {
+    // A page has no file modes. Kept so the same code runs; the page says the store is readable by
+    // anyone with the device.
     writeRaw(normalize(path), String(text));
   },
   mkdirp() {

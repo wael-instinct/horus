@@ -20,7 +20,9 @@ const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
 const { statePaths, createJournal, createGrantStore } = require('./persistence');
 const { createClockGuard } = require('./clock');
+const { loadOrCreateKernelKeys } = require('./keys-store');
 const { createAnchor, checkAnchor } = require('./anchor');
+const { createOts } = require('./ots');
 const { createSchedule } = require('./schedule');
 const { nextDailyAt } = require('./time');
 const { t, approvalWord, stepWord, policyReason, errorText, detectLang } = require('./i18n');
@@ -60,7 +62,10 @@ function createAgent(opts) {
   const grantsStore = options.grantsStore || (state
     ? createGrantStore({ file: state.grants, lock: state.stateLock, now: options.now })
     : null);
-  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore });
+  // One key for this workspace, not one per process: an export signed today can be checked tomorrow
+  // against a public key that already existed.
+  const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
+  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, keys: kernelKeys });
   const queue = options.queue || createQueue({ file: storage.resolve(workspace, 'queue.json'), now: options.now });
   const schedule = options.schedule || (state
     ? createSchedule({ file: state.schedule, lock: state.stateLock, now: options.now })
@@ -70,6 +75,7 @@ function createAgent(opts) {
     ? createClockGuard({ file: state.clock, now: options.now, toleranceMs: options.clockToleranceMs })
     : null);
   const anchor = options.anchor || createAnchor({ env });
+  const ots = options.ots || createOts({ env });
   const approval = options.approval || null;
   // Which channel answered the gate. 'cli' in the terminal, 'browser' in the page, 'queue' when a
   // person approves a queued item later. It is recorded in the ledger, so it must be true.
@@ -580,6 +586,8 @@ function createAgent(opts) {
     schedule,
     clockGuard,
     anchor,
+    ots,
+    kernelKeys,
     horus,
     tools,
     queue,

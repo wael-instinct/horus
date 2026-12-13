@@ -17,6 +17,7 @@
 const storage = require('./storage');
 const { createToolRegistry } = require('../src/registry');
 const { composeMessage } = require('./mailer');
+const { canonical, sha256: hashOf } = require('../src/canonical');
 const port = require('../src/crypto-port');
 
 const RUN_SPACE = 'runs';
@@ -121,8 +122,11 @@ function buildTools(opts) {
         // file in a folder is not a delivery and must never be reported as one.
         const messageId = 'msg-' + port.randomHex(8);
         const bytes = byteLength(p.body);
+        // The same fingerprint the approval prompt shows: a relay can recompute it and refuse a
+        // message that is not the one the caller says was approved.
+        const paramsHash = hashOf(canonical({ to: p.to, subject: p.subject, body: p.body }));
         if (mailer.configured()) {
-          const sent = await mailer.send({ to: p.to, subject: p.subject, body: p.body, messageId });
+          const sent = await mailer.send({ to: p.to, subject: p.subject, body: p.body, messageId, paramsHash });
           const dir = storage.resolve(options.workspace, 'outbox/sent');
           storage.mkdirp(dir);
           storage.writeText(storage.resolve(dir, messageId + '.eml'), sent.raw);
@@ -130,8 +134,9 @@ function buildTools(opts) {
             ok: true,
             data: {
               sent: true,
-              transport: 'smtp',
+              transport: sent.transport || 'smtp',
               server: sent.server,
+              paramsHash,
               messageId,
               to: p.to,
               subject: p.subject,
@@ -176,7 +181,7 @@ function buildTools(opts) {
         if (!data.path) return { passed: false, detail: 'the result does not say where the message went' };
         const abs = storage.resolve(options.workspace, data.path);
         if (!storage.exists(abs)) return { passed: false, detail: 'no copy of the message is on disk' };
-        if (data.transport === 'smtp') {
+        if (data.transport === 'smtp' || data.transport === 'relay') {
           const accepted = data.sent === true && /^2\d\d/.test(String(data.response || ''));
           return {
             passed: accepted,

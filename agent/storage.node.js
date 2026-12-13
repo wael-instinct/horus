@@ -42,6 +42,12 @@ module.exports = {
     fs.writeFileSync(p, text, 'utf8');
   },
   mkdirp(p) { fs.mkdirSync(p, { recursive: true }); },
+  // A key file is the one thing in the workspace that should not be world readable.
+  writeTextPrivate(p, text) {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text, { encoding: 'utf8', mode: 0o600 });
+    try { fs.chmodSync(p, 0o600); } catch (err) { /* the mode above already applied on creation */ }
+  },
   remove(p) { if (fs.existsSync(p)) fs.unlinkSync(p); },
   list(p) { return fs.existsSync(p) ? fs.readdirSync(p) : []; },
 
