@@ -2,7 +2,7 @@
 
 **A small, dependency-free authority layer for AI agents: every risky action stops at a gate, waits for the human's approval, and lands in a tamper-evident log.**
 
-[العربية](README.ar.md) · [Live demo](docs/demo.html) · [MIT](LICENSE)
+[العربية](README.ar.md) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [MIT](LICENSE)
 
 Zero dependencies. Plain Node 18 or newer, no build step, no network at run time. 39 tests, all green.
 
@@ -139,7 +139,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `src/orchestrator.js` | runs the plan through the gateway only, and holds no key and no tool |
 | `src/pipeline.js` | the wiring and the task state machine |
 | `examples/quickstart.js` | the smallest runnable example: gate, approval, refusal, ledger |
-| `docs/demo.html` | the single-file Arabic demo page (open it offline, on a phone) |
+| `docs/demo.html` | the single-file Arabic demo page; also live at https://wael-instinct.github.io/horus/demo.html, and it opens offline on a phone |
 | `demo/` | the demo page and its two source parts; `demo/horus-demo.html` is the file the tests read |
 | `tests/` | the 39 tests, with a runner that needs nothing |
 
