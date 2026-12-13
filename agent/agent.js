@@ -16,6 +16,9 @@ const { createSearch } = require('./search');
 const { createModelClient } = require('./model');
 const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
+const { statePaths, createJournal, createGrantStore } = require('./persistence');
+const { createSchedule } = require('./schedule');
+const { nextDailyAt } = require('./time');
 const { t, approvalWord, stepWord, policyReason, errorText, detectLang } = require('./i18n');
 
 const AGENT_ID = 'agent-horus';
@@ -43,8 +46,20 @@ function createAgent(opts) {
   const search = options.search || createSearch({ env });
   const modelClient = options.model || createModelClient({ env });
   const tools = createAgentTools({ workspace, search, extraTools: options.extraTools });
-  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now });
+  // v0.3 - what has to survive the process lives in <workspace>/state/. The core owns no
+  // filesystem, so it is handed a journal and a grants store; this is where they are bound.
+  const state = options.persist === false ? null : (options.state || statePaths(workspace));
+  const journal = options.journal || (state
+    ? createJournal({ file: state.ledger, lock: state.ledgerLock, now: options.now })
+    : null);
+  const grantsStore = options.grantsStore || (state
+    ? createGrantStore({ file: state.grants, lock: state.stateLock, now: options.now })
+    : null);
+  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore });
   const queue = options.queue || createQueue({ file: storage.resolve(workspace, 'queue.json'), now: options.now });
+  const schedule = options.schedule || (state
+    ? createSchedule({ file: state.schedule, lock: state.stateLock, now: options.now })
+    : null);
   const approval = options.approval || null;
   const agentId = options.agentId || AGENT_ID;
   const runsDir = storage.resolve(workspace, 'runs');
@@ -149,8 +164,10 @@ function createAgent(opts) {
   }
 
   function ledgerSummary(lang, runId) {
-    const events = horus.ledger.list();
-    const chain = horus.ledger.verifyChain();
+    // The chain a person should read is the whole one, across every run, not just this process's
+    // slice of it, so this asks the journal when there is one.
+    const events = horus.ledger.allEvents();
+    const chain = horus.ledger.verify();
     const file = storage.resolve(runsDir, runId + '/ledger.json');
     storage.writeText(file, JSON.stringify({
       runId,
@@ -158,15 +175,17 @@ function createAgent(opts) {
       chain,
       events
     }, null, 2));
-    return [
+    const lines = [
       '',
       t(lang, 'ledger_line', {
         n: chain.length,
         ok: t(lang, chain.ok ? 'chain_ok' : 'chain_broken'),
         head: String(chain.head || '').slice(0, 16)
-      }),
-      t(lang, 'ledger_export', { path: shownPath(file) })
+      })
     ];
+    if (state) lines.push(t(lang, 'ledger_persisted', { path: shownPath(state.ledger) }));
+    lines.push(t(lang, 'ledger_export', { path: shownPath(file) }));
+    return lines;
   }
 
   // Paths in the output are relative to where the command ran, so a transcript is readable.
@@ -304,7 +323,7 @@ function createAgent(opts) {
     const lang = req.lang && req.lang !== 'auto' ? req.lang : detectLang(request);
     const chosen = choosePlanner(req.mode);
     const planner = chosen.planner;
-    const runId = 'run-' + port.randomHex(4);
+    const runId = req.runId || 'run-' + port.randomHex(4);
     const authority = req.authority;
     const unattended = Boolean(req.unattended);
     const capability = req.capability || null;
@@ -322,6 +341,15 @@ function createAgent(opts) {
     let gathered = [];
     let stage1 = null;
     let stage2 = null;
+    // What actually ran in this request, across both stages. A scheduled run has to be able to say
+    // so in one line, and the last stage alone is not the whole answer.
+    const trace = { executed: [], failed: [] };
+    function noteTrace(result) {
+      for (const row of (result && result.results) || []) {
+        if (row.outcome && row.outcome.ok) trace.executed.push(row.action);
+        else trace.failed.push(row.action);
+      }
+    }
     try {
       stage1 = await planner.plan({ request, lang, runId, phase: 'gather', context: {}, overrides });
       if (stage1.steps.length > 0) {
@@ -330,8 +358,9 @@ function createAgent(opts) {
         for (const line of planLines(lang, stage1.steps)) out(line);
         const ctx = { lang, steps: stage1.steps, request, authority, capability, runId };
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
+        noteTrace(result);
         if (result.status === 'REJECTED' || result.status === 'REFUSED') {
-          return finish(lang, runId, planner, result);
+          return finish(lang, runId, planner, result, trace);
         }
         gathered = collectResults(result.results, stage1.steps);
       }
@@ -346,17 +375,18 @@ function createAgent(opts) {
         for (const line of planLines(lang, stage2.steps)) out(line);
         const ctx = { lang, steps: stage2.steps, request, authority, capability, runId };
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
-        return finish(lang, runId, planner, result);
+        noteTrace(result);
+        return finish(lang, runId, planner, result, trace);
       }
       if (stage1 && stage1.steps.length === 0) {
         out(t(lang, 'plan_empty') + ' (NO_STEPS)');
-        return finish(lang, runId, planner, { status: 'FAILED', code: 'NO_STEPS', results: [] });
+        return finish(lang, runId, planner, { status: 'FAILED', code: 'NO_STEPS', results: [] }, trace);
       }
-      return finish(lang, runId, planner, { status: 'COMPLETED', results: [] });
+      return finish(lang, runId, planner, { status: 'COMPLETED', results: [] }, trace);
     } catch (err) {
       const code = errorCodeOf(err);
       out(errorText(lang, code, String(err && err.message ? err.message : err)) + ' (' + code + ')');
-      return finish(lang, runId, planner, { status: 'FAILED', code, reason: String(err && err.message ? err.message : err), results: [] });
+      return finish(lang, runId, planner, { status: 'FAILED', code, reason: String(err && err.message ? err.message : err), results: [] }, trace);
     }
   }
 
@@ -372,7 +402,8 @@ function createAgent(opts) {
     return collected;
   }
 
-  function finish(lang, runId, planner, result) {
+  function finish(lang, runId, planner, result, trace) {
+    const seen = trace || { executed: [], failed: [] };
     out('');
     out(t(lang, 'status_line', { status: result.status + (STATUS_GLOSS[result.status] ? ' · ' + STATUS_GLOSS[result.status][lang] : '') }));
     for (const line of ledgerSummary(lang, runId)) out(line);
@@ -381,6 +412,8 @@ function createAgent(opts) {
       lang,
       mode: planner.mode,
       workspace,
+      executed: seen.executed.slice(),
+      failedSteps: seen.failed.slice(),
       ledgerLength: horus.ledger.length,
       chain: horus.ledger.verifyChain()
     });
@@ -482,6 +515,8 @@ function createAgent(opts) {
     userId,
     agentId,
     workspace,
+    state,
+    schedule,
     horus,
     tools,
     queue,
@@ -501,15 +536,7 @@ function createAgent(opts) {
   };
 }
 
-// The next time a daily schedule should fire, in local time. Pure, so a test can pin it.
-function nextDailyAt(time, from) {
-  const match = String(time || '').match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
-  if (!match) throw new Error('SCHEDULE_INVALID: use HH:MM, 24 hours');
-  const base = from ? new Date(from) : new Date();
-  const next = new Date(base.getTime());
-  next.setHours(Number(match[1]), Number(match[2]), 0, 0);
-  if (next.getTime() <= base.getTime()) next.setDate(next.getDate() + 1);
-  return next;
-}
-
+// The next time a daily schedule should fire, in local time. It lives in agent/time.js now, so the
+// scheduler and the CLI share one implementation; it is re-exported here because callers and tests
+// have always found it on the agent.
 module.exports = { createAgent, nextDailyAt, AGENT_ID, clip };

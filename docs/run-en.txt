@@ -22,12 +22,13 @@ why: the request asks for the result to be sent to the recipient, and sending as
 nothing has run. your answer decides: yes runs it, no is recorded and stops the task.
 approve? [y/N] 
 y
-  approval recorded: apr-0c719f5dd0530a57 (channel: cli)
+  approval recorded: apr-31d76c3f986ba3a7 (channel: cli)
 executing through the gateway:
-  [1/2] files.write  OK (V4) — runs/run-a7d531be/report.md (2042 bytes)
-  [2/2] email.send  OK (V4) — to demo@example.com · msg-bb443daa3de0 (a file in outbox, no network)
+  [1/2] files.write  OK (V4) — runs/run-19a75ccd/report.md (2042 bytes)
+  [2/2] email.send  OK (V4) — to demo@example.com · msg-464bf9d07382 (a file in outbox, no network)
 
 status: COMPLETED · done
 
-ledger: 30 events · chain ok · head 436423955e189c53
-ledger exported: .horus-workspace/runs/run-a7d531be/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace/runs/run-a7d531be/ledger.json
+ledger: 30 events · chain ok · head 72269202f7a63068
+persisted ledger: .horus-workspace/state/ledger.jsonl - one chain across every run
+ledger exported: .horus-workspace/runs/run-19a75ccd/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace/runs/run-19a75ccd/ledger.json

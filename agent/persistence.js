@@ -1,0 +1,161 @@
+'use strict';
+// Where HORUS keeps what has to survive the process.
+//
+// One obvious location, next to the workspace, and nothing else:
+//
+//   <workspace>/state/ledger.jsonl   the audit chain: one JSON event per line, one chain for
+//                                    every run this workspace has ever done
+//   <workspace>/state/grants.json    the standing grants, with scope, conditions, budget, spent
+//                                    uses and expiry
+//   <workspace>/state/schedule.json  the registered tasks and when they run
+//   <workspace>/state/*.lock         a directory each, taken while a file is read-modify-written
+//
+// No database, no service, no dependency: a file, an atomic rename for a whole-file rewrite, and
+// a single appended line for a ledger event. The defaults are `<workspace>/state`; `--workspace`
+// moves the workspace, and the state moves with it.
+//
+// Two properties this module exists to hold:
+//   1. The chain is one chain. A journal append re-reads the head from the file while holding the
+//      lock, so two processes cannot both write "event 41" on top of the same "event 40".
+//   2. A file that does not parse is an error, never an empty set. Losing a grants file must not
+//      quietly turn a standing approval into "no grants" and it must not turn it into "all
+//      grants" either; both are wrong, so the caller gets an exception and fails closed.
+const storage = require('./storage');
+const { GENESIS } = require('../src/ledger');
+
+const STATE_DIR = 'state';
+
+function statePaths(workspace) {
+  const dir = storage.resolve(workspace, STATE_DIR);
+  return {
+    dir,
+    ledger: storage.resolve(dir, 'ledger.jsonl'),
+    grants: storage.resolve(dir, 'grants.json'),
+    schedule: storage.resolve(dir, 'schedule.json'),
+    ledgerLock: storage.resolve(dir, 'ledger.lock'),
+    stateLock: storage.resolve(dir, 'state.lock')
+  };
+}
+
+function parseJsonFile(file, what) {
+  const text = storage.readText(file);
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error('STATE_CORRUPT: ' + what + ' at ' + file + ' is not JSON (' + String(err && err.message) + ')');
+  }
+}
+
+// A whole-file JSON state: read it, hand it to a function, write the result back under a lock.
+// Used for the grants and the schedule, which are small enough that a full rewrite is simpler and
+// safer than a patch format.
+function createJsonState(opts) {
+  const options = opts || {};
+  const file = options.file;
+  const lockPath = options.lock;
+  const what = options.what || storage.basename(file);
+  const empty = options.empty || (() => ({}));
+  if (!file) throw new Error('createJsonState: file required');
+  if (!lockPath) throw new Error('createJsonState: lock required');
+  storage.mkdirp(storage.dirname(file));
+
+  function read() {
+    if (!storage.exists(file)) return empty();
+    return parseJsonFile(file, what);
+  }
+
+  function write(value) {
+    storage.writeTextAtomic(file, JSON.stringify(value, null, 2) + '\n');
+    return value;
+  }
+
+  // read-modify-write, serialised across processes
+  function update(mutator) {
+    return storage.withLock(lockPath, () => {
+      const next = mutator(read());
+      write(next);
+      return next;
+    });
+  }
+
+  return { file, read, write, update };
+}
+
+// The journal is the ledger's file. The ledger owns what an event is and how it hashes; this only
+// knows how to keep one line per event and how to hand out the head under a lock.
+function createJournal(opts) {
+  const options = opts || {};
+  const file = options.file;
+  const lockPath = options.lock;
+  if (!file) throw new Error('createJournal: file required');
+  if (!lockPath) throw new Error('createJournal: lock required');
+  storage.mkdirp(storage.dirname(file));
+
+  function readAll() {
+    if (!storage.exists(file)) return [];
+    const text = storage.readText(file);
+    const lines = text.split('\n');
+    const events = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch (err) {
+        throw new Error('STATE_CORRUPT: ledger line ' + (i + 1) + ' in ' + file + ' is not JSON');
+      }
+      events.push(event);
+    }
+    return events;
+  }
+
+  function head() {
+    const events = readAll();
+    if (events.length === 0) return { seq: 0, hash: GENESIS };
+    const last = events[events.length - 1];
+    return { seq: last.seq, hash: last.hash };
+  }
+
+  // makeEvent(seq, prevHash) -> the event to store. The head is read inside the lock, so the
+  // sequence number and the previous hash always belong to the line that was actually last.
+  function append(makeEvent) {
+    return storage.withLock(lockPath, () => {
+      const current = head();
+      const event = makeEvent(current.seq + 1, current.hash);
+      storage.appendLine(file, JSON.stringify(event));
+      return event;
+    });
+  }
+
+  return { file, readAll, head, append };
+}
+
+// The standing grants, as the kernel's own records. The kernel loads them at construction and
+// saves the whole set after every change, so a grant created in one process is the same object in
+// the next one: same scope, same conditions, same budget, same spent uses, same expiry.
+function createGrantStore(opts) {
+  const options = opts || {};
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the grants file',
+    empty: () => ({ version: 1, grants: [] })
+  });
+
+  function load() {
+    const parsed = state.read();
+    if (!parsed || !Array.isArray(parsed.grants)) {
+      throw new Error('STATE_CORRUPT: the grants file has no grants array');
+    }
+    return parsed.grants;
+  }
+
+  function saveAll(grants) {
+    return state.write({ version: 1, savedAt: new Date().toISOString(), grants: grants });
+  }
+
+  return { file: state.file, load, saveAll };
+}
+
+module.exports = { STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, parseJsonFile };

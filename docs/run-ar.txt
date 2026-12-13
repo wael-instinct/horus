@@ -22,12 +22,13 @@
 مفيش حاجة اتنفذت لحد ما تقول أيوه. الرفض بيتسجل في السجل والمهمة بتقف.
 موافق؟ [y/N] 
 y
-  الموافقة اتسجلت: apr-51867bc7c0f6967a (القناة: cli)
+  الموافقة اتسجلت: apr-b853339de4893de8 (القناة: cli)
 التنفيذ من خلال بوابة التنفيذ:
-  [1/2] files.write  تم (V4) — runs/run-c374bcd9/report.md (2915 بايت)
-  [2/2] email.send  تم (V4) — إلى demo@example.com · msg-e0736b9e817b (ملف في outbox، مفيش شبكة)
+  [1/2] files.write  تم (V4) — runs/run-de9df271/report.md (2915 بايت)
+  [2/2] email.send  تم (V4) — إلى demo@example.com · msg-33942d72cf29 (ملف في outbox، مفيش شبكة)
 
 الحالة: COMPLETED · خلصت
 
-السجل: 30 حدثاً · السلسلة سليمة · آخر تجزئة 0653aeb6860294ba
-نسخة من السجل: .horus-workspace/runs/run-c374bcd9/ledger.json — تحقق منها بـ: node agent/cli.js --verify-ledger .horus-workspace/runs/run-c374bcd9/ledger.json
+السجل: 30 حدثاً · السلسلة سليمة · آخر تجزئة 3c9c3e7a3956f96c
+السجل المستمر: .horus-workspace/state/ledger.jsonl — سلسلة واحدة على كل التشغيلات
+نسخة من السجل: .horus-workspace/runs/run-de9df271/ledger.json — تحقق منها بـ: node agent/cli.js --verify-ledger .horus-workspace/runs/run-de9df271/ledger.json

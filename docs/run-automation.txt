@@ -1,7 +1,7 @@
 === 1) an unattended run under a grant that covers the read and the write, but not the send
 standing grant recorded (morning-summary). a narrow pre-authorization: named actions, conditions, a budget and an expiry.
 standing grant: morning-summary · capability morning-summary
-  actions: web.search, files.write · budget: 7 uses (1/day) · expires: 2026-12-20T18:25:26.088Z
+  actions: web.search, files.write · budget: 7 uses (1/day) · expires: 2026-12-20T18:51:48.517Z
 mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
 request: search for AI agent governance and email the summary to demo@example.com
 unattended run - capability: morning-summary
@@ -18,34 +18,35 @@ plan (2 steps):
   2. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
   email.send R3 - not covered, so it will not run on its own: it waits for you in the queue
 executing through the gateway:
-  [1/1] files.write  OK (V2) — runs/run-92d19755/report.md (2035 bytes)
-queued (q-7c8eaa7c) and waiting for your approval. silence is not approval.
+  [1/1] files.write  OK (V2) — runs/run-880bfb31/report.md (2035 bytes)
+queued (q-01053760) and waiting for your approval. silence is not approval.
 
 status: QUEUED · waiting for you
 
-ledger: 28 events · chain ok · head 8ba503ecdf629da6
-ledger exported: .horus-workspace-automation/runs/run-92d19755/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-automation/runs/run-92d19755/ledger.json
+ledger: 28 events · chain ok · head d4044daa6823d53f
+persisted ledger: .horus-workspace-automation/state/ledger.jsonl - one chain across every run
+ledger exported: .horus-workspace-automation/runs/run-880bfb31/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-automation/runs/run-880bfb31/ledger.json
 
 === 2) the queue, next time a person opens it
 approval queue (1):
-  q-7c8eaa7c · morning-summary · 2026-12-13T18:25:26.109Z · 1 step(s)
+  q-01053760 · morning-summary · 2026-12-13T18:51:48.542Z · 1 step(s)
       email.send R3 — the request asks for the result to be sent to the recipient, and sending as you needs your approval
 
 to approve: --approve <id> · to deny: --deny <id>
 
 === 3) the human approves the queued step
-  q-7c8eaa7c · morning-summary · 2026-12-13T18:25:26.109Z · 1 step(s)
+  q-01053760 · morning-summary · 2026-12-13T18:51:48.542Z · 1 step(s)
 plan (1 step):
   1. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
-  approval recorded: apr-8a8b4c9b79d0bcdc (channel: queue)
+  approval recorded: apr-825687aa1d80de2d (channel: queue)
 executing through the gateway:
-  [1/1] email.send  OK (V4) — to demo@example.com · msg-2a1d0d77588b (a file in outbox, no network)
-approved q-7c8eaa7c and ran it.
+  [1/1] email.send  OK (V4) — to demo@example.com · msg-d364798a3661 (a file in outbox, no network)
+approved q-01053760 and ran it.
 
 === 4) a run under a grant that does cover the send: nothing waits
 standing grant recorded (morning-summary-full). a narrow pre-authorization: named actions, conditions, a budget and an expiry.
 standing grant: morning-summary-full · capability morning-summary-full
-  actions: web.search, files.write, email.send · budget: 7 uses (1/day) · expires: 2026-12-20T18:25:26.275Z
+  actions: web.search, files.write, email.send · budget: 7 uses (1/day) · expires: 2026-12-20T18:51:48.711Z
 mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
 request: search for AI agent governance and email the summary to demo@example.com
 unattended run - capability: morning-summary-full
@@ -62,13 +63,14 @@ plan (2 steps):
   2. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
   email.send R3 - covered by a standing grant (morning-summary-full), it will run on its own
 executing through the gateway:
-  [1/2] files.write  OK (V4) — runs/run-d85ed6e5/report.md (2035 bytes)
-  [2/2] email.send  OK (V4) — to demo@example.com · msg-a26725d0f1e1 (a file in outbox, no network)
+  [1/2] files.write  OK (V4) — runs/run-ad5a60cf/report.md (2035 bytes)
+  [2/2] email.send  OK (V4) — to demo@example.com · msg-afe7ed1bfbdc (a file in outbox, no network)
 
 status: COMPLETED · done
 
-ledger: 30 events · chain ok · head ee5ee121c489b6b6
-ledger exported: .horus-workspace-automation/runs/run-d85ed6e5/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-automation/runs/run-d85ed6e5/ledger.json
+ledger: 73 events · chain ok · head 42a133d63a8e8825
+persisted ledger: .horus-workspace-automation/state/ledger.jsonl - one chain across every run
+ledger exported: .horus-workspace-automation/runs/run-ad5a60cf/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-automation/runs/run-ad5a60cf/ledger.json
 
 === 5) the queue is empty again
 the queue is empty.

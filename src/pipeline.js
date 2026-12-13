@@ -23,10 +23,13 @@ function createHorus(opts) {
   const now = options.now || (() => new Date());
   const userId = options.userId || 'user-wael';
   const registry = options.registry || createToolRegistry();
-  const ledger = createLedger({ now });
+  const ledger = createLedger({ now, journal: options.journal || null });
   const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
   const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
-  const kernel = createAuthorityKernel({ ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys });
+  const kernel = createAuthorityKernel({
+    ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys,
+    grantsStore: options.grantsStore || null
+  });
   const verification = options.verification || createVerificationEngine({ now });
   const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now });
   const orchestrator = createOrchestrator({ gateway, ledger });

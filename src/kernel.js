@@ -63,6 +63,10 @@ function createAuthorityKernel(opts) {
   // a budget and an expiry. Same approval model, recorded once instead of per task.
   const standingGrants = new Map(); // grantId -> grant
   const standingUses = new Map();   // taskId + ':' + action -> synthesized approval record
+  // v0.3 - a grant has to outlive the process that recorded it. The store is injected (the core
+  // owns no filesystem); agent/persistence.js binds it to state/grants.json. With no store the
+  // grants are the in-memory ones they have always been.
+  const grantsStore = options.grantsStore || null;
 
   function incident(type, data) {
     const event = ledger.append({
@@ -168,6 +172,9 @@ function createAuthorityKernel(opts) {
     if (standingUses.has(key)) return standingUses.get(key);
     const usedAt = new Date(now()).toISOString();
     grant.uses.push(usedAt);
+    // Spend is recorded before the tool runs and before the ledger line: if the process dies in
+    // between, the use is still counted and the budget errs on the side of refusing.
+    persistGrants();
     const record = {
       id: 'apr-standing-' + port.randomHex(6),
       taskId,
@@ -211,8 +218,91 @@ function createAuthorityKernel(opts) {
       id: grant.id, capability: grant.capability, actions: grant.actions.slice(),
       params: grant.params, budget: grant.budget, expiresAt: grant.expiresAt,
       note: grant.note, createdAt: grant.createdAt, revokedAt: grant.revokedAt,
-      uses: grant.uses.length, remaining: Math.max(0, grant.budget.maxUses - grant.uses.length)
+      uses: grant.uses.length, spent: grant.uses.length,
+      remaining: Math.max(0, grant.budget.maxUses - grant.uses.length)
     };
+  }
+
+  // ---- the grants file (v0.3) ----------------------------------------------
+  function persistGrants() {
+    if (!grantsStore) return;
+    grantsStore.saveAll(Array.from(standingGrants.values()));
+  }
+
+  function normaliseGrant(raw) {
+    const budgetIn = raw.budget || {};
+    return {
+      id: String(raw.id),
+      capability: String(raw.capability),
+      actions: raw.actions.slice(),
+      params: raw.params || {},
+      budget: {
+        maxUses: budgetIn.maxUses,
+        perDay: budgetIn.perDay === undefined ? null : budgetIn.perDay
+      },
+      expiresAt: new Date(raw.expiresAt).toISOString(),
+      note: raw.note || null,
+      createdBy: raw.createdBy || { kind: 'human', userId },
+      createdAt: raw.createdAt || new Date(now()).toISOString(),
+      revokedAt: raw.revokedAt || null,
+      uses: Array.isArray(raw.uses) ? raw.uses.slice() : []
+    };
+  }
+
+  // A loaded grant is data from a file, so it is checked as strictly as a new one. Anything that
+  // does not hold is refused, not repaired: a grant nobody can vouch for is not a grant.
+  function checkLoadedGrant(raw) {
+    if (!raw || typeof raw !== 'object') return 'not an object';
+    if (typeof raw.id !== 'string' || !raw.id) return 'no id';
+    if (typeof raw.capability !== 'string' || !raw.capability) return 'no capability';
+    if (!Array.isArray(raw.actions) || raw.actions.length === 0) return 'no actions';
+    for (const action of raw.actions) {
+      if (typeof action !== 'string' || action.includes('*')) return 'action is not an explicit name';
+      if (!registry.has(action)) return 'unknown action ' + action;
+      if (registry.get(action).riskLevel === 'R4') return 'R4 can never be covered by a standing grant';
+    }
+    if (!raw.budget || !Number.isInteger(raw.budget.maxUses) || raw.budget.maxUses < 1) return 'no usable budget';
+    if (raw.budget.perDay !== null && raw.budget.perDay !== undefined && (!Number.isInteger(raw.budget.perDay) || raw.budget.perDay < 1)) {
+      return 'perDay is not a positive integer';
+    }
+    if (!raw.expiresAt || !Number.isFinite(new Date(raw.expiresAt).getTime())) return 'no expiry';
+    if (raw.uses !== undefined && !Array.isArray(raw.uses)) return 'uses is not an array';
+    return null;
+  }
+
+  function loadGrants() {
+    if (!grantsStore) return { loaded: 0, refused: [] };
+    const stored = grantsStore.load() || [];
+    const refused = [];
+    const chain = ledger.list();
+    for (const raw of stored) {
+      const problem = checkLoadedGrant(raw);
+      if (problem) {
+        refused.push({ id: raw && raw.id, reason: problem });
+        continue;
+      }
+      // The chain is the record of authority. A grant the chain does not know about is not loaded.
+      const granted = chain.some((e) => e.type === 'approval.standing_granted' && e.data && e.data.grantId === raw.id);
+      if (!granted) {
+        refused.push({ id: raw.id, reason: 'the ledger has no approval.standing_granted event for it' });
+        continue;
+      }
+      const grant = normaliseGrant(raw);
+      // Revocation wins, from whichever side it is recorded on.
+      const revoked = chain.find((e) => e.type === 'approval.standing_revoked' && e.data && e.data.grantId === raw.id);
+      if (revoked && !grant.revokedAt) grant.revokedAt = revoked.ts;
+      standingGrants.set(grant.id, grant);
+    }
+    for (const item of refused) {
+      // The refusal stands either way; the incident is the record of it. A ledger that cannot be
+      // appended to (because it is already broken) must not turn a refusal into a crash at start.
+      try {
+        incident('STANDING_GRANT_NOT_LOADED', { taskId: null, grantId: item.id, reason: item.reason });
+      } catch (err) {
+        item.notRecorded = String(err && err.message ? err.message : err);
+      }
+    }
+    return { loaded: standingGrants.size, refused };
   }
 
   function grantStandingGrant(input) {
@@ -268,6 +358,9 @@ function createAuthorityKernel(opts) {
         expiresAt: grant.expiresAt, note: grant.note
       }
     });
+    // The ledger is written first, so the chain is the primary record: a grants file entry with no
+    // chain entry is refused at load time, and never the other way round.
+    persistGrants();
     return standingView(grant);
   }
 
@@ -277,6 +370,9 @@ function createAuthorityKernel(opts) {
     const grant = standingGrants.get(req.id);
     if (!grant) throw new Error('revokeStandingGrant: unknown grant ' + req.id);
     grant.revokedAt = new Date(now()).toISOString();
+    // A revocation takes effect in the file before it is announced in the chain: if this process
+    // dies in between, the grant is still revoked on the next start, which is the safe direction.
+    persistGrants();
     ledger.append({
       type: 'approval.standing_revoked', taskId: null, actor: 'user:' + userId,
       data: { grantId: grant.id, capability: grant.capability, reason: req.reason || 'revoked by the owner' }
@@ -546,9 +642,12 @@ function createAuthorityKernel(opts) {
     return s === 'QUARANTINED' || s === 'RETIRED';
   }
 
+  const restored = loadGrants();
+
   return {
     userId,
     publicKey,
+    restoredGrants: restored,
     publicKeyPem: keys.publicKeyPem,
     assessPlan,
     grantApproval,

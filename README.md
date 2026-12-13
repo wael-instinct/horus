@@ -1,10 +1,10 @@
-# HORUS v0.2
+# HORUS v0.3
 
-**One agent on top of an authority layer: it plans a task in Arabic or English, and every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit.**
+**One agent on top of an authority layer: it plans a task in Arabic or English, every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit. A grant you give once still holds tomorrow, and a registered task runs at its time with nobody at the keyboard.**
 
 [العربية](README.ar.md) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [MIT](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 63 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 72 tests, all green.
 
 ## Run it in one command
 
@@ -52,10 +52,10 @@ ledger: 30 events · chain ok · head 06d61bd048eeba3b
 ledger exported: .horus-workspace/runs/run-969f0e6b/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace/runs/run-969f0e6b/ledger.json
 ```
 
-The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), and both are reproducible (`bash docs/run-automation.sh`).
+The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt), and all three are reproducible (`bash docs/run-automation.sh`, `bash docs/run-daemon.sh`).
 
 ```bash
-node tests/run.js            # 63 passed, 0 failed
+node tests/run.js            # 72 passed, 0 failed
 node src/cli-demo.js         # the core alone, no agent
 node examples/quickstart.js  # the smallest run that shows the gate, the refusal and the ledger
 ```
@@ -79,10 +79,97 @@ That is not the only limit. Also true today, and stated here rather than discove
 
 - **The email tool does not send over the network.** It writes a real RFC 5322 message to `outbox/` in the workspace and reports `transport: 'file'`. Sending for real needs a relay this version does not ship.
 - **The default search is a bundled sample index**, `agent/corpus.json`, so the whole flow runs with no network and no key. Set `HORUS_SEARCH_URL` to search a real endpoint you host. The URLs in the sample index are not real pages.
-- **The scheduler is a foreground loop.** `--schedule 07:00` keeps the terminal open; there is no daemon, no cron integration, no service file. If the process dies, nothing runs.
-- **A standing grant lives in memory with the kernel.** You create it and use it in the same command; a grant made in one command is gone in the next. The kernel can revoke a grant and that is tested, but there is nothing to revoke once the process exits.
-- **The queue is a JSON file and the ledger is per process.** Each run exports its chain to `runs/<run-id>/ledger.json` and the export verifies on its own; the exports are separate chains, not one chain joined across runs.
-- **The authority object belongs to the human at the terminal**, and in a single process the kernel cannot verify that it came from a person. That is the same limit as above, seen from the other side.
+- **The daemon is one foreground process.** `./horus daemon` stays up and fires what is due, and a task whose time passed while it was down runs once on the next start. But there is no service file, no supervision, no cron integration and no second daemon: if the process is not running, nothing fires on time.
+- **The persisted state is a file on this machine.** `state/grants.json` and `state/ledger.jsonl` survive the process, not the disk. Nothing signs the files individually and nothing replicates them; back them up or lose them.
+- **The hash chain is unkeyed.** It catches an edit anywhere in the history, including an edit made in an earlier run, and a chain that no longer verifies refuses every further append. It does not stop someone who has write access to the file and rewrites the whole thing from scratch: the chain has no secret in it. Signing each event is a later step, and the README will say so when it exists.
+- **The authority object belongs to the human at the terminal**, and the daemon holds the same object the CLI builds. In one process the kernel cannot verify that it came from a person, so "unattended" means "the standing grant decided", not "someone was watching". That is the same limit as above, seen from the other side.
+
+## What v0.3 adds: what survives the process, and a scheduler that fires
+
+Two gaps closed, and nothing else this round. A grant you give once still holds tomorrow, and a task you register runs at its time with nobody at the keyboard.
+
+### One place for everything that has to survive
+
+```
+<workspace>/state/ledger.jsonl     the audit chain: one JSON event per line, one chain for every run
+<workspace>/state/grants.json      the standing grants: scope, conditions, budget, spent uses, expiry
+<workspace>/state/schedule.json    the registered tasks and when they run
+<workspace>/state/*.lock           a directory each, taken while a file is read-modify-written
+```
+
+A file, an atomic rename for a whole-file rewrite, one appended line for a ledger event, and a lock made of a directory because `mkdir` is atomic. No database, no service, no dependency. `--workspace` moves the workspace and the state moves with it.
+
+```bash
+./horus state
+```
+
+```
+state directory: .horus-workspace-daemon/state
+ledger file: .horus-workspace-daemon/state/ledger.jsonl · 91 events · chain ok · head 0cd2dd9b9b9e61ee
+standing grants: 2
+  morning-summary · capability morning-summary · web.search,files.write,email.send · spent 1/7 · expires 2026-12-20T18:47:35.031Z
+  read-only · capability read-only · web.search,files.write · spent 0/7 · expires 2026-12-20T18:48:50.314Z
+scheduled tasks: 3
+  sch-0468d6b1 · morning-summary · due 2026-12-13T18:48:35.131Z · done
+  sch-c5266174 · read-only · due 2026-12-13T18:48:53.409Z · done
+  sch-3ef24059 · morning-summary · due 2026-12-13T18:49:01.542Z · done
+approval queue: 2 pending
+```
+
+Three properties hold the two files together, and each one has a test:
+
+- **The chain is one chain.** An append reads the head from the file while holding the lock, so two runs at the same moment cannot both write event 41 on top of event 40. Two processes appending 20 events each produce 40 events, one contiguous chain, no duplicate sequence number.
+- **The ledger is the record of authority.** A grant is loaded at start only if the chain holds an `approval.standing_granted` event for it, and a revocation recorded in the chain wins over a grants file that says otherwise. A grants file entry nobody can vouch for is refused at load, with an incident in the ledger, not trusted.
+- **A chain that does not verify refuses every further append.** An edit in an earlier run is caught at the sequence number it was made at, and the next start stops instead of growing a broken chain.
+
+### The scheduler
+
+```bash
+./horus schedule add --at "07:00" --capability morning-summary "search for AI agent governance and email me the summary"
+./horus schedule add --in 90s --capability morning-summary "..."     # a one-off, ninety seconds out
+./horus schedule list
+./horus schedule remove sch-1a2b3c4d
+./horus daemon --tick 5      # stays up and fires what is due
+./horus daemon --once        # one pass: for a cron of your own, or a script
+```
+
+A registered task is a capability, a request and an instant. It is not an approval: the run it triggers goes through the same kernel, under the same standing grant, so registering a task can never widen what the agent may do.
+
+Four rules the daemon keeps, because each one is a way automation goes wrong:
+
+- **It never blocks for a person.** There is no approval channel in the daemon's process at all. Anything the grant does not cover is queued and the run finishes; the queue is there the next time he opens the tool.
+- **It says what it did.** Every run gets a run id and two ledger events, `schedule.run_started` and `schedule.run_finished`, and one console line: what ran, what queued, what failed.
+- **A restart is not a reset.** A task whose time passed while the daemon was down runs once on the next start and says it was late. A task that was mid-run when the daemon died is reported as interrupted and is **not** re-run, because a side effect may already have landed.
+- **It records "running" before it runs**, and it takes the task atomically under the same lock, so a crash leaves evidence instead of a task that looks untouched and a second daemon cannot fire the same task.
+
+Real output, from [docs/run-daemon.txt](docs/run-daemon.txt): a task registered one minute out, the daemon started with nothing but its own process, and the task firing at its time.
+
+```
+$ ./horus schedule add --workspace .horus-workspace-daemon --in 60s --capability morning-summary "..."
+scheduled sch-0468d6b1: capability morning-summary runs at 2026-12-13T18:48:35.131Z
+$ ./horus daemon --workspace .horus-workspace-daemon --tick 5 &
+daemon up · state .horus-workspace-daemon/state · tick 5s · chain ok (1 events) · grants 1
+[2026-12-13T18:48:35.234Z] scheduled run run-333b4734 · sch-0468d6b1 · capability morning-summary
+  ...
+  email.send R3 - covered by a standing grant (morning-summary), it will run on its own
+  [2/2] email.send  OK (V4) — to demo@example.com · msg-d40585b91318 (a file in outbox, no network)
+
+status: COMPLETED · done
+
+ledger: 31 events · chain ok · head ff86925f37e71b56
+persisted ledger: .horus-workspace-daemon/state/ledger.jsonl - one chain across every run
+  ran: web.search, files.write, email.send · queued: none · failed: none · status COMPLETED · chain ok (31 events)
+```
+
+And a task whose grant covers the read and the write but not the send, scheduled while the daemon was already up: the write ran, the send queued, the run finished, and the daemon moved on.
+
+```
+[2026-12-13T18:48:54.413Z] scheduled run run-ae61e233 · sch-c5266174 · capability read-only
+  email.send R3 - not covered, so it will not run on its own: it waits for you in the queue
+queued (q-d3bf90ca) and waiting for your approval. silence is not approval.
+status: QUEUED · waiting for you
+  ran: web.search, files.write · queued: q-d3bf90ca · failed: none · status QUEUED · chain ok (61 events)
+```
 
 ## What v0.2 adds: one agent, not a family of specialists
 
@@ -156,7 +243,7 @@ Silence is never approval: a queued step runs only when a human approves that ex
 
 **Conditional grants are modelled, and this release uses them for nothing financial.** A grant can already say "up to this ceiling, only for this target, only until this date", and a test proves a breached ceiling refuses. The first real use of that shape will be a simulated market, not real funds. There is no trading, no exchange, no wallet and no money of any kind here, and R4 (money, keys, final deletion) stays refused outright.
 
-**Scheduling itself is the next step.** `--schedule HH:MM` runs a daily loop in the foreground and prints when it will next fire; there is no daemon and no cron integration, and the README says so instead of implying one.
+**Scheduling is `./horus daemon`.** The old `--schedule HH:MM` foreground loop is still there for a one-command demo, but the real path is a registered task and a daemon that stays up; see the v0.3 section above, and [docs/run-daemon.txt](docs/run-daemon.txt) for a task watched firing at its time.
 
 ### The ledger, at the end of every task
 
@@ -224,7 +311,7 @@ One table, no exceptions invented per action:
 | R3 | publishing, sending as the user, changing settings | explicit human approval | V4 security review |
 | R4 | money, keys, final deletion | approval + re-authentication + policy grant | V5 final |
 
-R4 is refused in v0.2 by decision: `R4_DISABLED`, and a standing grant can never cover it. A model opinion can raise a level, never lower it.
+R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant can never cover it. A model opinion can raise a level, never lower it.
 
 ## The ten invariants, and the test that proves each
 
@@ -253,8 +340,10 @@ R4 is refused in v0.2 by decision: `R4_DISABLED`, and a standing grant can never
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (63 in total)
+## The other tests (72 in total)
 
+- **PERSIST (4)**: a grant created in one process still holds in the next one, with its scope, conditions, budget, spent uses and expiry, and still covers the step it names; the ledger is one chain across two runs and the second run's export carries the first; an edit in an earlier run is caught at its sequence number and the next start refuses to append; two processes appending 20 events each produce 40 events in one contiguous chain.
+- **SCHEDULE (5)**: a task fires at its time with nobody at the keyboard and the console says what ran; a scheduled run queues the step outside its grant instead of blocking, and never asks a person a question; a task whose time passed while the daemon was down runs exactly once on the next start; a run interrupted by a dead daemon is reported and never silently repeated; register, list and remove survive the process, and a time is parsed rather than guessed.
 - **AGENT (14)**: a full scripted task from plan to verified ledger; a `no` that stops the task and leaves no message; Arabic output in Arabic and English in English with the identical machine structure; a refusal in the request's language with an English code; no tool outside the gateway; the model used only with a key and the key never in the ledger or the output; a model proposing an unknown action refused by the kernel; the registry as the extension point; an unattended run under a grant; a breached condition refusing (ceiling, target, expiry); a grant that an agent cannot create, cannot cover R4, and cannot be written without an expiry; a request with no recipient; the schedule time computed; an edited export failing its own check.
 - **RUNTIME (5)**: the core reaches no Node built-in and the crypto port is the only binding; the signing key and the port are reachable from exactly the right files; the agent touches the filesystem in one file and the network in two; nothing knows a blockchain exists; the package stays dependency-free.
 - **INTENT**: a request in Arabic and its English pair produce the same plan, archiving is understood in both languages and stays R2, an unknown request fails closed with `NO_STEPS`, and an English request walks the full path from the R3 gate to `COMPLETED`.
@@ -270,12 +359,13 @@ Say it plainly, because a security tool that oversells itself is worse than none
 
 - **The gate, the key and the idempotency store are one in-memory process.** This is a prototype, not a production security boundary.
 - **The scripted planner is rules, not understanding.** It matches Arabic and English keywords; wording outside the closed vocabulary maps to no steps and the task fails with `NO_STEPS`. It is a stand-in for a model, and the model mode is the real one.
-- **No database.** Everything is in memory and dies with the process: no Postgres, no Redis, no durable log, no shared queue.
+- **No database.** The state is files in `state/`, and it is the only copy: no Postgres, no Redis, no replication, no backup.
 - **The email tool does not send.** It writes the message to `outbox/`. No SMTP, no relay, no provider.
 - **The default search is a bundled sample index.** Not a search engine, and its URLs are not real pages.
-- **No scheduling daemon.** `--schedule` is a foreground loop; close the terminal and it stops. Cron integration is the next step.
-- **Standing grants do not survive the process.** Create and use one in the same command; there is no grants file to edit, and therefore no grants file to tamper with either.
-- **No Pi Network, no blockchain, no wallet.** Deliberately out of v0.2, and a test fails if any appears.
+- **The daemon is one process on one machine.** No service file, no supervision, no cron integration, no second daemon: if it is down, a task runs late on the next start and not before.
+- **The chain is unkeyed.** It catches an edit anywhere in the history and refuses to append to a broken chain, but it does not stop someone who rewrites the whole file from scratch, and nothing signs the events individually yet.
+- **A standing grant is a file on disk.** It survives the process, not the disk, and anyone who can write the workspace can write it. The kernel refuses a grant the chain does not know about, and the chain is the same file family, so this is tamper evidence, not tamper proofing.
+- **No Pi Network, no blockchain, no wallet.** Deliberately out of this version, and a test fails if any appears.
 - **R4 is not implemented.** It is disabled by decision, and there is no real re-authentication or full policy grant behind it.
 - **AOCS is not a separate process.** It is a separate object with limited power inside the same process. Section 7's requirement (a process and credentials separate from the orchestrator) is **not met**.
 - **Module boundaries are enforced by structural tests and review, not by real isolation.** JavaScript is not a sandbox. What stops an ungated call is that `registry.execute` refuses without a ticket and the gateway is the only code that holds the tools, and the tests prove a direct handler call leaves no trace in the ledger.
@@ -289,7 +379,12 @@ Say it plainly, because a security tool that oversells itself is worse than none
 
 | Path | Its single responsibility |
 | --- | --- |
-| `agent/cli.js` | the one command: request, flags, queue, grants, schedule, ledger check |
+| `agent/cli.js` | the one command: request, flags, queue, grants, `schedule`, `daemon`, `state` |
+| `horus` | the executable: `./horus ...` is `node agent/cli.js ...` |
+| `agent/daemon.js` | the daemon: fires what is due, records every run, never waits for a person |
+| `agent/schedule.js` | the registered tasks and their times, in a file that survives the process |
+| `agent/persistence.js` | the journal, the grants store and the one state directory |
+| `agent/time.js` | `--at` / `--in` parsing and the next daily occurrence |
 | `agent/agent.js` | the agent: plan, gate, execute through the gateway, ledger, summary |
 | `agent/planner.js` | two planners behind one interface: scripted rules and your model |
 | `agent/model.js` | the OpenAI-compatible client, key from the environment, never stored |
@@ -305,7 +400,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `src/contracts.js` | risk table R0–R4, task and agent state machines, capsule shape |
 | `src/keys.js` | Ed25519 key generation, reachable by the kernel only |
 | `src/canonical.js` | canonical JSON + SHA-256 |
-| `src/ledger.js` | append-only ledger with a hash chain, and a pure `verifyChain` |
+| `src/ledger.js` | append-only ledger with a hash chain, a pure `verifyChain`, and one chain across runs |
 | `src/registry.js` | ToolRegistry: the closed list of actions, and no execution without a gateway ticket |
 | `src/policy.js` | ALLOW / DENY / NEEDS_APPROVAL with a reason |
 | `src/risk.js` | deterministic classification; a model may raise the level, never lower it |
@@ -318,10 +413,10 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `src/orchestrator.js` | runs the plan through the gateway only, and holds no key and no tool |
 | `src/pipeline.js` | the wiring and the task state machine |
 | `examples/quickstart.js` | the smallest runnable example: gate, approval, refusal, ledger |
-| `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-automation.txt` | real console output, both languages, and the automation walkthrough |
+| `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-automation.txt`, `docs/run-daemon.txt` | real console output: both languages, the automation walkthrough, and the daemon firing a task |
 | `docs/runtime-port.md` | what a browser port has to implement |
 | `docs/demo.html` | the single-file Arabic demo page, live at https://wael-instinct.github.io/horus/demo.html |
-| `tests/` | the 63 tests, with a runner that needs nothing |
+| `tests/` | the 72 tests, with a runner that needs nothing |
 
 ## Contributing
 

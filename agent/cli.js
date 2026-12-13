@@ -9,8 +9,16 @@
 //        --unattended --capability <name> --run-now --schedule HH:MM
 //        --grant-id/--grant-actions/--grant-to/--grant-days/--grant-max-uses/--grant-per-day
 //        --queue --approve <id> --deny <id> --verify-ledger <path> --help
+//
+// And three commands with verbs of their own, below:
+//   ./horus schedule add|list|remove     a task, its time, and the grant it runs under
+//   ./horus daemon [--tick 5] [--once]   stays up and fires what is due
+//   ./horus state                        the persisted ledger, grants, schedule and queue
 const { createAgent, nextDailyAt } = require('./agent');
 const { createTerminalApproval } = require('./approval');
+const { createDaemon } = require('./daemon');
+const { parseWhen } = require('./time');
+const storage = require('./storage');
 const { t, detectLang } = require('./i18n');
 
 const VALUE_FLAGS = new Set([
@@ -72,6 +80,12 @@ function helpText(lang) {
   lines.push('  --queue / --approve <id> / --deny <id>   ' + (ar ? 'طابور الموافقات' : 'the approval queue'));
   lines.push('  --verify-ledger <path>   ' + (ar ? 'تحقق من سلسلة سجل مصدّر' : 'verify an exported ledger chain'));
   lines.push('');
+  lines.push(ar ? 'أوامر:' : 'commands:');
+  lines.push('  ./horus schedule add --at "21:05" --capability morning-summary "<الطلب>"   ' + (ar ? 'سجّل مهمة بوقتها' : 'register a task at a time'));
+  lines.push('  ./horus schedule list | remove <id>');
+  lines.push('  ./horus daemon [--tick 5] [--once]   ' + (ar ? 'يفضل شغال ويشغّل اللي معاده جه' : 'stays up and fires what is due'));
+  lines.push('  ./horus state   ' + (ar ? 'السجل المستمر والتفويضات والجدول والطابور' : 'the persisted ledger, grants, schedule and queue'));
+  lines.push('');
   lines.push(ar
     ? 'المفتاح: HORUS_MODEL_KEY (أو OPENAI_API_KEY) و HORUS_MODEL_BASE_URL و HORUS_MODEL_NAME. من غير مفتاح، المخطط scripted بيشتغل لوحده.'
     : 'key: HORUS_MODEL_KEY (or OPENAI_API_KEY), plus HORUS_MODEL_BASE_URL and HORUS_MODEL_NAME. With no key, the scripted planner runs on its own.');
@@ -82,12 +96,215 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// ---- the three commands with verbs -----------------------------------------
+// The one-request interface above is unchanged. These parse their own arguments, because they
+// have verbs and because a subcommand should not make `--request` mean something new.
+
+function parseSub(argv) {
+  const flags = {};
+  const words = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token.startsWith('--')) {
+      const eq = token.indexOf('=');
+      if (eq > 2) {
+        flags[token.slice(2, eq)] = token.slice(eq + 1);
+        continue;
+      }
+      const name = token.slice(2);
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--')) {
+        flags[name] = true;
+      } else {
+        flags[name] = next;
+        i += 1;
+      }
+    } else {
+      words.push(token);
+    }
+  }
+  return { flags, words };
+}
+
+function langOf(flags) {
+  if (flags.lang === 'ar' || flags.lang === 'en') return flags.lang;
+  return 'en';
+}
+
+function shownPath(file) {
+  const rel = storage.relative(storage.cwd(), file);
+  return rel && !rel.startsWith('..') ? rel : file;
+}
+
+function buildAgent(flags, out, extra) {
+  return createAgent(Object.assign({
+    userId: flags.user || 'user-wael',
+    workspace: flags.workspace || '.horus-workspace',
+    out,
+    mode: flags.scripted ? 'scripted' : (flags.model ? 'model' : 'auto')
+  }, extra || {}));
+}
+
+async function scheduleCommand(argv, out) {
+  const verb = argv[0];
+  const parsed = parseSub(argv.slice(1));
+  const flags = parsed.flags;
+  const lang = langOf(flags);
+  const agent = buildAgent(flags, out, { persist: true, approval: null });
+  if (!agent.schedule) {
+    out('schedule needs persistence, and persistence is on by default: check the workspace path');
+    process.exitCode = 2;
+    return;
+  }
+
+  if (verb === 'add') {
+    const at = parseWhen({ at: flags.at, in: flags.in });
+    const task = agent.schedule.add({
+      capability: flags.capability,
+      request: flags.request || parsed.words.join(' '),
+      lang,
+      mode: flags.mode || null,
+      to: flags.to || null,
+      query: flags.query || null,
+      runAt: at.toISOString(),
+      repeatDaily: typeof flags.daily === 'string' ? flags.daily : null
+    });
+    out(t(lang, 'schedule_added', { id: task.id, capability: task.capability, at: task.runAt }));
+    out(t(lang, 'schedule_needs_daemon'));
+    return;
+  }
+
+  if (verb === 'remove') {
+    const id = parsed.words[0];
+    const removed = id ? agent.schedule.remove(id) : null;
+    if (!removed) {
+      out(t(lang, 'schedule_unknown', { id: id || '-' }));
+      process.exitCode = 1;
+      return;
+    }
+    out(t(lang, 'schedule_removed', { id: removed.id }));
+    return;
+  }
+
+  if (verb === 'list' || verb === undefined || verb === 'ls') {
+    const tasks = agent.schedule.list();
+    if (tasks.length === 0) {
+      out(t(lang, 'schedule_none'));
+      return;
+    }
+    out(t(lang, 'schedule_heading', { n: tasks.length }));
+    for (const task of tasks) {
+      out(t(lang, 'schedule_line', {
+        id: task.id,
+        capability: task.capability,
+        runAt: task.runAt,
+        status: task.status,
+        note: task.lastNote ? ' · ' + task.lastNote : ''
+      }));
+    }
+    return;
+  }
+
+  out('unknown schedule command: ' + verb + ' (add, list, remove)');
+  process.exitCode = 2;
+}
+
+async function daemonCommand(argv, out) {
+  const parsed = parseSub(argv);
+  const flags = parsed.flags;
+  const lang = langOf(flags);
+  // No approval channel is created here on purpose. A scheduled run cannot ask a person a
+  // question, so it must never be able to wait for one.
+  const agent = buildAgent(flags, out, { persist: true, approval: null });
+  if (!agent.schedule) {
+    out('the daemon needs persistence, and persistence is on by default: check the workspace path');
+    process.exitCode = 2;
+    return;
+  }
+  const tickMs = flags.tick ? Math.max(1, Number(flags.tick)) * 1000 : 5000;
+  const daemon = createDaemon({ agent, out, tickMs, lang });
+
+  if (flags.once) {
+    daemon.reconcile();
+    const result = await daemon.tick();
+    if (result.due === 0) out(t(lang, 'daemon_nothing_due'));
+    return;
+  }
+
+  const stop = () => {
+    out(t(lang, 'daemon_stop'));
+    daemon.stop();
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+  await daemon.start();
+}
+
+async function stateCommand(argv, out) {
+  const parsed = parseSub(argv);
+  const flags = parsed.flags;
+  const lang = langOf(flags);
+  const agent = buildAgent(flags, out, { persist: true, approval: null });
+  if (!agent.state) {
+    out('state is off for this agent');
+    process.exitCode = 2;
+    return;
+  }
+  const chain = agent.horus.ledger.verify();
+  out(t(lang, 'state_heading', { dir: shownPath(agent.state.dir) }));
+  out(t(lang, 'state_ledger', {
+    path: shownPath(agent.state.ledger),
+    n: chain.length,
+    ok: t(lang, chain.ok ? 'chain_ok' : 'chain_broken'),
+    head: String(chain.head || '').slice(0, 16)
+  }));
+  if (!chain.ok) {
+    out(t(lang, 'ledger_verify_bad', { seq: chain.seq, reason: chain.reason }));
+    process.exitCode = 1;
+  }
+
+  const grants = agent.horus.kernel.listStandingGrants();
+  out(t(lang, 'state_grants', { n: grants.length }));
+  for (const grant of grants) {
+    out(t(lang, 'state_grant_line', {
+      id: grant.id,
+      capability: grant.capability,
+      actions: grant.actions.join(','),
+      spent: grant.spent,
+      maxUses: grant.budget.maxUses,
+      expiresAt: grant.expiresAt,
+      revoked: grant.revokedAt ? t(lang, 'state_revoked') : ''
+    }));
+  }
+
+  const tasks = agent.schedule ? agent.schedule.list() : [];
+  out(t(lang, 'state_schedule', { n: tasks.length }));
+  for (const task of tasks) {
+    out(t(lang, 'state_task_line', {
+      id: task.id, capability: task.capability, runAt: task.runAt, status: task.status
+    }));
+  }
+  out(t(lang, 'state_queue', { n: agent.listQueue().length }));
+}
+
 async function main() {
-  const flags = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const out = (line) => process.stdout.write(String(line) + '\n');
+  const subcommands = { schedule: scheduleCommand, daemon: daemonCommand, state: stateCommand };
+  if (subcommands[argv[0]]) {
+    try {
+      await subcommands[argv[0]](argv.slice(1), out);
+    } catch (err) {
+      // A bad time, a corrupt state file or a locked chain is a message, not a stack trace.
+      out(String(err && err.message ? err.message : err));
+      process.exitCode = 2;
+    }
+    return;
+  }
+  const flags = parseArgs(argv);
   const lang = flags.lang === 'ar' || flags.lang === 'en'
     ? flags.lang
     : (flags.request ? detectLang(flags.request) : 'en');
-  const out = (line) => process.stdout.write(String(line) + '\n');
 
   if (flags.unknown) {
     out('unknown flag: --' + flags.unknown);
@@ -95,7 +312,10 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  if (flags.help || (!flags.request && !flags.queue && !flags.approve && !flags.deny && !flags['verify-ledger'])) {
+  // A grant on its own is a complete command: it is the thing that has to survive the process, so
+  // it must be creatable without also running a task in the same breath.
+  const grantOnly = Boolean(flags['grant-id'] || flags['grant-actions'] || flags['grant-to']);
+  if (flags.help || (!flags.request && !flags.queue && !flags.approve && !flags.deny && !flags['verify-ledger'] && !grantOnly)) {
     out(helpText(lang));
     return;
   }
@@ -226,6 +446,7 @@ async function main() {
     return;
   }
 
+  if (!flags.request) return;   // a standing grant on its own, recorded and printed above
   await agent.run({ request: flags.request, lang, authority, unattended: false, capability: null, mode, to: flags.to, query: flags.query });
 }
 

@@ -112,7 +112,73 @@ const STRINGS = {
   read_file: { ar: '{path} ({bytes} بايت)', en: '{path} ({bytes} bytes)' },
   done_ok: { ar: 'تم', en: 'OK' },
   done_fail: { ar: 'فشل', en: 'FAILED' },
-  help_title: { ar: 'HORUS v0.2 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.2 - one agent on top of a gate it cannot open by itself.' }
+  ledger_persisted: {
+    ar: 'السجل المستمر: {path} — سلسلة واحدة على كل التشغيلات',
+    en: 'persisted ledger: {path} - one chain across every run'
+  },
+  state_heading: { ar: 'مجلد الحالة: {dir}', en: 'state directory: {dir}' },
+  state_ledger: {
+    ar: 'ملف السجل: {path} · {n} حدثاً · السلسلة {ok} · آخر تجزئة {head}',
+    en: 'ledger file: {path} · {n} events · chain {ok} · head {head}'
+  },
+  state_grants: { ar: 'التفويضات القائمة: {n}', en: 'standing grants: {n}' },
+  state_grant_line: {
+    ar: '  {id} · القدرة {capability} · {actions} · استُخدم {spent}/{maxUses} · ينتهي {expiresAt}{revoked}',
+    en: '  {id} · capability {capability} · {actions} · spent {spent}/{maxUses} · expires {expiresAt}{revoked}'
+  },
+  state_revoked: { ar: ' · ملغي', en: ' · revoked' },
+  state_schedule: { ar: 'المهام المجدولة: {n}', en: 'scheduled tasks: {n}' },
+  state_task_line: {
+    ar: '  {id} · {capability} · معادها {runAt} · {status}',
+    en: '  {id} · {capability} · due {runAt} · {status}'
+  },
+  state_queue: { ar: 'طابور الموافقات: {n} منتظرة', en: 'approval queue: {n} pending' },
+  schedule_added: {
+    ar: 'اتجدولت {id}: القدرة {capability} هتشتغل {at}',
+    en: 'scheduled {id}: capability {capability} runs at {at}'
+  },
+  schedule_needs_daemon: {
+    ar: 'التشغيل محتاج الديمون شغال: ./horus daemon',
+    en: 'it fires when the daemon is up: ./horus daemon'
+  },
+  schedule_none: { ar: 'مفيش مهام مجدولة.', en: 'no scheduled tasks.' },
+  schedule_heading: { ar: 'المهام المجدولة ({n}):', en: 'scheduled tasks ({n}):' },
+  schedule_line: {
+    ar: '  {id} · {capability} · معادها {runAt} · {status}{note}',
+    en: '  {id} · {capability} · due {runAt} · {status}{note}'
+  },
+  schedule_removed: { ar: 'اتشالت {id}.', en: 'removed {id}.' },
+  schedule_unknown: { ar: 'مفيش مهمة بالمعرف ده: {id}', en: 'no scheduled task with that id: {id}' },
+  daemon_start: {
+    ar: 'الديمون شغال · الحالة {dir} · كل {tick} ثانية · السلسلة {ok} ({n} حدثاً) · تفويضات {grants}',
+    en: 'daemon up · state {dir} · tick {tick}s · chain {ok} ({n} events) · grants {grants}'
+  },
+  daemon_nothing_scheduled: {
+    ar: 'مفيش مهام مستنية. سجّل واحدة بـ: ./horus schedule add',
+    en: 'nothing is scheduled. register one with: ./horus schedule add'
+  },
+  daemon_late: {
+    ar: 'فاتت وهي الديمون مقفول: {id} كان معادها {at} — هتشتغل دلوقتي، مرة واحدة',
+    en: 'missed while the daemon was down: {id} was due at {at} - running it now, once'
+  },
+  daemon_late_flag: { ar: ' · فاتت والديمون كان مقفول', en: ' · missed while the daemon was down' },
+  daemon_interrupted: {
+    ar: '{id} اتقطعت وهي شغالة عند {at}؛ مش هتتكرر (يمكن أثر جانبي حصل)',
+    en: '{id} was interrupted mid-run at {at}; not re-run (a side effect may have landed)'
+  },
+  daemon_run_started: {
+    ar: '[{at}] تشغيل مجدول {runId} · {id} · القدرة {capability}{late}',
+    en: '[{at}] scheduled run {runId} · {id} · capability {capability}{late}'
+  },
+  daemon_run_summary: {
+    ar: '  اتنفذ: {ran} · في الطابور: {queued} · فشل: {failed} · الحالة {status} · السلسلة {chain} ({n} حدثاً)',
+    en: '  ran: {ran} · queued: {queued} · failed: {failed} · status {status} · chain {chain} ({n} events)'
+  },
+  daemon_none: { ar: 'مفيش', en: 'none' },
+  daemon_stop: { ar: 'الديمون وقف.', en: 'daemon stopped.' },
+  daemon_nothing_due: { ar: 'مفيش حاجة معادها جه.', en: 'nothing is due.' },
+  daemon_rescheduled: { ar: '  هتتكرر بكرة: {id} · {at}', en: '  repeats: {id} · {at}' },
+  help_title: { ar: 'HORUS v0.3 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.3 - one agent on top of a gate it cannot open by itself.' }
 };
 
 const APPROVAL_WORDS = {

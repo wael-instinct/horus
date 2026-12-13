@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+'use strict';
+// The one executable: `./horus ...` is the same command as `node agent/cli.js ...`.
+// Kept as a two-line file so the command a person types is short, and so `npm link` has something
+// to point at (package.json names this file as the bin).
+require('./agent/cli.js');

@@ -1,9 +1,29 @@
 'use strict';
 // Node implementation of the storage port: the only file in agent/ that touches the filesystem.
-// A browser build swaps this one file for memory or IndexedDB and the tools, the queue and the
-// ledger export keep working, because none of them call fs directly.
+// A browser build swaps this one file for memory or IndexedDB and the tools, the queue, the
+// ledger and the schedule keep working, because none of them call fs directly.
+//
+// v0.3 adds the four primitives persistence needs, and they are all here rather than in a caller
+// for the same reason: one file owns the filesystem.
+//   writeTextAtomic - write a temp file in the same directory, then rename over the target, so a
+//                     reader never sees half a file.
+//   appendLine      - one O_APPEND write per line, the shape a hash-chained journal wants.
+//   withLock        - a cross-process lock made of a directory, because mkdir is atomic.
+//   sleepSync       - the lock retry needs a synchronous pause; there is no await inside a lock.
 const fs = require('fs');
 const path = require('path');
+
+// Atomics.wait is the one dependency-free synchronous sleep available on the main thread.
+const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms) {
+  const wait = Math.max(1, Math.floor(Number(ms) || 0));
+  Atomics.wait(SLEEP_BUFFER, 0, 0, wait);
+}
+
+function ensureDirFor(file) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+}
 
 module.exports = {
   name: 'node',
@@ -23,5 +43,76 @@ module.exports = {
   },
   mkdirp(p) { fs.mkdirSync(p, { recursive: true }); },
   remove(p) { if (fs.existsSync(p)) fs.unlinkSync(p); },
-  list(p) { return fs.existsSync(p) ? fs.readdirSync(p) : []; }
+  list(p) { return fs.existsSync(p) ? fs.readdirSync(p) : []; },
+
+  // Atomic replace: a temp file next to the target, then rename. A reader sees the old file or
+  // the new one, never a partial write.
+  writeTextAtomic(p, text) {
+    ensureDirFor(p);
+    const tmp = path.join(
+      path.dirname(p),
+      '.' + path.basename(p) + '.tmp-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2)
+    );
+    fs.writeFileSync(tmp, text, 'utf8');
+    try {
+      fs.renameSync(tmp, p);
+    } catch (err) {
+      try { fs.unlinkSync(tmp); } catch (ignored) { /* the rename already told us why */ }
+      throw err;
+    }
+    return p;
+  },
+
+  // One line, one append. A single O_APPEND write is not interleaved with another process's
+  // append on the platforms this targets, which is what makes a JSONL journal safe to share.
+  appendLine(p, line) {
+    ensureDirFor(p);
+    fs.appendFileSync(p, String(line) + '\n', 'utf8');
+  },
+
+  mtimeMs(p) {
+    try { return fs.statSync(p).mtimeMs; } catch (err) { return null; }
+  },
+
+  size(p) {
+    try { return fs.statSync(p).size; } catch (err) { return null; }
+  },
+
+  // A cross-process lock: mkdir either creates the directory or fails with EEXIST, atomically.
+  // The lock is removed in a finally, so an exception inside the critical section cannot leave it
+  // held. A lock older than staleMs is treated as abandoned (a process that died inside it) and
+  // stolen, which is the honest trade for a prototype: a stuck lock must not stop every future run.
+  withLock(lockPath, fn, opts) {
+    const options = opts || {};
+    const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 15000;
+    const staleMs = Number.isFinite(options.staleMs) ? options.staleMs : 30000;
+    const startedAt = Date.now();
+    let held = false;
+    while (!held) {
+      try {
+        fs.mkdirSync(lockPath);
+        held = true;
+        break;
+      } catch (err) {
+        if (err.code !== 'EEXIST') throw err;
+        const age = this.mtimeMs(lockPath);
+        if (age !== null && Date.now() - age > staleMs) {
+          try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch (ignored) { /* another holder won the race */ }
+          continue;
+        }
+        if (Date.now() - startedAt > timeoutMs) {
+          throw new Error('LOCK_TIMEOUT: could not take ' + lockPath + ' within ' + timeoutMs + 'ms');
+        }
+        sleepSync(2 + Math.floor(Math.random() * 6));
+      }
+    }
+    try {
+      return fn();
+    } finally {
+      try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch (ignored) { /* already gone */ }
+    }
+  },
+
+  pid() { return process.pid; },
+  sleepSync
 };
