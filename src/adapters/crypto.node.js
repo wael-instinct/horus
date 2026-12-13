@@ -29,6 +29,11 @@ module.exports = {
   publicKeyPem(publicKey) {
     return publicKey.export({ type: 'spki', format: 'pem' });
   },
+  // The other direction, so a verifier can check a signature from a file it was handed and needs
+  // nothing but the public key in that file.
+  publicKeyFromPem(pem) {
+    return nodeCrypto.createPublicKey(String(pem));
+  },
   sign(text, privateKey) {
     return nodeCrypto.sign(null, Buffer.from(String(text), 'utf8'), privateKey).toString('base64');
   },

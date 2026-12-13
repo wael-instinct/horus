@@ -97,7 +97,7 @@ module.exports = [
           }
           if (text.includes('__dirname')) fsOffenders.push(rel + ' uses __dirname');
         }
-        const mayUseNetwork = ['agent/model.js', 'agent/search.js'].includes(rel);
+        const mayUseNetwork = ['agent/model.js', 'agent/search.js', 'agent/anchor.js'].includes(rel);
         if (!mayUseNetwork) {
           for (const banned of ['fetch(', 'XMLHttpRequest', 'WebSocket', "require('https')", "require('http')"]) {
             if (text.includes(banned)) netOffenders.push(rel + ' uses ' + banned);

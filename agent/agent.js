@@ -9,6 +9,7 @@
 const { createHorus } = require('../src/pipeline');
 const { RISK_TABLE } = require('../src/contracts');
 const { verifyChain } = require('../src/ledger');
+const { canonical, sha256 } = require('../src/canonical');
 const port = require('../src/crypto-port');
 const storage = require('./storage');
 const { createAgentTools } = require('./tools');
@@ -18,6 +19,8 @@ const { createModelClient } = require('./model');
 const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
 const { statePaths, createJournal, createGrantStore } = require('./persistence');
+const { createClockGuard } = require('./clock');
+const { createAnchor, checkAnchor } = require('./anchor');
 const { createSchedule } = require('./schedule');
 const { nextDailyAt } = require('./time');
 const { t, approvalWord, stepWord, policyReason, errorText, detectLang } = require('./i18n');
@@ -62,6 +65,11 @@ function createAgent(opts) {
   const schedule = options.schedule || (state
     ? createSchedule({ file: state.schedule, lock: state.stateLock, now: options.now })
     : null);
+  // The clock guard is what stops a grant's expiry from being extended by moving the device clock.
+  const clockGuard = options.clockGuard || (state
+    ? createClockGuard({ file: state.clock, now: options.now, toleranceMs: options.clockToleranceMs })
+    : null);
+  const anchor = options.anchor || createAnchor({ env });
   const approval = options.approval || null;
   // Which channel answered the gate. 'cli' in the terminal, 'browser' in the page, 'queue' when a
   // person approves a queued item later. It is recorded in the ledger, so it must be true.
@@ -129,8 +137,14 @@ function createAgent(opts) {
     ];
     const params = (step && step.params) || {};
     for (const [name, value] of Object.entries(params)) {
-      lines.push(t(lang, 'gate_param', { name, value: clip(value, 240) }));
+      // The literal value, not a summary. A body is long and a body is exactly what a person is
+      // agreeing to send, so it is printed in full up to a hard ceiling that is stated in the line
+      // rather than silently applied.
+      const text = String(value === undefined || value === null ? '' : value);
+      const shown = text.length > 4000 ? text.slice(0, 4000) + ' … [' + (text.length - 4000) + ' more characters]' : text;
+      lines.push(t(lang, 'gate_param', { name, value: shown }));
     }
+    lines.push(t(lang, 'gate_params_hash', { hash: sha256(canonical(params)) }));
     lines.push(t(lang, 'gate_why', { why: (step && step.why) || stepWord(lang, gate.action) }));
     const policyText = policyReason(lang, gate.code);
     if (policyText) lines.push(t(lang, 'gate_policy', { reason: policyText, code: gate.code || '' }));
@@ -185,6 +199,18 @@ function createAgent(opts) {
   function ledgerSummary(lang, runId) {
     // The chain a person should read is the whole one, across every run, not just this process's
     // slice of it, so this asks the journal when there is one.
+    const before = horus.ledger.verify();
+    // The export is signed, so the file proves what it says without trusting the machine it came
+    // from: the kernel attests the head and length, and anyone with the public key in the file can
+    // check it. The attestation event itself lands after this prefix, which is why the export is a
+    // prefix of the chain rather than all of it.
+    const attestation = horus.kernel.attest({
+      what: 'run-export',
+      head: before.head,
+      length: before.length,
+      at: new Date(options.now ? options.now() : Date.now()).toISOString(),
+      authority: { kind: 'human', userId }
+    });
     const events = horus.ledger.allEvents();
     const chain = horus.ledger.verify();
     const file = storage.resolve(runsDir, runId + '/ledger.json');
@@ -192,7 +218,8 @@ function createAgent(opts) {
       runId,
       exportedAt: new Date().toISOString(),
       chain,
-      events
+      events,
+      attestation
     }, null, 2));
     const lines = [
       '',
@@ -343,6 +370,21 @@ function createAgent(opts) {
     const chosen = choosePlanner(req.mode);
     const planner = chosen.planner;
     const runId = req.runId || 'run-' + port.randomHex(4);
+    // Fail closed before anything is planned: if the device clock went backwards, every expiry in
+    // this workspace is untrustworthy, so the run refuses and says so.
+    if (clockGuard) {
+      const clock = clockGuard.check();
+      if (!clock.ok) {
+        out(errorText(lang, clock.reason, 'the device clock is behind ' + clock.highestSeen) + ' (' + clock.reason + ')');
+        horus.ledger.append({
+          type: 'clock.refused',
+          taskId: null,
+          actor: 'agent:' + agentId,
+          data: { reason: clock.reason, now: clock.now, highestSeen: clock.highestSeen, behindByMs: clock.behindByMs || null }
+        });
+        return { status: 'REFUSED', code: clock.reason, lang, runId, clock };
+      }
+    }
     const authority = req.authority;
     const unattended = Boolean(req.unattended);
     const capability = req.capability || null;
@@ -536,6 +578,8 @@ function createAgent(opts) {
     workspace,
     state,
     schedule,
+    clockGuard,
+    anchor,
     horus,
     tools,
     queue,

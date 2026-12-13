@@ -36,6 +36,10 @@ const STRINGS = {
   gate_wants: { ar: 'الوكيل عايز يعمل الخطوة دي باسمك:', en: 'the agent wants to do this as you:' },
   gate_action: { ar: 'الإجراء: {action}   ({risk} · {approval})', en: 'action: {action}   ({risk} · {approval})' },
   gate_param: { ar: '  {name}: {value}', en: '  {name}: {value}' },
+  gate_params_hash: {
+    ar: 'بصمة المعاملات (sha256): {hash}',
+    en: 'parameters fingerprint (sha256): {hash}'
+  },
   gate_why: { ar: 'ليه: {why}', en: 'why: {why}' },
   gate_policy: { ar: 'حكم السياسة: {reason} ({code})', en: 'policy: {reason} ({code})' },
   gate_wait: {
@@ -252,6 +256,30 @@ const POLICY_REASONS = {
 };
 
 const ERROR_TEXT = {
+  CLOCK_WENT_BACKWARDS: {
+    ar: 'ساعة الجهاز رجعت لورا عن آخر وقت اتشاف في مساحة العمل دي، فكل تاريخ انتهاء بقى مش موثوق والتشغيل بيترفض',
+    en: 'the device clock is behind the highest time this workspace has seen, so every expiry is untrustworthy and the run is refused'
+  },
+  CLOCK_STATE_CORRUPT: {
+    ar: 'ملف الساعة في مساحة العمل مش JSON صالح، فالتشغيل بيترفض بدل ما يفترض إن مفيش وقت سابق',
+    en: 'the clock file in the workspace is not valid JSON, so the run is refused instead of assuming there is no earlier time'
+  },
+  ANCHOR_HTTP_FAILED: {
+    ar: 'مصدر المرساة ما ردّش رد صالح',
+    en: 'the anchor source did not answer with a valid response'
+  },
+  ANCHOR_BAD_TIP: {
+    ar: 'مصدر المرساة ما رجّعش هاش بلوك صالح',
+    en: 'the anchor source did not return a valid block hash'
+  },
+  ANCHOR_BAD_BLOCK: {
+    ar: 'مصدر المرساة ما رجّعش بلوك فيه وقت',
+    en: 'the anchor source did not return a block with a time'
+  },
+  ANCHOR_NO_HEAD: {
+    ar: 'المرساة محتاجة آخر تجزئة في السلسلة',
+    en: 'an anchor needs the head of a chain'
+  },
   NO_STEPS: {
     ar: 'الطلب ما اتترجمش لخطوات معروفة، فمفيش حاجة هتشتغل',
     en: 'the request did not map to any known step, so nothing will run'

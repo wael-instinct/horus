@@ -15,6 +15,8 @@
 //   ./horus daemon [--tick 5] [--once]   stays up and fires what is due
 //   ./horus state                        the persisted ledger, grants, schedule and queue
 const { createAgent, nextDailyAt } = require('./agent');
+const { verifyChain } = require('../src/ledger');
+const port = require('../src/crypto-port');
 const { createSearch, cliProvider, PROVIDERS } = require('./search');
 const { createMailer } = require('./mailer');
 const { createTerminalApproval } = require('./approval');
@@ -89,6 +91,8 @@ function helpText(lang) {
   lines.push('  ./horus schedule list | remove <id>');
   lines.push('  ./horus daemon [--tick 5] [--once]   ' + (ar ? 'يفضل شغال ويشغّل اللي معاده جه' : 'stays up and fires what is due'));
   lines.push('  ./horus state   ' + (ar ? 'السجل المستمر والتفويضات والجدول والطابور' : 'the persisted ledger, grants, schedule and queue'));
+  lines.push('  ./horus anchor [--verify <file>]   ' + (ar ? 'ارسِ آخر تجزئة على بلوك بيتكوين عام، أو تحقق من مرساة محفوظة' : 'anchor the head to a public Bitcoin block, or verify a stored anchor'));
+  lines.push('  ./horus verify-export <file>   ' + (ar ? 'تحقق من نسخة سجل موقعة من النواة' : 'verify a signed ledger export'));
   lines.push('');
   lines.push(ar
     ? 'المفتاح: HORUS_MODEL_KEY (أو OPENAI_API_KEY) و HORUS_MODEL_BASE_URL و HORUS_MODEL_NAME. من غير مفتاح، المخطط scripted بيشتغل لوحده.'
@@ -299,6 +303,105 @@ async function daemonCommand(argv, out) {
   await daemon.start();
 }
 
+
+// ---- anchor and export verification ----------------------------------------
+// Two commands that let a person check, later and somewhere else, that this chain is the chain:
+//   ./horus anchor [--online]          anchor the current head to a public chain's tip
+//   ./horus anchor --verify <file>     check an anchor file against this chain
+//   ./horus verify-export <file>       check a signed export: the chain and the kernel's signature
+async function anchorCommand(argv, out) {
+  const parsed = parseSub(argv);
+  const flags = parsed.flags;
+  const lang = langOf(flags);
+  const agent = buildAgent(flags, out, { persist: true, approval: null });
+  const chain = agent.horus.ledger.verifyChain();
+  if (!chain.ok) {
+    out(t(lang, 'ledger_verify_bad', { seq: chain.seq, reason: chain.reason }));
+    process.exitCode = 1;
+    return;
+  }
+
+  if (flags.verify) {
+    const file = flags.verify === true ? parsed.words[0] : flags.verify;
+    const anchor = JSON.parse(storage.readText(file));
+    const { checkAnchor } = require('./anchor');
+    const verdict = checkAnchor(anchor, agent.horus.ledger.allEvents());
+    let signatureOk = false;
+    if (anchor.attestation) {
+      try {
+        signatureOk = port.verify(anchor.attestation.body, port.publicKeyFromPem(anchor.attestation.publicKeyPem), anchor.attestation.signature);
+      } catch (err) {
+        signatureOk = false;
+      }
+    }
+    out('anchor: ' + file);
+    out('head: ' + String(anchor.head || '').slice(0, 16) + ' · length ' + anchor.length);
+    out('block: ' + (anchor.block ? anchor.block.height + ' · ' + anchor.block.hash.slice(0, 16) + ' · ' + anchor.block.time : 'none'));
+    out('chain check: ' + (verdict.ok ? 'ok' : 'FAILED · ' + verdict.problems.join('; ')));
+    out('signature: ' + (signatureOk ? 'ok' : 'FAILED'));
+    process.exitCode = verdict.ok && signatureOk ? 0 : 1;
+    return;
+  }
+
+  const record = await agent.anchor.record({ head: chain.head, length: chain.length });
+  const clock = agent.clockGuard ? agent.clockGuard.check() : null;
+  const attestation = agent.horus.kernel.attest({
+    what: 'ledger-anchor',
+    head: chain.head,
+    length: chain.length,
+    at: record.block.time,
+    block: record.block,
+    authority: { kind: 'human', userId: flags.user || 'user-wael' }
+  });
+  // The last time this workspace saw, next to the anchored hash: a rollback is then visible from
+  // outside, not only from a local file the device owner can edit.
+  const anchored = Object.assign({}, record, {
+    highestSeen: clock && clock.ok ? clock.highestSeen : null,
+    attestation
+  });
+  storage.mkdirp(agent.state.anchors);
+  const file = storage.resolve(agent.state.anchors, 'anchor-' + chain.length + '-' + String(chain.head).slice(0, 8) + '.json');
+  storage.writeText(file, JSON.stringify(anchored, null, 2) + '\n');
+  out('anchored ' + chain.length + ' events · head ' + String(chain.head).slice(0, 16));
+  out('block ' + record.block.height + ' · ' + record.block.time + ' · ' + record.block.source);
+  out('highest time seen: ' + (anchored.highestSeen || '-'));
+  out('anchor file: ' + shownPath(file));
+  out('keep it somewhere else: ./horus anchor --verify <file> checks it later');
+}
+
+async function verifyExportCommand(argv, out) {
+  const parsed = parseSub(argv);
+  const file = parsed.words[0];
+  if (!file) {
+    out('usage: ./horus verify-export <file>');
+    process.exitCode = 2;
+    return;
+  }
+  const parsedFile = JSON.parse(storage.readText(file));
+  const events = Array.isArray(parsedFile.events) ? parsedFile.events : [];
+  const chain = verifyChain(events);
+  const attestation = parsedFile.attestation || null;
+  let signatureOk = false;
+  let headOk = false;
+  let lengthOk = false;
+  if (attestation) {
+    try {
+      signatureOk = port.verify(attestation.body, port.publicKeyFromPem(attestation.publicKeyPem), attestation.signature);
+      const body = JSON.parse(attestation.body);
+      const at = Number(body.length || 0);
+      headOk = at > 0 && at <= events.length && events[at - 1] && events[at - 1].hash === body.head;
+      lengthOk = at === Number(attestation.payload && attestation.payload.length);
+    } catch (err) {
+      signatureOk = false;
+    }
+  }
+  out('export: ' + file + ' · ' + events.length + ' events');
+  out('chain: ' + (chain.ok ? 'ok · head ' + String(chain.head).slice(0, 16) : 'BROKEN at ' + chain.seq + ' · ' + chain.reason));
+  out('kernel signature: ' + (signatureOk ? 'ok' : 'FAILED or missing'));
+  out('attested head matches the chain: ' + (headOk && lengthOk ? 'yes' : 'NO'));
+  process.exitCode = chain.ok && signatureOk && headOk ? 0 : 1;
+}
+
 async function stateCommand(argv, out) {
   const parsed = parseSub(argv);
   const flags = parsed.flags;
@@ -349,7 +452,13 @@ async function stateCommand(argv, out) {
 async function main() {
   const argv = process.argv.slice(2);
   const out = (line) => process.stdout.write(String(line) + '\n');
-  const subcommands = { schedule: scheduleCommand, daemon: daemonCommand, state: stateCommand };
+  const subcommands = {
+    schedule: scheduleCommand,
+    daemon: daemonCommand,
+    state: stateCommand,
+    anchor: anchorCommand,
+    'verify-export': verifyExportCommand
+  };
   if (subcommands[argv[0]]) {
     try {
       await subcommands[argv[0]](argv.slice(1), out);

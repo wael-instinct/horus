@@ -159,6 +159,9 @@ function createExecutionGateway(opts) {
       data: {
         action, capsuleId: capsule.id, idempotencyKey: key,
         uses: used + 1, maxUses: capsule.maxUses,
+        // The exact parameters that ran, hashed. The approval prompt shows the same hash, so
+        // "what I approved" and "what executed" can be compared without trusting either display.
+        paramsHash: sha256(canonical(params)),
         resultHash: sha256(JSON.stringify(result === undefined ? null : result))
       }
     });

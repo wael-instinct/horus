@@ -162,6 +162,9 @@ module.exports = {
   publicKeyPem(publicKey) {
     return 'hmac-sha256:' + (publicKey && publicKey.key ? publicKey.key : String(publicKey || ''));
   },
+  publicKeyFromPem(pem) {
+    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '') };
+  },
   sign(text, privateKey) {
     const key = hexToBytes(privateKey && privateKey.key ? privateKey.key : '');
     return toBase64(hmacBytes(key, utf8Bytes(text)));

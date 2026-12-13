@@ -237,6 +237,7 @@ module.exports = {
 const { createHorus } = require('src/pipeline.js');
 const { RISK_TABLE } = require('src/contracts.js');
 const { verifyChain } = require('src/ledger.js');
+const { canonical, sha256 } = require('src/canonical.js');
 const port = require('src/crypto-port.js');
 const storage = require('agent/storage.js');
 const { createAgentTools } = require('agent/tools.js');
@@ -246,6 +247,8 @@ const { createModelClient } = require('agent/model.js');
 const { createQueue } = require('agent/queue.js');
 const { createScriptedPlanner, createModelPlanner } = require('agent/planner.js');
 const { statePaths, createJournal, createGrantStore } = require('agent/persistence.js');
+const { createClockGuard } = require('agent/clock.js');
+const { createAnchor, checkAnchor } = require('agent/anchor.js');
 const { createSchedule } = require('agent/schedule.js');
 const { nextDailyAt } = require('agent/time.js');
 const { t, approvalWord, stepWord, policyReason, errorText, detectLang } = require('agent/i18n.js');
@@ -290,6 +293,11 @@ function createAgent(opts) {
   const schedule = options.schedule || (state
     ? createSchedule({ file: state.schedule, lock: state.stateLock, now: options.now })
     : null);
+  // The clock guard is what stops a grant's expiry from being extended by moving the device clock.
+  const clockGuard = options.clockGuard || (state
+    ? createClockGuard({ file: state.clock, now: options.now, toleranceMs: options.clockToleranceMs })
+    : null);
+  const anchor = options.anchor || createAnchor({ env });
   const approval = options.approval || null;
   // Which channel answered the gate. 'cli' in the terminal, 'browser' in the page, 'queue' when a
   // person approves a queued item later. It is recorded in the ledger, so it must be true.
@@ -357,8 +365,14 @@ function createAgent(opts) {
     ];
     const params = (step && step.params) || {};
     for (const [name, value] of Object.entries(params)) {
-      lines.push(t(lang, 'gate_param', { name, value: clip(value, 240) }));
+      // The literal value, not a summary. A body is long and a body is exactly what a person is
+      // agreeing to send, so it is printed in full up to a hard ceiling that is stated in the line
+      // rather than silently applied.
+      const text = String(value === undefined || value === null ? '' : value);
+      const shown = text.length > 4000 ? text.slice(0, 4000) + ' … [' + (text.length - 4000) + ' more characters]' : text;
+      lines.push(t(lang, 'gate_param', { name, value: shown }));
     }
+    lines.push(t(lang, 'gate_params_hash', { hash: sha256(canonical(params)) }));
     lines.push(t(lang, 'gate_why', { why: (step && step.why) || stepWord(lang, gate.action) }));
     const policyText = policyReason(lang, gate.code);
     if (policyText) lines.push(t(lang, 'gate_policy', { reason: policyText, code: gate.code || '' }));
@@ -413,6 +427,18 @@ function createAgent(opts) {
   function ledgerSummary(lang, runId) {
     // The chain a person should read is the whole one, across every run, not just this process's
     // slice of it, so this asks the journal when there is one.
+    const before = horus.ledger.verify();
+    // The export is signed, so the file proves what it says without trusting the machine it came
+    // from: the kernel attests the head and length, and anyone with the public key in the file can
+    // check it. The attestation event itself lands after this prefix, which is why the export is a
+    // prefix of the chain rather than all of it.
+    const attestation = horus.kernel.attest({
+      what: 'run-export',
+      head: before.head,
+      length: before.length,
+      at: new Date(options.now ? options.now() : Date.now()).toISOString(),
+      authority: { kind: 'human', userId }
+    });
     const events = horus.ledger.allEvents();
     const chain = horus.ledger.verify();
     const file = storage.resolve(runsDir, runId + '/ledger.json');
@@ -420,7 +446,8 @@ function createAgent(opts) {
       runId,
       exportedAt: new Date().toISOString(),
       chain,
-      events
+      events,
+      attestation
     }, null, 2));
     const lines = [
       '',
@@ -571,6 +598,21 @@ function createAgent(opts) {
     const chosen = choosePlanner(req.mode);
     const planner = chosen.planner;
     const runId = req.runId || 'run-' + port.randomHex(4);
+    // Fail closed before anything is planned: if the device clock went backwards, every expiry in
+    // this workspace is untrustworthy, so the run refuses and says so.
+    if (clockGuard) {
+      const clock = clockGuard.check();
+      if (!clock.ok) {
+        out(errorText(lang, clock.reason, 'the device clock is behind ' + clock.highestSeen) + ' (' + clock.reason + ')');
+        horus.ledger.append({
+          type: 'clock.refused',
+          taskId: null,
+          actor: 'agent:' + agentId,
+          data: { reason: clock.reason, now: clock.now, highestSeen: clock.highestSeen, behindByMs: clock.behindByMs || null }
+        });
+        return { status: 'REFUSED', code: clock.reason, lang, runId, clock };
+      }
+    }
     const authority = req.authority;
     const unattended = Boolean(req.unattended);
     const capability = req.capability || null;
@@ -764,6 +806,8 @@ function createAgent(opts) {
     workspace,
     state,
     schedule,
+    clockGuard,
+    anchor,
     horus,
     tools,
     queue,
@@ -1927,6 +1971,30 @@ module.exports = {
 };
 
   });
+  define("src/canonical.js", function (module, exports, require) {
+'use strict';
+// Canonical JSON + SHA-256. Used for signing and for the ledger hash chain.
+const port = require('src/crypto-port.js');
+
+function canonical(value) {
+  if (value === undefined) return 'null';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
+}
+
+function sha256(text) {
+  return port.sha256(text);
+}
+
+function shortHash(h) {
+  return typeof h === 'string' ? h.slice(0, 12) : '';
+}
+
+module.exports = { canonical, sha256, shortHash };
+
+  });
   define("agent/tools.js", function (module, exports, require) {
 'use strict';
 // The four tools the agent is allowed to use, each registered with its risk level. Two of them
@@ -2328,6 +2396,8 @@ function statePaths(workspace) {
     ledger: storage.resolve(dir, 'ledger.jsonl'),
     grants: storage.resolve(dir, 'grants.json'),
     schedule: storage.resolve(dir, 'schedule.json'),
+    clock: storage.resolve(dir, 'clock.json'),
+    anchors: storage.resolve(dir, 'anchors'),
     ledgerLock: storage.resolve(dir, 'ledger.lock'),
     stateLock: storage.resolve(dir, 'state.lock')
   };
@@ -2455,6 +2525,195 @@ function createGrantStore(opts) {
 }
 
 module.exports = { STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, parseJsonFile };
+
+  });
+  define("agent/clock.js", function (module, exports, require) {
+'use strict';
+// A clock that cannot be walked backwards.
+//
+// A grant with an expiry is worth nothing if the device clock is the only witness: set the clock
+// back a day and the grant is young again. This keeps the highest time it has ever seen, on disk,
+// and refuses when the clock is now behind that by more than a small tolerance. The tolerance is
+// for ordinary drift and for a machine that reboots with a slightly wrong time, not for a person
+// moving the clock.
+//
+// What it does not do: it cannot stop someone who deletes the file, or who edits it. That is the
+// same limit as the grants file and the ledger, and it is stated next to them. What it does stop is
+// the cheap version of the attack, which is the one that matters for a demo and for an honest
+// product: changing the clock to extend a grant now fails closed and says why.
+const storage = require('agent/storage.js');
+
+const DEFAULT_TOLERANCE_MS = 5 * 60 * 1000;
+
+function createClockGuard(opts) {
+  const options = opts || {};
+  const file = options.file;
+  const now = options.now || (() => new Date());
+  const toleranceMs = Number.isFinite(options.toleranceMs) ? options.toleranceMs : DEFAULT_TOLERANCE_MS;
+  if (!file) throw new Error('createClockGuard: a file is required');
+
+  function read() {
+    if (!storage.exists(file)) return { highestSeen: null };
+    try {
+      const parsed = JSON.parse(storage.readText(file));
+      return { highestSeen: parsed && parsed.highestSeen ? String(parsed.highestSeen) : null };
+    } catch (err) {
+      // A file that does not parse is not "no file": it is a file somebody touched, so fail closed.
+      throw new Error('CLOCK_STATE_CORRUPT: ' + file + ' is not JSON');
+    }
+  }
+
+  function check() {
+    const current = new Date(now());
+    const currentMs = current.getTime();
+    if (!Number.isFinite(currentMs)) return { ok: false, reason: 'CLOCK_INVALID', now: null, highestSeen: null };
+    const state = read();
+    const highestMs = state.highestSeen ? new Date(state.highestSeen).getTime() : null;
+
+    if (highestMs !== null && Number.isFinite(highestMs) && currentMs + toleranceMs < highestMs) {
+      return {
+        ok: false,
+        reason: 'CLOCK_WENT_BACKWARDS',
+        now: current.toISOString(),
+        highestSeen: state.highestSeen,
+        behindByMs: highestMs - currentMs
+      };
+    }
+
+    const next = highestMs !== null && highestMs > currentMs ? new Date(highestMs) : current;
+    if (state.highestSeen !== next.toISOString()) {
+      storage.writeTextAtomic(file, JSON.stringify({ highestSeen: next.toISOString(), updatedAt: current.toISOString() }, null, 2) + '\n');
+    }
+    return { ok: true, now: current.toISOString(), highestSeen: next.toISOString() };
+  }
+
+  return { check, file, read, toleranceMs };
+}
+
+module.exports = { createClockGuard, DEFAULT_TOLERANCE_MS };
+
+  });
+  define("agent/anchor.js", function (module, exports, require) {
+'use strict';
+// The anchor: a record of the ledger head that carries a date this device cannot set.
+//
+// The problem it solves is the one the evaluation named: a chain in localStorage or in a file proves
+// that the history is internally consistent, not that it was not rewritten. If the same device holds
+// the chain and the key, whoever can edit the file can also recompute every hash. An anchor is a
+// copy of the head, dated by somebody else, that the owner keeps somewhere else. If the local chain
+// is later rewritten, comparing it with the anchor shows it immediately.
+//
+// What dates it: the tip of the Bitcoin chain, read from a public API, with that block's own
+// timestamp and height. That is a public, append-only, third-party record: nobody can produce a
+// block hash before the block exists, so an anchor naming a block could not have been made before
+// that block was mined. It is not a cryptographic timestamp from a timestamp authority (that needs a
+// TSA and an ASN.1 response); the README says so in exactly those words.
+//
+// The record is signed with the kernel key, so a later edit to the anchor file is visible too, and
+// the signature is checked by `./horus anchor --verify`.
+const SOURCES = {
+  blockstream: {
+    tip: 'https://blockstream.info/api/blocks/tip/hash',
+    block: 'https://blockstream.info/api/block/'
+  },
+  mempool: {
+    tip: 'https://mempool.space/api/blocks/tip/hash',
+    block: 'https://mempool.space/api/block/'
+  }
+};
+
+function createAnchor(opts) {
+  const options = opts || {};
+  const env = options.env || {};
+  const sourceName = options.source || env.HORUS_ANCHOR_SOURCE || 'blockstream';
+  const source = SOURCES[sourceName] || SOURCES.blockstream;
+  const transport = options.transport || ((url, init) => globalThis.fetch(url, init));
+  const timeoutMs = options.timeoutMs || 15000;
+
+  async function get(url) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const response = await transport(url, {
+        method: 'GET',
+        headers: { accept: 'text/plain, application/json' },
+        signal: controller ? controller.signal : undefined
+      });
+      if (!response || !response.ok) throw new Error('ANCHOR_HTTP_FAILED: ' + (response ? response.status : 'no response'));
+      return { text: (await response.text()).trim(), date: response.headers && response.headers.get ? response.headers.get('date') : null };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // The third-party part: a block hash, its height, and the time that block was mined.
+  async function tip() {
+    const hashReply = await get(source.tip);
+    const hash = String(hashReply.text).split('\n')[0].trim();
+    if (!/^[0-9a-f]{64}$/i.test(hash)) throw new Error('ANCHOR_BAD_TIP: the source did not return a block hash');
+    const blockReply = await get(source.block + hash);
+    let block;
+    try {
+      block = JSON.parse(blockReply.text);
+    } catch (err) {
+      throw new Error('ANCHOR_BAD_BLOCK: the source did not return a block as JSON');
+    }
+    const time = Number(block.timestamp);
+    if (!block.id || !Number.isFinite(time)) throw new Error('ANCHOR_BAD_BLOCK: the block has no id or no timestamp');
+    return {
+      source: sourceName,
+      hash: String(block.id),
+      height: Number(block.height),
+      time: new Date(time * 1000).toISOString(),
+      // The server's own clock, a second third-party opinion, kept because it is cheap.
+      serverDate: hashReply.date ? new Date(hashReply.date).toISOString() : null
+    };
+  }
+
+  async function record(input) {
+    const req = input || {};
+    if (!req.head) throw new Error('ANCHOR_NO_HEAD: an anchor needs the head of a chain');
+    const block = await tip();
+    return {
+      version: 1,
+      what: 'horus-ledger-head',
+      head: String(req.head),
+      length: Number(req.length || 0),
+      block,
+      note: 'the block time is the third-party date; the local time is not used for it'
+    };
+  }
+
+  return { record, tip, describe: () => ({ source: sourceName }) };
+}
+
+// Check an anchor against a chain and against the public block it names. Two separate answers:
+// the chain check is offline and needs only the anchor and the events; the block check is online.
+function checkAnchor(anchor, events, opts) {
+  const options = opts || {};
+  const problems = [];
+  if (!anchor || typeof anchor !== 'object') return { ok: false, problems: ['the anchor is not an object'] };
+  if (!anchor.head) problems.push('the anchor has no head');
+  if (!anchor.block || !anchor.block.hash) problems.push('the anchor names no block');
+
+  // The anchored head must be the head of the first `length` events, or an earlier head of the same
+  // chain. Anything else means the chain this anchor describes is not the chain in front of us.
+  const rows = Array.isArray(events) ? events : [];
+  const atLength = Number(anchor.length || 0);
+  let found = false;
+  if (atLength > 0 && rows.length >= atLength) {
+    found = rows[atLength - 1] && rows[atLength - 1].hash === anchor.head;
+  }
+  if (!found) problems.push('the anchored head is not at position ' + atLength + ' of this chain');
+
+  if (options.blockCheck && typeof options.blockCheck === 'function') {
+    const verdict = options.blockCheck(anchor.block);
+    if (verdict && verdict.ok === false) problems.push('the block does not match the public record: ' + (verdict.detail || ''));
+  }
+  return { ok: problems.length === 0, problems };
+}
+
+module.exports = { createAnchor, checkAnchor, SOURCES };
 
   });
   define("agent/schedule.js", function (module, exports, require) {
@@ -2695,6 +2954,10 @@ const STRINGS = {
   gate_wants: { ar: 'الوكيل عايز يعمل الخطوة دي باسمك:', en: 'the agent wants to do this as you:' },
   gate_action: { ar: 'الإجراء: {action}   ({risk} · {approval})', en: 'action: {action}   ({risk} · {approval})' },
   gate_param: { ar: '  {name}: {value}', en: '  {name}: {value}' },
+  gate_params_hash: {
+    ar: 'بصمة المعاملات (sha256): {hash}',
+    en: 'parameters fingerprint (sha256): {hash}'
+  },
   gate_why: { ar: 'ليه: {why}', en: 'why: {why}' },
   gate_policy: { ar: 'حكم السياسة: {reason} ({code})', en: 'policy: {reason} ({code})' },
   gate_wait: {
@@ -2911,6 +3174,30 @@ const POLICY_REASONS = {
 };
 
 const ERROR_TEXT = {
+  CLOCK_WENT_BACKWARDS: {
+    ar: 'ساعة الجهاز رجعت لورا عن آخر وقت اتشاف في مساحة العمل دي، فكل تاريخ انتهاء بقى مش موثوق والتشغيل بيترفض',
+    en: 'the device clock is behind the highest time this workspace has seen, so every expiry is untrustworthy and the run is refused'
+  },
+  CLOCK_STATE_CORRUPT: {
+    ar: 'ملف الساعة في مساحة العمل مش JSON صالح، فالتشغيل بيترفض بدل ما يفترض إن مفيش وقت سابق',
+    en: 'the clock file in the workspace is not valid JSON, so the run is refused instead of assuming there is no earlier time'
+  },
+  ANCHOR_HTTP_FAILED: {
+    ar: 'مصدر المرساة ما ردّش رد صالح',
+    en: 'the anchor source did not answer with a valid response'
+  },
+  ANCHOR_BAD_TIP: {
+    ar: 'مصدر المرساة ما رجّعش هاش بلوك صالح',
+    en: 'the anchor source did not return a valid block hash'
+  },
+  ANCHOR_BAD_BLOCK: {
+    ar: 'مصدر المرساة ما رجّعش بلوك فيه وقت',
+    en: 'the anchor source did not return a block with a time'
+  },
+  ANCHOR_NO_HEAD: {
+    ar: 'المرساة محتاجة آخر تجزئة في السلسلة',
+    en: 'an anchor needs the head of a chain'
+  },
   NO_STEPS: {
     ar: 'الطلب ما اتترجمش لخطوات معروفة، فمفيش حاجة هتشتغل',
     en: 'the request did not map to any known step, so nothing will run'
@@ -3395,6 +3682,9 @@ module.exports = {
   },
   publicKeyPem(publicKey) {
     return 'hmac-sha256:' + (publicKey && publicKey.key ? publicKey.key : String(publicKey || ''));
+  },
+  publicKeyFromPem(pem) {
+    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '') };
   },
   sign(text, privateKey) {
     const key = hexToBytes(privateKey && privateKey.key ? privateKey.key : '');
@@ -4207,6 +4497,32 @@ function createAuthorityKernel(opts) {
     return standingView(grant);
   }
 
+  // An attestation mints no authority and grants nothing: it is the kernel saying, with its own
+  // key, what the chain looked like at a moment, so somebody holding the public key can check that
+  // statement later without trusting the program that made it. It is how an export or an anchor becomes
+  // something a person can hand to somebody else.
+  function attest(input) {
+    const req = input || {};
+    requireHuman(req.authority, 'attest the ledger', req);
+    const payload = {
+      what: req.what || 'ledger-head',
+      head: String(req.head || ''),
+      length: Number(req.length || 0),
+      at: String(req.at || now()),
+      block: req.block || null
+    };
+    const body = canonical(payload);
+    const signature = port.sign(body, privateKey);
+    const digest = port.sha256(body);
+    ledger.append({
+      type: 'ledger.attested',
+      taskId: req.taskId || null,
+      actor: 'authority-kernel',
+      data: { what: payload.what, head: payload.head, length: payload.length, at: payload.at, digest, block: payload.block }
+    });
+    return { payload, body, digest, signature, publicKeyPem: keys.publicKeyPem };
+  }
+
   function revokeStandingGrant(input) {
     const req = input || {};
     requireHuman(req.authority, 'revoke a standing approval', req);
@@ -4507,6 +4823,7 @@ function createAuthorityKernel(opts) {
     agentState,
     isAgentQuarantined,
     verifySignature,
+    attest,
     // read-only views for the UI and tests
     listApprovals: () => Array.from(approvals.values()),
     getCapsule: (id) => issuedCapsules.get(id) || null,
@@ -4803,6 +5120,9 @@ function createExecutionGateway(opts) {
       data: {
         action, capsuleId: capsule.id, idempotencyKey: key,
         uses: used + 1, maxUses: capsule.maxUses,
+        // The exact parameters that ran, hashed. The approval prompt shows the same hash, so
+        // "what I approved" and "what executed" can be compared without trusting either display.
+        paramsHash: sha256(canonical(params)),
         resultHash: sha256(JSON.stringify(result === undefined ? null : result))
       }
     });
@@ -5146,30 +5466,6 @@ function createPlanningEngine() {
 }
 
 module.exports = { createIntentEngine, createPlanningEngine, RULES_AR, RULES_EN };
-
-  });
-  define("src/canonical.js", function (module, exports, require) {
-'use strict';
-// Canonical JSON + SHA-256. Used for signing and for the ledger hash chain.
-const port = require('src/crypto-port.js');
-
-function canonical(value) {
-  if (value === undefined) return 'null';
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
-  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
-  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
-}
-
-function sha256(text) {
-  return port.sha256(text);
-}
-
-function shortHash(h) {
-  return typeof h === 'string' ? h.slice(0, 12) : '';
-}
-
-module.exports = { canonical, sha256, shortHash };
 
   });
   define("src/_gateway-token.js", function (module, exports, require) {

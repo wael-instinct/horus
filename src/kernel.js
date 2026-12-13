@@ -364,6 +364,32 @@ function createAuthorityKernel(opts) {
     return standingView(grant);
   }
 
+  // An attestation mints no authority and grants nothing: it is the kernel saying, with its own
+  // key, what the chain looked like at a moment, so somebody holding the public key can check that
+  // statement later without trusting the program that made it. It is how an export or an anchor becomes
+  // something a person can hand to somebody else.
+  function attest(input) {
+    const req = input || {};
+    requireHuman(req.authority, 'attest the ledger', req);
+    const payload = {
+      what: req.what || 'ledger-head',
+      head: String(req.head || ''),
+      length: Number(req.length || 0),
+      at: String(req.at || now()),
+      block: req.block || null
+    };
+    const body = canonical(payload);
+    const signature = port.sign(body, privateKey);
+    const digest = port.sha256(body);
+    ledger.append({
+      type: 'ledger.attested',
+      taskId: req.taskId || null,
+      actor: 'authority-kernel',
+      data: { what: payload.what, head: payload.head, length: payload.length, at: payload.at, digest, block: payload.block }
+    });
+    return { payload, body, digest, signature, publicKeyPem: keys.publicKeyPem };
+  }
+
   function revokeStandingGrant(input) {
     const req = input || {};
     requireHuman(req.authority, 'revoke a standing approval', req);
@@ -664,6 +690,7 @@ function createAuthorityKernel(opts) {
     agentState,
     isAgentQuarantined,
     verifySignature,
+    attest,
     // read-only views for the UI and tests
     listApprovals: () => Array.from(approvals.values()),
     getCapsule: (id) => issuedCapsules.get(id) || null,

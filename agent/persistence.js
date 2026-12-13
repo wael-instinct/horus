@@ -32,6 +32,8 @@ function statePaths(workspace) {
     ledger: storage.resolve(dir, 'ledger.jsonl'),
     grants: storage.resolve(dir, 'grants.json'),
     schedule: storage.resolve(dir, 'schedule.json'),
+    clock: storage.resolve(dir, 'clock.json'),
+    anchors: storage.resolve(dir, 'anchors'),
     ledgerLock: storage.resolve(dir, 'ledger.lock'),
     stateLock: storage.resolve(dir, 'state.lock')
   };
