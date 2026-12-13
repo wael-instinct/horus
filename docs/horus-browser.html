@@ -15,7 +15,10 @@
   html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); }
   body { font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; line-height: 1.65; }
   .wrap { max-width: 880px; margin: 0 auto; padding: 18px 14px 60px; }
-  header.top { padding: 6px 0 14px; }
+  header.top { padding: 6px 0 14px; position: relative; }
+  .langbar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+  .lang { font-size: 11px; padding: 3px 10px; border-radius: 999px; background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  .lang.on { background: var(--card2); color: var(--ink); border-color: #3d4a63; }
   h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: .2px; }
   h1 span { color: var(--accent); }
   .sub { color: var(--muted); font-size: 13px; margin: 0; }
@@ -23,7 +26,7 @@
   .badge { font-size: 11px; border: 1px solid var(--line); background: var(--card); color: var(--muted); padding: 3px 8px; border-radius: 999px; }
   .badge b { color: var(--ink); font-weight: 600; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; }
-  .card h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .card h2 small { color: var(--muted); font-weight: 400; font-size: 11px; }
   textarea, input, select { width: 100%; background: #0c111b; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-family: inherit; font-size: 14px; }
   textarea { min-height: 74px; resize: vertical; }
@@ -43,7 +46,7 @@
   .status.bad { color: var(--bad); border-color: #4a2a2f; background: #241416; }
   .status.warn { color: var(--warn); border-color: #4a3d1a; background: #241f10; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th, td { text-align: start; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; font-size: 11px; }
   td.mono, .mono { font-family: var(--mono); direction: ltr; text-align: left; }
   .tablewrap { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
@@ -72,58 +75,67 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <h1>HORUS <span>v0.7</span> — نسخة المتصفح</h1>
-    <p class="sub">نفس النواة اللي بتشتغل في الطرفية، بس في صفحة: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.</p>
+    <div class="langbar">
+      <button class="lang" id="lang-ar" type="button">العربية</button>
+      <button class="lang" id="lang-en" type="button">English</button>
+    </div>
+    <h1>HORUS <span>v0.7</span> — <span data-i18n="h1_suffix">نسخة المتصفح</span></h1>
+    <p class="sub" data-i18n="sub">نفس النواة اللي بتشتغل في الطرفية، بس في صفحة: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.</p>
     <div class="badges">
-      <span class="badge">النواة: <b>src/ زي ما هي</b></span>
-      <span class="badge">التوقيع: <b id="alg">hmac-sha256</b></span>
-      <span class="badge">التخزين: <b id="store">…</b></span>
-      <span class="badge">المخطط: <b>scripted</b></span>
+      <span class="badge"><span data-i18n="badge_core">النواة:</span> <b data-i18n="badge_core_v">src/ زي ما هي</b></span>
+      <span class="badge"><span data-i18n="badge_sig">التوقيع:</span> <b id="alg">hmac-sha256</b></span>
+      <span class="badge"><span data-i18n="badge_store">التخزين:</span> <b id="store">…</b></span>
+      <span class="badge"><span data-i18n="badge_planner">المخطط:</span> <b data-i18n="badge_planner_v">scripted</b></span>
     </div>
   </header>
 
   <section class="card">
-    <h2>الطلب <small>اكتب اللي عايزه بالعربي أو بالإنجليزي</small></h2>
-    <textarea id="request" placeholder="ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com"></textarea>
+    <h2><span data-i18n="req_title">الطلب</span> <small data-i18n="req_hint">اكتب اللي عايزه بالعربي أو بالإنجليزي</small></h2>
+    <textarea id="request" data-i18n-ph="req_ph" placeholder="ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com"></textarea>
     <div class="chips">
-      <span class="chip" data-req="ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com">عربي: بحث + تقرير + إرسال</span>
-      <span class="chip" data-req="search for AI agent governance, write a report and email it to demo@example.com">English: search, report, send</span>
-      <span class="chip" data-req="ابحث عن حوكمة الوكلاء واكتب تقرير">عربي: من غير إرسال</span>
+      <span class="chip" data-req="ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com" data-i18n="chip_ar_send">عربي: بحث + تقرير + إرسال</span>
+      <span class="chip" data-req="search for AI agent governance, write a report and email it to demo@example.com" data-i18n="chip_en_send">English: search, report, send</span>
+      <span class="chip" data-req="ابحث عن حوكمة الوكلاء واكتب تقرير" data-i18n="chip_ar_nosend">عربي: من غير إرسال</span>
     </div>
     <div class="row">
-      <button class="primary" id="run">شغّل</button>
-      <button class="ghost" id="clear-log">نضّف الخرج</button>
+      <button class="primary" id="run" data-i18n="run_btn">شغّل</button>
+      <button class="ghost" id="clear-log" data-i18n="clear_btn">نضّف الخرج</button>
     </div>
-    <p class="note" id="run-note">الخطوات اللي فيها خطر بتقف وتستنى موافقتك في نافذة. السكوت مش موافقة.</p>
+    <p class="note" id="run-note" data-i18n="run_note">الخطوات اللي فيها خطر بتقف وتستنى موافقتك في نافذة. السكوت مش موافقة.</p>
   </section>
 
   <section class="card">
-    <h2>الخطة والتنفيذ <small>خرج الوكيل زي ما هو</small></h2>
-    <pre class="log" id="log">جاهز. اكتب طلب واضغط شغّل.</pre>
+    <h2><span data-i18n="plan_title">الخطة والتنفيذ</span> <small data-i18n="plan_hint">خرج الوكيل زي ما هو</small></h2>
+    <pre class="log" id="log"></pre>
   </section>
 
   <section class="card">
-    <h2>السجل <small>سلسلة تجزئة واحدة على كل تشغيل</small></h2>
+    <h2><span data-i18n="ledger_title">السجل</span> <small data-i18n="ledger_hint">سلسلة تجزئة واحدة على كل تشغيل</small></h2>
     <div class="row" style="align-items:center">
-      <span id="chain-status" class="status warn">لسه مفيش أحداث</span>
-      <button class="ghost" id="verify">تحقق من السلسلة</button>
-      <button class="ghost" id="export">نزّل نسخة</button>
-      <button class="ghost danger" id="reset">امسح الحالة</button>
+      <span id="chain-status" class="status warn" data-i18n="status_empty">لسه مفيش أحداث</span>
+      <button class="ghost" id="verify" data-i18n="verify_btn">تحقق من السلسلة</button>
+      <button class="ghost" id="export" data-i18n="export_btn">نزّل نسخة</button>
+      <button class="ghost danger" id="reset" data-i18n="reset_btn">امسح الحالة</button>
     </div>
     <div class="tablewrap" style="margin-top:10px">
       <table>
-        <thead><tr><th>#</th><th>الحدث</th><th>الإجراء</th><th>التجزئة</th></tr></thead>
-        <tbody id="ledger-body"><tr><td colspan="4" class="empty">مفيش أحداث لسه.</td></tr></tbody>
+        <thead><tr>
+          <th>#</th>
+          <th data-i18n="th_event">الحدث</th>
+          <th data-i18n="th_action">الإجراء</th>
+          <th data-i18n="th_hash">التجزئة</th>
+        </tr></thead>
+        <tbody id="ledger-body"></tbody>
       </table>
     </div>
   </section>
 
   <section class="card">
-    <h2>التفويضات القائمة <small>تفويض ضيق بتاريخ انتهاء، بيعيش بعد ما تقفل الصفحة</small></h2>
+    <h2><span data-i18n="grants_title">التفويضات القائمة</span> <small data-i18n="grants_hint">تفويض ضيق بتاريخ انتهاء، بيعيش بعد ما تقفل الصفحة</small></h2>
     <div class="row">
-      <input id="grant-id" placeholder="اسم التفويض (مثال: morning-summary)">
-      <input id="grant-days" type="number" min="1" max="365" value="7" title="أيام">
-      <input id="grant-uses" type="number" min="1" max="100" value="7" title="أقصى استخدام">
+      <input id="grant-id" data-i18n-ph="grant_id_ph" placeholder="اسم التفويض (مثال: morning-summary)">
+      <input id="grant-days" type="number" min="1" max="365" value="7" data-i18n-title="grant_days_t" title="أيام">
+      <input id="grant-uses" type="number" min="1" max="100" value="7" data-i18n-title="grant_uses_t" title="أقصى استخدام">
     </div>
     <div class="chips" id="grant-actions">
       <label class="chip"><input type="checkbox" value="web.search" checked> web.search</label>
@@ -131,43 +143,34 @@
       <label class="chip"><input type="checkbox" value="email.send"> email.send</label>
     </div>
     <div class="row">
-      <button class="ghost" id="grant-create">أنشئ تفويض</button>
-      <button class="ghost" id="run-unattended">شغّل من غير إنسان تحت التفويض</button>
+      <button class="ghost" id="grant-create" data-i18n="grant_create">أنشئ تفويض</button>
+      <button class="ghost" id="run-unattended" data-i18n="run_unattended">شغّل من غير إنسان تحت التفويض</button>
     </div>
-    <div id="grants" class="note" style="margin-top:10px">مفيش تفويضات.</div>
-    <h2 style="margin-top:16px">الطابور <small>اللي برّه التفويض بيستنى هنا</small></h2>
-    <div id="queue" class="note">الطابور فاضي.</div>
+    <div id="grants" class="note" style="margin-top:10px"></div>
+    <h2 style="margin-top:16px"><span data-i18n="queue_title">الطابور</span> <small data-i18n="queue_hint">اللي برّه التفويض بيستنى هنا</small></h2>
+    <div id="queue" class="note"></div>
   </section>
 
   <section class="card honest">
-    <h2>اللي الصفحة دي بتعمله واللي ما بتعملوش</h2>
-    <ul>
-      <li><b>نفس النواة:</b> الملفات تحت <span class="mono">src/</span> و<span class="mono">agent/</span> هي نفسها اللي الـ CLI بيشغلها. اللي اتغير تلات ملفات ربط بس: التوقيع، التخزين، والبريد.</li>
-      <li><b>التوقيع هنا HMAC-SHA256</b> بمفتاح جوه الصفحة، مش Ed25519 زي نسخة Node. السبب إن WebCrypto بيوقّع بشكل غير متزامن والمنفذ متزامن. يعني التوقيع بيثبت إن الكبسولة اتولدت من النواة اللي في الصفحة دي، مش إنها جاية من جهاز تاني.</li>
-      <li><b>v0.7 في الطرفية، مش في الصفحة:</b> مفتاح النواة بيتحفظ في ملف (Ed25519) والتقرير بيتوقّع بيه، والسجل بيتربط برأس سلسلة البيتكوين مع أوراق OpenTimestamps، والساعة بترفض لو رجعت لورا. الصفحة ما بتعملش ده: توقيعها HMAC بمفتاح في <span class="mono">localStorage</span>، وما فيهاش شبكة للـ anchor ولا عميل OTS. اللي بيشترك بينهم هو النواة والبوابة والسجل.</li>
-      <li><b>نافذة الموافقة بتطبع القيم الحقيقية:</b> اللي بتشوفه جوه النافذة هو نفس البايتات اللي هتتنفذ، ومعاها بصمة <span class="mono">gate_params_hash</span>، ومحدش بيألّف النص ده غير النواة.</li>
-      <li><b>relay مش شغال في الصفحة دي:</b> <span class="mono">tools/relay.js</span> موجود ومختبر، بس الصفحة المنشورة ما بتوصلوش. تشغيله محتاج سيرفر بتاعك وتوكن.</li>
-      <li><b>الإيميل في المتصفح ملف مش إرسال:</b> المتصفح ما بيفتحش socket خام. الرسالة بتتكتب في مخزن الصفحة والنتيجة بتقول <span class="mono">sent:false</span>، وتقدر تنزّلها. الإرسال الحقيقي محتاج relay، والمنفذ جاهز ليه.</li>
-      <li><b>البحث الحي محتاج endpoint بـ CORS:</b> الصفحة بتستخدم فهرس العيّنة المرفق. لو حطيت نقطة بحث بترجّع <span class="mono">{"results":[...]}</span> بصلاحية CORS، البحث هيبقى حي.</li>
-      <li><b>الحالة على الجهاز ده:</b> السجل والتفويضات في <span class="mono">localStorage</span>. اللي بيمسح بيانات المتصفح بيمسحهم. ده دليل عبث، مش حماية.</li>
-      <li><b>مفيش Pi ولا بلوكتشين:</b> النواة ما تعرفش إن فيهم حاجة. الصفحة بتشتغل في Pi Browser زي أي متصفح.</li>
-    </ul>
+    <h2 data-i18n="honest_title">اللي الصفحة دي بتعمله واللي ما بتعملوش</h2>
+    <ul id="honest-list"></ul>
   </section>
 
   <footer>
-    <a href="https://github.com/wael-instinct/horus">المستودع</a> · <a href="./demo.html">العرض القديم</a> · AGPL-3.0<br>
-    HORUS v0.7 — نموذج مبدئي، مش حد أمني إنتاجي.
+    <a href="https://github.com/wael-instinct/horus" data-i18n="footer_repo">المستودع</a> ·
+    <a href="./demo.html" data-i18n="footer_old">العرض القديم</a> · AGPL-3.0<br>
+    <span data-i18n="footer_note">HORUS v0.7 — نموذج مبدئي، مش حد أمني إنتاجي.</span>
   </footer>
 </div>
 
 <div class="modal" id="gate">
   <div class="box">
-    <h3>مطلوب موافقة بشرية</h3>
-    <p class="note" id="gate-why">الوكيل عايز يعمل خطوة باسمك.</p>
+    <h3 data-i18n="gate_title">مطلوب موافقة بشرية</h3>
+    <p class="note" id="gate-why"></p>
     <pre id="gate-lines"></pre>
     <div class="acts">
-      <button class="primary" id="gate-yes">أوافق</button>
-      <button class="danger" id="gate-no">أرفض</button>
+      <button class="primary" id="gate-yes" data-i18n="gate_yes">أوافق</button>
+      <button class="danger" id="gate-no" data-i18n="gate_no">أرفض</button>
     </div>
   </div>
 </div>
@@ -6031,19 +6034,190 @@ module.exports = { checkParamScope };
 (function () {
   'use strict';
   var H = window.HorusBrowser;
-  if (!H) { document.getElementById('log').textContent = 'الحزمة ما اتحملتش.'; return; }
+  if (!H) { document.body.innerHTML = '<pre style="padding:20px">BROWSER_BUILD_MISSING</pre>'; return; }
+
+  // Every piece of chrome the page owns, in both languages. The agent's own output is never in
+  // here: it is printed as it comes, in whatever language the request was written in.
+  var I18N = {
+    ar: {
+      dir: 'rtl',
+      title: 'HORUS v0.7 — نسخة المتصفح',
+      description: 'نفس نواة HORUS، شغالة في المتصفح: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.',
+      h1_suffix: 'نسخة المتصفح',
+      sub: 'نفس النواة اللي بتشتغل في الطرفية، بس في صفحة: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.',
+      badge_core: 'النواة:', badge_core_v: 'src/ زي ما هي',
+      badge_sig: 'التوقيع:', badge_store: 'التخزين:', badge_planner: 'المخطط:', badge_planner_v: 'scripted',
+      req_title: 'الطلب', req_hint: 'اكتب اللي عايزه بالعربي أو بالإنجليزي',
+      req_ph: 'ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com',
+      chip_ar_send: 'عربي: بحث + تقرير + إرسال',
+      chip_en_send: 'English: search, report, send',
+      chip_ar_nosend: 'عربي: من غير إرسال',
+      run_btn: 'شغّل', clear_btn: 'نضّف الخرج',
+      run_note: 'الخطوات اللي فيها خطر بتقف وتستنى موافقتك في نافذة. السكوت مش موافقة.',
+      plan_title: 'الخطة والتنفيذ', plan_hint: 'خرج الوكيل زي ما هو',
+      log_ready: 'جاهز. اكتب طلب واضغط شغّل.',
+      ledger_title: 'السجل', ledger_hint: 'سلسلة تجزئة واحدة على كل تشغيل',
+      status_empty: 'لسه مفيش أحداث', verify_btn: 'تحقق من السلسلة', export_btn: 'نزّل نسخة', reset_btn: 'امسح الحالة',
+      th_event: 'الحدث', th_action: 'الإجراء', th_hash: 'التجزئة', empty_rows: 'مفيش أحداث لسه.',
+      grants_title: 'التفويضات القائمة', grants_hint: 'تفويض ضيق بتاريخ انتهاء، بيعيش بعد ما تقفل الصفحة',
+      grant_id_ph: 'اسم التفويض (مثال: morning-summary)', grant_days_t: 'أيام', grant_uses_t: 'أقصى استخدام',
+      grant_create: 'أنشئ تفويض', run_unattended: 'شغّل من غير إنسان تحت التفويض',
+      grants_empty: 'مفيش تفويضات.', grant_expires: 'ينتهي', grant_revoked: 'ملغي',
+      queue_title: 'الطابور', queue_hint: 'اللي برّه التفويض بيستنى هنا', queue_empty: 'الطابور فاضي.',
+      queue_steps: 'خطوة', queue_approve: 'وافق', queue_deny: 'ارفض',
+      honest_title: 'اللي الصفحة دي بتعمله واللي ما بتعملوش',
+      honest: [
+        '<b>نفس النواة:</b> الملفات تحت <span class="mono">src/</span> و<span class="mono">agent/</span> هي نفسها اللي الـ CLI بيشغلها. اللي اتغير تلات ملفات ربط بس: التوقيع، التخزين، والبريد.',
+        '<b>التوقيع هنا HMAC-SHA256</b> بمفتاح جوه الصفحة، مش Ed25519 زي نسخة Node. السبب إن WebCrypto بيوقّع بشكل غير متزامن والمنفذ متزامن. يعني التوقيع بيثبت إن الكبسولة اتولدت من النواة اللي في الصفحة دي، مش إنها جاية من جهاز تاني.',
+        '<b>v0.7 في الطرفية، مش في الصفحة:</b> مفتاح النواة بيتحفظ في ملف (Ed25519) والتقرير بيتوقّع بيه، والسجل بيتربط برأس سلسلة البيتكوين مع أوراق OpenTimestamps، والساعة بترفض لو رجعت لورا. الصفحة ما بتعملش ده: توقيعها HMAC بمفتاح في <span class="mono">localStorage</span>، وما فيهاش شبكة للـ anchor ولا عميل OTS. اللي بيشترك بينهم هو النواة والبوابة والسجل.',
+        '<b>المخطط هنا scripted بس:</b> الصفحة ما بتقدرش تفتح socket، فمفيش ترانسبورت لنموذج جواها. مخطط النموذج في الطرفية: <span class="mono">--model</span> أو <span class="mono">HORUS_MODEL_KEY</span>.',
+        '<b>نافذة الموافقة بتطبع القيم الحقيقية:</b> اللي بتشوفه جوه النافذة هو نفس البايتات اللي هتتنفذ، ومعاها بصمة <span class="mono">gate_params_hash</span>، ومحدش بيألّف النص ده غير النواة.',
+        '<b>relay مش شغال في الصفحة دي:</b> <span class="mono">tools/relay.js</span> موجود ومختبر، بس الصفحة المنشورة ما بتوصلوش. تشغيله محتاج سيرفر بتاعك وتوكن.',
+        '<b>الإيميل في المتصفح ملف مش إرسال:</b> المتصفح ما بيفتحش socket خام. الرسالة بتتكتب في مخزن الصفحة والنتيجة بتقول <span class="mono">sent:false</span>، وتقدر تنزّلها. الإرسال الحقيقي محتاج relay، والمنفذ جاهز ليه.',
+        '<b>البحث الحي محتاج endpoint بـ CORS:</b> الصفحة بتستخدم فهرس العيّنة المرفق. لو حطيت نقطة بحث بترجّع <span class="mono">{"results":[...]}</span> بصلاحية CORS، البحث هيبقى حي.',
+        '<b>الحالة على الجهاز ده:</b> السجل والتفويضات في <span class="mono">localStorage</span>. اللي بيمسح بيانات المتصفح بيمسحهم. ده دليل عبث، مش حماية.',
+        '<b>مفيش Pi ولا بلوكتشين:</b> النواة ما تعرفش إن فيهم حاجة. الصفحة بتشتغل في Pi Browser زي أي متصفح.'
+      ],
+      footer_repo: 'المستودع', footer_old: 'العرض القديم',
+      footer_note: 'HORUS v0.7 — نموذج مبدئي، مش حد أمني إنتاجي.',
+      gate_title: 'مطلوب موافقة بشرية',
+      gate_why: 'مفيش حاجة هتتنفذ قبل ما تضغط أوافق. الرفض بيتسجل في السجل والمهمة بتقف.',
+      gate_yes: 'أوافق', gate_no: 'أرفض',
+      status_ok: '{n} حدث · السلسلة سليمة · {head}',
+      status_broken: 'السلسلة مكسورة عند {seq} · {why}',
+      err_prefix: 'خطأ: ', fail_prefix: 'فشل: ', reject_prefix: 'رفض: ',
+      need_request: 'اكتب طلب الأول.', need_grant_name: 'اكتب اسم للتفويض الأول.',
+      need_grant_run: 'اكتب اسم التفويض اللي عايز تشغّل تحته.', need_actions: 'اختار إجراء واحد على الأقل.',
+      reset_confirm: 'ده هيمسح السجل والتفويضات والطابور من المتصفح. متأكد؟',
+      state_cleared: 'الحالة اتمسحت.', ready: 'جاهز.',
+      run_status: 'الحالة: {status} · السلسلة: {chain}',
+      chain_ok: 'سليمة', chain_none: '—',
+      verify_line_ok: 'السلسلة سليمة · {n} حدث · آخر تجزئة {head}',
+      verify_line_bad: 'السلسلة مكسورة عند {seq} · {why}'
+    },
+    en: {
+      dir: 'ltr',
+      title: 'HORUS v0.7 — browser build',
+      description: 'The same HORUS kernel running in a page: a plan, an approval gate, execution, and a hash-chained ledger. No external service.',
+      h1_suffix: 'browser build',
+      sub: 'The same core the terminal runs, in a page: a plan, an approval gate, execution, and a hash-chained ledger. No external service.',
+      badge_core: 'kernel:', badge_core_v: 'src/ as is',
+      badge_sig: 'signature:', badge_store: 'storage:', badge_planner: 'planner:', badge_planner_v: 'scripted',
+      req_title: 'The request', req_hint: 'write it in English or Arabic',
+      req_ph: 'search for AI agent governance, write a report and email it to demo@example.com',
+      chip_ar_send: 'Arabic: search, report, send',
+      chip_en_send: 'English: search, report, send',
+      chip_ar_nosend: 'Arabic: no send',
+      run_btn: 'Run', clear_btn: 'Clear output',
+      run_note: 'A step that carries risk stops and waits for your answer in a dialog. Silence is not consent.',
+      plan_title: 'Plan and execution', plan_hint: 'the agent output as it comes',
+      log_ready: 'Ready. Write a request and press Run.',
+      ledger_title: 'Ledger', ledger_hint: 'one hash chain across every run',
+      status_empty: 'no events yet', verify_btn: 'Verify the chain', export_btn: 'Download a copy', reset_btn: 'Clear state',
+      th_event: 'event', th_action: 'action', th_hash: 'hash', empty_rows: 'No events yet.',
+      grants_title: 'Standing grants', grants_hint: 'a narrow grant with an expiry, outliving the page',
+      grant_id_ph: 'grant name (for example: morning-summary)', grant_days_t: 'days', grant_uses_t: 'max uses',
+      grant_create: 'Create a grant', run_unattended: 'Run unattended under the grant',
+      grants_empty: 'No grants.', grant_expires: 'expires', grant_revoked: 'revoked',
+      queue_title: 'The queue', queue_hint: 'anything outside a grant waits here', queue_empty: 'The queue is empty.',
+      queue_steps: 'step(s)', queue_approve: 'approve', queue_deny: 'refuse',
+      honest_title: 'What this page does, and what it does not do',
+      honest: [
+        '<b>The same kernel:</b> the files under <span class="mono">src/</span> and <span class="mono">agent/</span> are the ones the CLI runs. Only three binding files differ: the signature, the storage and the mail.',
+        '<b>The signature here is HMAC-SHA256</b> with a key inside the page, not Ed25519 like the Node build. WebCrypto signs asynchronously and the port is synchronous. So the signature proves the capsule came from the kernel in this page; it does not prove it came from another machine.',
+        '<b>v0.7 is the terminal, not this page:</b> the kernel key lives in a file (Ed25519) and the export is signed with it, the ledger is anchored to the tip of the Bitcoin chain with OpenTimestamps proofs, and the clock refuses to go backwards. The page does none of that: its key is HMAC in <span class="mono">localStorage</span>, and it has no anchor network and no OTS client. What both share is the kernel, the gate and the ledger.',
+        '<b>The planner here is scripted only:</b> a page cannot open a socket, so it has no transport for a model. The model planner lives in the terminal: <span class="mono">--model</span> or <span class="mono">HORUS_MODEL_KEY</span>.',
+        '<b>The approval dialog prints the real values:</b> what you see in it is the bytes that will run, with their <span class="mono">gate_params_hash</span>, and nothing but the kernel writes that text.',
+        '<b>The relay is not wired to this page:</b> <span class="mono">tools/relay.js</span> exists and is tested, but the published page does not reach it. Running it needs your own server and token.',
+        '<b>Mail in the browser is a file, not a send:</b> a page cannot open a raw socket. The message is written into the page store and the result says <span class="mono">sent:false</span>, and you can download it. Real sending needs the relay, and the port is ready for it.',
+        '<b>Live search needs a CORS endpoint:</b> the page uses the bundled sample index. Point it at an endpoint that answers <span class="mono">{"results":[...]}</span> with CORS and the search becomes live.',
+        '<b>State is on this device:</b> the ledger and the grants live in <span class="mono">localStorage</span>. Clearing browser data clears them. This is tamper evidence, not protection.',
+        '<b>No Pi and no blockchain:</b> the kernel does not know they exist. The page runs in Pi Browser like any other browser.'
+      ],
+      footer_repo: 'repository', footer_old: 'the old demo',
+      footer_note: 'HORUS v0.7 — a prototype, not a production security boundary.',
+      gate_title: 'A human answer is required',
+      gate_why: 'Nothing runs until you press approve. A refusal is recorded in the ledger and the task stops.',
+      gate_yes: 'Approve', gate_no: 'Refuse',
+      status_ok: '{n} events · chain ok · {head}',
+      status_broken: 'the chain is broken at {seq} · {why}',
+      err_prefix: 'error: ', fail_prefix: 'failed: ', reject_prefix: 'refused: ',
+      need_request: 'Write a request first.', need_grant_name: 'Give the grant a name first.',
+      need_grant_run: 'Name the grant you want to run under.', need_actions: 'Pick at least one action.',
+      reset_confirm: 'This clears the ledger, the grants and the queue from this browser. Sure?',
+      state_cleared: 'State cleared.', ready: 'Ready.',
+      run_status: 'status: {status} · chain: {chain}',
+      chain_ok: 'ok', chain_none: '—',
+      verify_line_ok: 'chain ok · {n} events · head {head}',
+      verify_line_bad: 'the chain is broken at {seq} · {why}'
+    }
+  };
+
+  var LANG_KEY = 'horus.lang';
+  var lang = 'ar';
+
+  function T(key) {
+    var table = I18N[lang] || I18N.ar;
+    var value = table[key];
+    if (value === undefined) value = I18N.ar[key];
+    return value;
+  }
+
+  function fill(template, values) {
+    return String(template).replace(/\{(\w+)\}/g, function (whole, name) {
+      return values && values[name] !== undefined ? String(values[name]) : whole;
+    });
+  }
+
+  function detectLang() {
+    var saved = null;
+    try { saved = window.localStorage.getItem(LANG_KEY); } catch (err) { saved = null; }
+    if (saved === 'ar' || saved === 'en') return saved;
+    var nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'ar';
+    return /^en/i.test(String(nav)) ? 'en' : 'ar';
+  }
 
   var AUTHORITY = { kind: 'human', userId: 'user-browser' };
   var logEl = document.getElementById('log');
   var chainEl = document.getElementById('chain-status');
   var ledgerBody = document.getElementById('ledger-body');
+  var honestList = document.getElementById('honest-list');
   var running = false;
+  var logPristine = true;
 
   document.getElementById('alg').textContent = H.port.algorithm || H.port.name;
   document.getElementById('store').textContent = H.storage.persistent ? 'localStorage' : 'memory';
 
+  function applyLang(next) {
+    lang = next === 'en' ? 'en' : 'ar';
+    var table = I18N[lang];
+    try { window.localStorage.setItem(LANG_KEY, lang); } catch (err) { /* a page with no storage still renders */ }
+    document.documentElement.lang = lang;
+    document.documentElement.dir = table.dir;
+    document.title = table.title;
+    var meta = document.querySelector('meta[name="description"]');
+    if (meta) meta.setAttribute('content', table.description);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function (node) {
+      var value = T(node.getAttribute('data-i18n'));
+      if (typeof value === 'string') node.textContent = value;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-ph]'), function (node) {
+      node.setAttribute('placeholder', T(node.getAttribute('data-i18n-ph')));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-title]'), function (node) {
+      node.setAttribute('title', T(node.getAttribute('data-i18n-title')));
+    });
+    honestList.innerHTML = (table.honest || []).map(function (item) { return '<li>' + item + '</li>'; }).join('');
+    document.getElementById('lang-ar').className = 'lang' + (lang === 'ar' ? ' on' : '');
+    document.getElementById('lang-en').className = 'lang' + (lang === 'en' ? ' on' : '');
+    if (logPristine) logEl.textContent = T('log_ready');
+    renderLedger();
+    renderGrants();
+    renderQueue();
+  }
+
   function append(line) {
-    if (logEl.dataset.fresh !== '1') { logEl.textContent = ''; logEl.dataset.fresh = '1'; }
+    if (logEl.dataset.fresh !== '1') { logEl.textContent = ''; logEl.dataset.fresh = '1'; logPristine = false; }
     logEl.textContent += (logEl.textContent ? '\n' : '') + line;
     logEl.scrollTop = logEl.scrollHeight;
   }
@@ -6057,9 +6231,9 @@ module.exports = { checkParamScope };
         // a phone reader should not be shown a prompt line it cannot type into.
         var lines = (view && view.lines ? view.lines : []).filter(function (l) { return !/\[y\/N\]/.test(String(l)); });
         document.getElementById('gate-lines').textContent = lines.join('\n');
-        // The page writes this sentence itself. The terminal's own question ('approve? [y/N]')
+        // The page writes this sentence itself, in the page's language. The terminal's question
         // is not something a page can answer, and nothing here comes from the model.
-        document.getElementById('gate-why').textContent = 'مفيش حاجة هتتنفذ قبل ما تضغط أوافق. الرفض بيتسجل في السجل والمهمة بتقف.';
+        document.getElementById('gate-why').textContent = T('gate_why');
         modal.classList.add('on');
         function close(answer) {
           modal.classList.remove('on');
@@ -6089,8 +6263,8 @@ module.exports = { checkParamScope };
     var chain = agent.horus.ledger.verifyChain();
     ledgerBody.innerHTML = '';
     if (events.length === 0) {
-      ledgerBody.innerHTML = '<tr><td colspan="4" class="empty">مفيش أحداث لسه.</td></tr>';
-      setStatus('warn', 'لسه مفيش أحداث');
+      ledgerBody.innerHTML = '<tr><td colspan="4" class="empty">' + T('empty_rows') + '</td></tr>';
+      setStatus('warn', T('status_empty'));
       return;
     }
     events.slice().reverse().forEach(function (event) {
@@ -6102,43 +6276,43 @@ module.exports = { checkParamScope };
         '<td class="mono">' + String(event.hash || '').slice(0, 12) + '</td>';
       ledgerBody.appendChild(row);
     });
-    if (chain.ok) setStatus('ok', events.length + ' حدث · السلسلة سليمة · ' + String(chain.head || '').slice(0, 10));
-    else setStatus('bad', 'السلسلة مكسورة عند ' + chain.seq + ' · ' + (chain.reason || ''));
+    if (chain.ok) setStatus('ok', fill(T('status_ok'), { n: events.length, head: String(chain.head || '').slice(0, 10) }));
+    else setStatus('bad', fill(T('status_broken'), { seq: chain.seq, why: chain.reason || '' }));
   }
 
   function renderGrants() {
     var grants = agent.horus.kernel.listStandingGrants();
     var box = document.getElementById('grants');
-    if (!grants.length) { box.innerHTML = 'مفيش تفويضات.'; return; }
+    if (!grants.length) { box.innerHTML = T('grants_empty'); return; }
     box.innerHTML = grants.map(function (grant) {
       return '<div class="mono" style="margin:4px 0">' + grant.id + ' · ' + grant.actions.join(',') +
-        ' · ' + grant.spent + '/' + grant.budget.maxUses + ' · ينتهي ' + String(grant.expiresAt).slice(0, 10) +
-        (grant.revokedAt ? ' · ملغي' : '') + '</div>';
+        ' · ' + grant.spent + '/' + grant.budget.maxUses + ' · ' + T('grant_expires') + ' ' + String(grant.expiresAt).slice(0, 10) +
+        (grant.revokedAt ? ' · ' + T('grant_revoked') : '') + '</div>';
     }).join('');
   }
 
   function renderQueue() {
     var items = agent.listQueue();
     var box = document.getElementById('queue');
-    if (!items.length) { box.innerHTML = 'الطابور فاضي.'; return; }
+    if (!items.length) { box.innerHTML = T('queue_empty'); return; }
     box.innerHTML = items.map(function (item) {
       return '<div style="margin:6px 0;border-bottom:1px solid #2a3548;padding-bottom:6px">' +
-        '<span class="mono">' + item.id + '</span> · ' + (item.capability || '-') + ' · ' + (item.steps || []).length + ' خطوة' +
-        '<div style="margin-top:4px"><button class="ghost" data-approve="' + item.id + '">وافق</button> ' +
-        '<button class="ghost danger" data-deny="' + item.id + '">ارفض</button></div></div>';
+        '<span class="mono">' + item.id + '</span> · ' + (item.capability || '-') + ' · ' + (item.steps || []).length + ' ' + T('queue_steps') +
+        '<div style="margin-top:4px"><button class="ghost" data-approve="' + item.id + '">' + T('queue_approve') + '</button> ' +
+        '<button class="ghost danger" data-deny="' + item.id + '">' + T('queue_deny') + '</button></div></div>';
     }).join('');
     Array.prototype.forEach.call(box.querySelectorAll('[data-approve]'), function (btn) {
       btn.onclick = async function () {
         btn.disabled = true;
         try { await agent.approveQueued(btn.getAttribute('data-approve'), { authority: AUTHORITY }); }
-        catch (err) { append('خطأ: ' + (err && err.message ? err.message : err)); }
+        catch (err) { append(T('err_prefix') + (err && err.message ? err.message : err)); }
         renderLedger(); renderQueue();
       };
     });
     Array.prototype.forEach.call(box.querySelectorAll('[data-deny]'), function (btn) {
       btn.onclick = function () {
         try { agent.denyQueued(btn.getAttribute('data-deny'), { authority: AUTHORITY }); }
-        catch (err) { append('خطأ: ' + (err && err.message ? err.message : err)); }
+        catch (err) { append(T('err_prefix') + (err && err.message ? err.message : err)); }
         renderLedger(); renderQueue();
       };
     });
@@ -6146,7 +6320,7 @@ module.exports = { checkParamScope };
 
   async function run(request, unattended, capability) {
     if (running) return;
-    if (!request) { append('اكتب طلب الأول.'); return; }
+    if (!request) { append(T('need_request')); return; }
     running = true;
     document.getElementById('run').disabled = true;
     try {
@@ -6157,9 +6331,12 @@ module.exports = { checkParamScope };
         capability: capability || null
       });
       append('');
-      append('الحالة: ' + (result && result.status ? result.status : '?') + ' · السلسلة: ' + (result && result.chain && result.chain.ok ? 'سليمة' : '—'));
+      append(fill(T('run_status'), {
+        status: result && result.status ? result.status : '?',
+        chain: result && result.chain && result.chain.ok ? T('chain_ok') : T('chain_none')
+      }));
     } catch (err) {
-      append('فشل: ' + (err && err.message ? err.message : err));
+      append(T('fail_prefix') + (err && err.message ? err.message : err));
     } finally {
       running = false;
       document.getElementById('run').disabled = false;
@@ -6172,8 +6349,9 @@ module.exports = { checkParamScope };
   };
 
   document.getElementById('clear-log').onclick = function () {
-    logEl.textContent = 'جاهز.';
+    logEl.textContent = T('ready');
     logEl.dataset.fresh = '0';
+    logPristine = true;
   };
 
   Array.prototype.forEach.call(document.querySelectorAll('.chip[data-req]'), function (chip) {
@@ -6185,8 +6363,8 @@ module.exports = { checkParamScope };
     renderLedger();
     append('');
     append(chain.ok
-      ? 'السلسلة سليمة · ' + chain.length + ' حدث · آخر تجزئة ' + String(chain.head || '').slice(0, 16)
-      : 'السلسلة مكسورة عند ' + chain.seq + ' · ' + (chain.reason || ''));
+      ? fill(T('verify_line_ok'), { n: chain.length, head: String(chain.head || '').slice(0, 16) })
+      : fill(T('verify_line_bad'), { seq: chain.seq, why: chain.reason || '' }));
   };
 
   document.getElementById('export').onclick = function () {
@@ -6201,20 +6379,21 @@ module.exports = { checkParamScope };
   };
 
   document.getElementById('reset').onclick = function () {
-    if (!window.confirm('ده هيمسح السجل والتفويضات والطابور من المتصفح. متأكد؟')) return;
+    if (!window.confirm(T('reset_confirm'))) return;
     var paths = ['/workspace/state/ledger.jsonl', '/workspace/state/grants.json', '/workspace/state/schedule.json', '/workspace/queue.json'];
     paths.forEach(function (path) { try { H.storage.remove(path); } catch (err) {} });
     agent = H.createAgent({ approval: approval, out: append, searchProvider: 'offline' });
-    logEl.textContent = 'الحالة اتمسحت.';
+    logEl.textContent = T('state_cleared');
     logEl.dataset.fresh = '0';
+    logPristine = true;
     renderLedger(); renderGrants(); renderQueue();
   };
 
   document.getElementById('grant-create').onclick = function () {
     var id = (document.getElementById('grant-id').value || '').trim();
-    if (!id) { append('اكتب اسم للتفويض الأول.'); return; }
+    if (!id) { append(T('need_grant_name')); return; }
     var actions = Array.prototype.slice.call(document.querySelectorAll('#grant-actions input:checked')).map(function (input) { return input.value; });
-    if (!actions.length) { append('اختار إجراء واحد على الأقل.'); return; }
+    if (!actions.length) { append(T('need_actions')); return; }
     var days = Math.max(1, Math.min(365, Number(document.getElementById('grant-days').value) || 7));
     var maxUses = Math.max(1, Math.min(100, Number(document.getElementById('grant-uses').value) || 7));
     try {
@@ -6227,21 +6406,24 @@ module.exports = { checkParamScope };
         expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
         note: 'created in the browser page',
         authority: AUTHORITY,
-        lang: 'ar'
+        lang: lang
       });
     } catch (err) {
-      append('رفض: ' + (err && err.message ? err.message : err));
+      append(T('reject_prefix') + (err && err.message ? err.message : err));
     }
     renderLedger(); renderGrants();
   };
 
   document.getElementById('run-unattended').onclick = function () {
     var id = (document.getElementById('grant-id').value || '').trim();
-    if (!id) { append('اكتب اسم التفويض اللي عايز تشغّل تحته.'); return; }
+    if (!id) { append(T('need_grant_run')); return; }
     run(document.getElementById('request').value.trim(), true, id);
   };
 
-  renderLedger(); renderGrants(); renderQueue();
+  document.getElementById('lang-ar').onclick = function () { applyLang('ar'); };
+  document.getElementById('lang-en').onclick = function () { applyLang('en'); };
+
+  applyLang(detectLang());
 })();
 </script>
 </body>

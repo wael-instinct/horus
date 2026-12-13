@@ -103,7 +103,9 @@ One rule makes that safe: **the model proposes, it never classifies.** A step is
 
 `src/risk-rules.js` is that table. The model transport is Node's own `http`/`https`, in one named file (`agent/model.http.js`), so the tree still has no dependencies, and the browser build swaps that file for a page stand-in that refuses by name. The page keeps the scripted planner: it has no key and no socket.
 
-The page also got the small things the phone check found: the approval dialog scrolls the message preview inside a capped box with the two answers pinned at the bottom, the terminal's own `[y/N]` line no longer appears in the browser dialog, and the composed email no longer signs itself with a version from three releases ago.
+**What is not proven about the model path.** Every test of it runs against a fake OpenAI-compatible endpoint on 127.0.0.1, over the real http transport. This repository's history contains no run against a vendor's live model: no key was ever present in the environment it was built in. So the client, the parsing, the risk table and the fail-closed path are tested; the vendor round trip is not. Give it a key and it will take one, and that is the first thing to try.
+
+The page also got the small things the phone check found: the approval dialog scrolls the message preview inside a capped box with the two answers pinned at the bottom, the terminal's own `[y/N]` line no longer appears in the browser dialog, and the composed email no longer signs itself with a version from three releases ago. It also has a language switch: AR and EN in the header, defaulting to the browser's language, which flips every piece of the page's own chrome - headings, labels, buttons, the dialog's sentence, the honest list and the footer. The agent's output is never translated or filtered: it prints in whatever language the request was written in.
 
 ## What v0.6 adds: an anchor, a clock that fails closed, and a key that outlives the process
 
