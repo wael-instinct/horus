@@ -23,6 +23,8 @@ function createBrowserAgent(opts) {
     out: options.out || function () {},
     env,
     mode: 'scripted',
+    approvalChannel: 'browser',
+    verifyHint: false,
     approval: options.approval || null,
     persist: options.persist !== false,
     search: options.search || createSearch({ env, provider: options.searchProvider || 'offline' }),

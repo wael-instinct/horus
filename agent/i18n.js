@@ -57,6 +57,10 @@ const STRINGS = {
   },
   chain_ok: { ar: 'سليمة', en: 'ok' },
   chain_broken: { ar: 'مكسورة', en: 'BROKEN' },
+  ledger_export_plain: {
+    ar: 'نسخة من السجل: {path}',
+    en: 'ledger copy: {path}'
+  },
   ledger_export: {
     ar: 'نسخة من السجل: {path} — تحقق منها بـ: node agent/cli.js --verify-ledger {path}',
     en: 'ledger exported: {path} - verify it with: node agent/cli.js --verify-ledger {path}'

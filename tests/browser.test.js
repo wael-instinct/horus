@@ -131,6 +131,12 @@ module.exports = [
       const chain = agent.horus.ledger.verifyChain();
       a.ok(chain.ok, 'the chain verifies: ' + JSON.stringify(chain.reason || ''));
 
+      // The channel in the ledger has to be the one that actually answered, and a browser run must
+      // not tell the person to run a node command.
+      const granted = agent.horus.ledger.list().find((event) => event.type === 'approval.granted');
+      a.equal(granted.data.channel, 'browser', 'the ledger says the browser answered the gate');
+      a.ok(!/node agent\/cli\.js/.test(text()), 'a page does not tell you to run a CLI command');
+
       // The same request through the Node agent must produce the same sequence of event types.
       const { createAgent } = require('../agent/agent');
       const os = require('os');

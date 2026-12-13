@@ -63,6 +63,12 @@ function createAgent(opts) {
     ? createSchedule({ file: state.schedule, lock: state.stateLock, now: options.now })
     : null);
   const approval = options.approval || null;
+  // Which channel answered the gate. 'cli' in the terminal, 'browser' in the page, 'queue' when a
+  // person approves a queued item later. It is recorded in the ledger, so it must be true.
+  const approvalChannel = options.approvalChannel || 'cli';
+  // The terminal prints a command that verifies an exported chain. A page has its own verify
+  // button, and telling a browser user to run node would be a small lie in the middle of a run.
+  const verifyHint = options.verifyHint !== false;
   const agentId = options.agentId || AGENT_ID;
   const runsDir = storage.resolve(workspace, 'runs');
   storage.mkdirp(runsDir);
@@ -197,7 +203,7 @@ function createAgent(opts) {
       })
     ];
     if (state) lines.push(t(lang, 'ledger_persisted', { path: shownPath(state.ledger) }));
-    lines.push(t(lang, 'ledger_export', { path: shownPath(file) }));
+    lines.push(t(lang, verifyHint ? 'ledger_export' : 'ledger_export_plain', { path: shownPath(file) }));
     return lines;
   }
 
@@ -253,9 +259,9 @@ function createAgent(opts) {
         action: gate.action,
         riskLevel: gate.riskLevel,
         authority: ctx.authority,
-        channel: 'cli'
+        channel: approvalChannel
       });
-      out(t(ctx.lang, 'approved', { id: record.id, channel: 'cli' }));
+      out(t(ctx.lang, 'approved', { id: record.id, channel: approvalChannel }));
     }
     const resumed = await horus.resumeTask({ taskId: run.taskId, authority: ctx.authority });
     for (const line of resultLines(ctx.lang, resumed)) out(line);
