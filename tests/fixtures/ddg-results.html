@@ -1,0 +1,714 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+
+<!--[if IE 6]><html class="ie6" xmlns="http://www.w3.org/1999/xhtml"><![endif]-->
+<!--[if IE 7]><html class="lt-ie8 lt-ie9" xmlns="http://www.w3.org/1999/xhtml"><![endif]-->
+<!--[if IE 8]><html class="lt-ie9" xmlns="http://www.w3.org/1999/xhtml"><![endif]-->
+<!--[if gt IE 8]><!--><html xmlns="http://www.w3.org/1999/xhtml"><!--<![endif]-->
+<head>
+  <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=1" />
+  <meta name="referrer" content="origin" />
+  <meta name="HandheldFriendly" content="true" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>AI agent governance at DuckDuckGo</title>
+  <link title="DuckDuckGo (HTML)" type="application/opensearchdescription+xml" rel="search" href="//duckduckgo.com/opensearch_html_v2.xml" />
+  <link href="//duckduckgo.com/favicon.ico" rel="shortcut icon" />
+  <link rel="icon" href="//duckduckgo.com/favicon.ico" type="image/x-icon" />
+  <link id="icon60" rel="apple-touch-icon" href="//duckduckgo.com/assets/icons/meta/DDG-iOS-icon_60x60.png?v=2"/>
+  <link id="icon76" rel="apple-touch-icon" sizes="76x76" href="//duckduckgo.com/assets/icons/meta/DDG-iOS-icon_76x76.png?v=2"/>
+  <link id="icon120" rel="apple-touch-icon" sizes="120x120" href="//duckduckgo.com/assets/icons/meta/DDG-iOS-icon_120x120.png?v=2"/>
+  <link id="icon152" rel="apple-touch-icon" sizes="152x152" href="//duckduckgo.com/assets/icons/meta/DDG-iOS-icon_152x152.png?v=2"/>
+  <link rel="image_src" href="//duckduckgo.com/assets/icons/meta/DDG-icon_256x256.png">
+  <link rel="stylesheet" media="handheld, all" href="//duckduckgo.com/dist/h.40db1dfa329743dc7d0b.css" type="text/css"/>
+</head>
+
+<body class="body--html">
+  <a name="top" id="top"></a>
+
+  <form action="/html/" method="post">
+    <input type="text" name="state_hidden" id="state_hidden" />
+  </form>
+
+  <div>
+    <div class="site-wrapper-border"></div>
+
+    <div id="header" class="header cw header--html">
+      <a title="DuckDuckGo" href="/html/" class="header__logo-wrap"></a>
+
+      <form name="x" class="header__form" action="/html/" method="post">
+        <div class="search search--header">
+          <input name="q" autocomplete="off" class="search__input" id="search_form_input_homepage" type="text" value="AI agent governance" />
+          <input name="b" id="search_button_homepage" class="search__button search__button--html" value="" title="Search" alt="Search" type="submit" />
+        </div>
+
+        
+        
+        
+        
+
+        <div class="frm__select">
+          <select name="kl">
+            
+              <option value="" >All Regions</option>
+            
+              <option value="ar-es" >Argentina</option>
+            
+              <option value="au-en" >Australia</option>
+            
+              <option value="at-de" >Austria</option>
+            
+              <option value="be-fr" >Belgium (fr)</option>
+            
+              <option value="be-nl" >Belgium (nl)</option>
+            
+              <option value="br-pt" >Brazil</option>
+            
+              <option value="bg-bg" >Bulgaria</option>
+            
+              <option value="ca-en" >Canada (en)</option>
+            
+              <option value="ca-fr" >Canada (fr)</option>
+            
+              <option value="ct-ca" >Catalonia</option>
+            
+              <option value="cl-es" >Chile</option>
+            
+              <option value="cn-zh" >China</option>
+            
+              <option value="co-es" >Colombia</option>
+            
+              <option value="hr-hr" >Croatia</option>
+            
+              <option value="cz-cs" >Czech Republic</option>
+            
+              <option value="dk-da" >Denmark</option>
+            
+              <option value="ee-et" >Estonia</option>
+            
+              <option value="fi-fi" >Finland</option>
+            
+              <option value="fr-fr" >France</option>
+            
+              <option value="de-de" >Germany</option>
+            
+              <option value="gr-el" >Greece</option>
+            
+              <option value="hk-tzh" >Hong Kong</option>
+            
+              <option value="hu-hu" >Hungary</option>
+            
+              <option value="is-is" >Iceland</option>
+            
+              <option value="in-en" >India (en)</option>
+            
+              <option value="id-en" >Indonesia (en)</option>
+            
+              <option value="ie-en" >Ireland</option>
+            
+              <option value="il-en" >Israel (en)</option>
+            
+              <option value="it-it" >Italy</option>
+            
+              <option value="jp-jp" >Japan</option>
+            
+              <option value="kr-kr" >Korea</option>
+            
+              <option value="lv-lv" >Latvia</option>
+            
+              <option value="lt-lt" >Lithuania</option>
+            
+              <option value="my-en" >Malaysia (en)</option>
+            
+              <option value="mx-es" >Mexico</option>
+            
+              <option value="nl-nl" >Netherlands</option>
+            
+              <option value="nz-en" >New Zealand</option>
+            
+              <option value="no-no" >Norway</option>
+            
+              <option value="pk-en" >Pakistan (en)</option>
+            
+              <option value="pe-es" >Peru</option>
+            
+              <option value="ph-en" >Philippines (en)</option>
+            
+              <option value="pl-pl" >Poland</option>
+            
+              <option value="pt-pt" >Portugal</option>
+            
+              <option value="ro-ro" >Romania</option>
+            
+              <option value="ru-ru" >Russia</option>
+            
+              <option value="xa-ar" >Saudi Arabia</option>
+            
+              <option value="sg-en" >Singapore</option>
+            
+              <option value="sk-sk" >Slovakia</option>
+            
+              <option value="sl-sl" >Slovenia</option>
+            
+              <option value="za-en" >South Africa</option>
+            
+              <option value="es-ca" >Spain (ca)</option>
+            
+              <option value="es-es" >Spain (es)</option>
+            
+              <option value="se-sv" >Sweden</option>
+            
+              <option value="ch-de" >Switzerland (de)</option>
+            
+              <option value="ch-fr" >Switzerland (fr)</option>
+            
+              <option value="tw-tzh" >Taiwan</option>
+            
+              <option value="th-en" >Thailand (en)</option>
+            
+              <option value="tr-tr" >Turkey</option>
+            
+              <option value="us-en" >US (English)</option>
+            
+              <option value="us-es" >US (Spanish)</option>
+            
+              <option value="ua-uk" >Ukraine</option>
+            
+              <option value="uk-en" >United Kingdom</option>
+            
+              <option value="vn-en" >Vietnam (en)</option>
+            
+          </select>
+        </div>
+
+        <div class="frm__select frm__select--last">
+          <select class="" name="df">
+            
+              <option value="" selected>Any Time</option>
+            
+              <option value="d" >Past Day</option>
+            
+              <option value="w" >Past Week</option>
+            
+              <option value="m" >Past Month</option>
+            
+              <option value="y" >Past Year</option>
+            
+          </select>
+        </div>
+      </form>
+    </div>
+
+    
+
+    
+      <!-- Web results are present -->
+      <div>
+        <div class="serp__results">
+          <div id="links" class="results">
+            
+
+            
+              
+                
+                  <div class="result results_links results_links_deep result--ad ">
+                    <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                      <h2 class="result__title">
+                        
+                          <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad_domain%3Dibm.com%26ad_provider%3Dbingv7aa%26ad_type%3Dtxad%26click_metadata%3DHxdX1ohIYLEbVbmzCBLsrq0KklyFI5n4N2z1Xmg3oQwqB4Qzbc6bFCp76B4qhl7f60nn69cRNtHACGk46tzZoIRLLtOyiIt4onjFLS7gZwtuHBc5eq9BtYOjbF2hhiNCSQSjactkM50ra4qwTM4AJ5n9zz0a%252DHw%252DuKct0aCZ3yI.bsjju%252D77O40ckeUfHeEUXw%26rut%3D1d5f1e59309b4ccccb17e51d5c5eb945832206b22b08115e3fec84fe078edd60%26u3%3Dhttps%253A%252F%252Fwww.bing.com%252Faclick%253Fld%253De8HI2de1KKtlyWWCFS_C_LPzVUCUyumTRd2Dk8k7qB26e7jjFfbmRxel1eKhKBRpOsuq6jTNq4SOsRuJoOBk8wVamUlIuAWkxxdw5ovShdWpGtNyYSR946fABliofpGQa33lTi5fDAEJV6crAICa%252D%252DUA2Sw8w1BvAPMHlnAXqZytUaSB93z2fVQFUJ8yiT6E8EUvbVZcEQMTYAGH5zskArdYcWAQo%2526u%253DaHR0cHMlM2ElMmYlMmZhZC5kb3VibGVjbGljay5uZXQlMmZzZWFyY2hhZHMlMmZsaW5rJTJmY2xpY2slM2Zkc19hX2NpZCUzZDQwNTUwNzgyOSUyNmRzX2FfY2FpZCUzZDIzNDMxMTE4MzcyJTI2ZHNfYV9hZ2lkJTNkMjAzMjI2NTY3NTEzJTI2ZHNfYV9saWQlM2Rrd2QtNTM3MTk0MjIwOTM2JTI2JTI2ZHNfZV9hZGlkJTNkODEwODkxMzE3NjA5OTclMjZkc19lX3RhcmdldF9pZCUzZGt3ZC04MTA4OTQ0NjY5NDk4MCUzYWxvYy0xOTAlMjYlMjZkc19lX25ldHdvcmslM2RzJTI2ZHNfdXJsX3YlM2QyJTI2ZHNfZGVzdF91cmwlM2RodHRwcyUzYSUyZiUyZnd3dy5pYm0uY29tJTJmcHJvZHVjdHMlMmZzb3ZlcmVpZ24tY29yZSUyZmdvdmVybmVkLWFpLXNlcnZpY2VzJTNmdXRtX2NvbnRlbnQlM2RTUkNXVyUyNnAxJTNkU2VhcmNoJTI2cDQlM2Q1MzcxOTQyMjA5MzYlMjZwNSUzZHAlMjZwOSUzZDIwMzIyNjU2NzUxMyUyNmdjbGlkJTNkZjM0MTZlMzFlYWY3MTgzYzc2YmMwNTJmMDA4OTIyODklMjZnY2xzcmMlM2QzcC5kcyUyNiUyNm1zY2xraWQlM2RmMzQxNmUzMWVhZjcxODNjNzZiYzA1MmYwMDg5MjI4OQ%2526rlid%253Df3416e31eaf7183c76bc052f00892289%26vqd%3D4%2D327148106380106008443943514815588166943%26iurl%3D%257B1%257DIG%253D980E8DCE43E54C4B9942518B84346FB3%2526CID%253D0D12CAB77F7D60BD22A6D2997EF161CD%2526ID%253DDevEx%252C5036.1&amp;rut=7a8933eec19b3e4f4782ca92feea360f9380b35eb7c28db3d454642f176eca2e">Deploy LLM Inference &amp; Agents - Maintain Autonomy &amp; Control</a>
+                        
+                        <div class="result__badge-wrap">
+                          <button class="badge--ad">Ad</button>
+                          <div class="badge--ad__tooltip-wrap">
+                            <div class="tooltip tooltip--right">
+                              <div class="tooltip__triangle-outer"></div>
+                              <div class="tooltip__triangle-inner"></div>
+                              Viewing ads is privacy protected by DuckDuckGo. Ad clicks are managed by Microsoft's ad network (<a href="https://duckduckgo.com/duckduckgo-help-pages/company/ads-by-microsoft-on-duckduckgo-private-search" class="tooltip-link">more info</a>).
+                            </div>
+                          </div>
+                        </div>
+                      </h2>
+
+                      
+
+                      
+                        <div class="result__extras">
+                          <div class="result__extras__url">
+                            <!-- Disable Ad Favicon
+                            <span class="result__icon">
+                              
+                                <a rel="nofollow" class="result__icon__img" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad_domain%3Dibm.com%26ad_provider%3Dbingv7aa%26ad_type%3Dtxad%26click_metadata%3DHxdX1ohIYLEbVbmzCBLsrq0KklyFI5n4N2z1Xmg3oQwqB4Qzbc6bFCp76B4qhl7f60nn69cRNtHACGk46tzZoIRLLtOyiIt4onjFLS7gZwtuHBc5eq9BtYOjbF2hhiNCSQSjactkM50ra4qwTM4AJ5n9zz0a%252DHw%252DuKct0aCZ3yI.bsjju%252D77O40ckeUfHeEUXw%26rut%3D1d5f1e59309b4ccccb17e51d5c5eb945832206b22b08115e3fec84fe078edd60%26u3%3Dhttps%253A%252F%252Fwww.bing.com%252Faclick%253Fld%253De8HI2de1KKtlyWWCFS_C_LPzVUCUyumTRd2Dk8k7qB26e7jjFfbmRxel1eKhKBRpOsuq6jTNq4SOsRuJoOBk8wVamUlIuAWkxxdw5ovShdWpGtNyYSR946fABliofpGQa33lTi5fDAEJV6crAICa%252D%252DUA2Sw8w1BvAPMHlnAXqZytUaSB93z2fVQFUJ8yiT6E8EUvbVZcEQMTYAGH5zskArdYcWAQo%2526u%253DaHR0cHMlM2ElMmYlMmZhZC5kb3VibGVjbGljay5uZXQlMmZzZWFyY2hhZHMlMmZsaW5rJTJmY2xpY2slM2Zkc19hX2NpZCUzZDQwNTUwNzgyOSUyNmRzX2FfY2FpZCUzZDIzNDMxMTE4MzcyJTI2ZHNfYV9hZ2lkJTNkMjAzMjI2NTY3NTEzJTI2ZHNfYV9saWQlM2Rrd2QtNTM3MTk0MjIwOTM2JTI2JTI2ZHNfZV9hZGlkJTNkODEwODkxMzE3NjA5OTclMjZkc19lX3RhcmdldF9pZCUzZGt3ZC04MTA4OTQ0NjY5NDk4MCUzYWxvYy0xOTAlMjYlMjZkc19lX25ldHdvcmslM2RzJTI2ZHNfdXJsX3YlM2QyJTI2ZHNfZGVzdF91cmwlM2RodHRwcyUzYSUyZiUyZnd3dy5pYm0uY29tJTJmcHJvZHVjdHMlMmZzb3ZlcmVpZ24tY29yZSUyZmdvdmVybmVkLWFpLXNlcnZpY2VzJTNmdXRtX2NvbnRlbnQlM2RTUkNXVyUyNnAxJTNkU2VhcmNoJTI2cDQlM2Q1MzcxOTQyMjA5MzYlMjZwNSUzZHAlMjZwOSUzZDIwMzIyNjU2NzUxMyUyNmdjbGlkJTNkZjM0MTZlMzFlYWY3MTgzYzc2YmMwNTJmMDA4OTIyODklMjZnY2xzcmMlM2QzcC5kcyUyNiUyNm1zY2xraWQlM2RmMzQxNmUzMWVhZjcxODNjNzZiYzA1MmYwMDg5MjI4OQ%2526rlid%253Df3416e31eaf7183c76bc052f00892289%26vqd%3D4%2D327148106380106008443943514815588166943%26iurl%3D%257B1%257DIG%253D980E8DCE43E54C4B9942518B84346FB3%2526CID%253D0D12CAB77F7D60BD22A6D2997EF161CD%2526ID%253DDevEx%252C5036.1&amp;rut=7a8933eec19b3e4f4782ca92feea360f9380b35eb7c28db3d454642f176eca2e">
+                                  <img width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/.ico" name="i15" />
+                                </a>
+                              
+                            </span>
+                            -->
+                            <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad_domain%3Dibm.com%26ad_provider%3Dbingv7aa%26ad_type%3Dtxad%26click_metadata%3DHxdX1ohIYLEbVbmzCBLsrq0KklyFI5n4N2z1Xmg3oQwqB4Qzbc6bFCp76B4qhl7f60nn69cRNtHACGk46tzZoIRLLtOyiIt4onjFLS7gZwtuHBc5eq9BtYOjbF2hhiNCSQSjactkM50ra4qwTM4AJ5n9zz0a%252DHw%252DuKct0aCZ3yI.bsjju%252D77O40ckeUfHeEUXw%26rut%3D1d5f1e59309b4ccccb17e51d5c5eb945832206b22b08115e3fec84fe078edd60%26u3%3Dhttps%253A%252F%252Fwww.bing.com%252Faclick%253Fld%253De8HI2de1KKtlyWWCFS_C_LPzVUCUyumTRd2Dk8k7qB26e7jjFfbmRxel1eKhKBRpOsuq6jTNq4SOsRuJoOBk8wVamUlIuAWkxxdw5ovShdWpGtNyYSR946fABliofpGQa33lTi5fDAEJV6crAICa%252D%252DUA2Sw8w1BvAPMHlnAXqZytUaSB93z2fVQFUJ8yiT6E8EUvbVZcEQMTYAGH5zskArdYcWAQo%2526u%253DaHR0cHMlM2ElMmYlMmZhZC5kb3VibGVjbGljay5uZXQlMmZzZWFyY2hhZHMlMmZsaW5rJTJmY2xpY2slM2Zkc19hX2NpZCUzZDQwNTUwNzgyOSUyNmRzX2FfY2FpZCUzZDIzNDMxMTE4MzcyJTI2ZHNfYV9hZ2lkJTNkMjAzMjI2NTY3NTEzJTI2ZHNfYV9saWQlM2Rrd2QtNTM3MTk0MjIwOTM2JTI2JTI2ZHNfZV9hZGlkJTNkODEwODkxMzE3NjA5OTclMjZkc19lX3RhcmdldF9pZCUzZGt3ZC04MTA4OTQ0NjY5NDk4MCUzYWxvYy0xOTAlMjYlMjZkc19lX25ldHdvcmslM2RzJTI2ZHNfdXJsX3YlM2QyJTI2ZHNfZGVzdF91cmwlM2RodHRwcyUzYSUyZiUyZnd3dy5pYm0uY29tJTJmcHJvZHVjdHMlMmZzb3ZlcmVpZ24tY29yZSUyZmdvdmVybmVkLWFpLXNlcnZpY2VzJTNmdXRtX2NvbnRlbnQlM2RTUkNXVyUyNnAxJTNkU2VhcmNoJTI2cDQlM2Q1MzcxOTQyMjA5MzYlMjZwNSUzZHAlMjZwOSUzZDIwMzIyNjU2NzUxMyUyNmdjbGlkJTNkZjM0MTZlMzFlYWY3MTgzYzc2YmMwNTJmMDA4OTIyODklMjZnY2xzcmMlM2QzcC5kcyUyNiUyNm1zY2xraWQlM2RmMzQxNmUzMWVhZjcxODNjNzZiYzA1MmYwMDg5MjI4OQ%2526rlid%253Df3416e31eaf7183c76bc052f00892289%26vqd%3D4%2D327148106380106008443943514815588166943%26iurl%3D%257B1%257DIG%253D980E8DCE43E54C4B9942518B84346FB3%2526CID%253D0D12CAB77F7D60BD22A6D2997EF161CD%2526ID%253DDevEx%252C5036.1&amp;rut=7a8933eec19b3e4f4782ca92feea360f9380b35eb7c28db3d454642f176eca2e">ibm.com</a>
+                            
+                          </div>
+                        </div>
+                      
+
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad_domain%3Dibm.com%26ad_provider%3Dbingv7aa%26ad_type%3Dtxad%26click_metadata%3DHxdX1ohIYLEbVbmzCBLsrq0KklyFI5n4N2z1Xmg3oQwqB4Qzbc6bFCp76B4qhl7f60nn69cRNtHACGk46tzZoIRLLtOyiIt4onjFLS7gZwtuHBc5eq9BtYOjbF2hhiNCSQSjactkM50ra4qwTM4AJ5n9zz0a%252DHw%252DuKct0aCZ3yI.bsjju%252D77O40ckeUfHeEUXw%26rut%3D1d5f1e59309b4ccccb17e51d5c5eb945832206b22b08115e3fec84fe078edd60%26u3%3Dhttps%253A%252F%252Fwww.bing.com%252Faclick%253Fld%253De8HI2de1KKtlyWWCFS_C_LPzVUCUyumTRd2Dk8k7qB26e7jjFfbmRxel1eKhKBRpOsuq6jTNq4SOsRuJoOBk8wVamUlIuAWkxxdw5ovShdWpGtNyYSR946fABliofpGQa33lTi5fDAEJV6crAICa%252D%252DUA2Sw8w1BvAPMHlnAXqZytUaSB93z2fVQFUJ8yiT6E8EUvbVZcEQMTYAGH5zskArdYcWAQo%2526u%253DaHR0cHMlM2ElMmYlMmZhZC5kb3VibGVjbGljay5uZXQlMmZzZWFyY2hhZHMlMmZsaW5rJTJmY2xpY2slM2Zkc19hX2NpZCUzZDQwNTUwNzgyOSUyNmRzX2FfY2FpZCUzZDIzNDMxMTE4MzcyJTI2ZHNfYV9hZ2lkJTNkMjAzMjI2NTY3NTEzJTI2ZHNfYV9saWQlM2Rrd2QtNTM3MTk0MjIwOTM2JTI2JTI2ZHNfZV9hZGlkJTNkODEwODkxMzE3NjA5OTclMjZkc19lX3RhcmdldF9pZCUzZGt3ZC04MTA4OTQ0NjY5NDk4MCUzYWxvYy0xOTAlMjYlMjZkc19lX25ldHdvcmslM2RzJTI2ZHNfdXJsX3YlM2QyJTI2ZHNfZGVzdF91cmwlM2RodHRwcyUzYSUyZiUyZnd3dy5pYm0uY29tJTJmcHJvZHVjdHMlMmZzb3ZlcmVpZ24tY29yZSUyZmdvdmVybmVkLWFpLXNlcnZpY2VzJTNmdXRtX2NvbnRlbnQlM2RTUkNXVyUyNnAxJTNkU2VhcmNoJTI2cDQlM2Q1MzcxOTQyMjA5MzYlMjZwNSUzZHAlMjZwOSUzZDIwMzIyNjU2NzUxMyUyNmdjbGlkJTNkZjM0MTZlMzFlYWY3MTgzYzc2YmMwNTJmMDA4OTIyODklMjZnY2xzcmMlM2QzcC5kcyUyNiUyNm1zY2xraWQlM2RmMzQxNmUzMWVhZjcxODNjNzZiYzA1MmYwMDg5MjI4OQ%2526rlid%253Df3416e31eaf7183c76bc052f00892289%26vqd%3D4%2D327148106380106008443943514815588166943%26iurl%3D%257B1%257DIG%253D980E8DCE43E54C4B9942518B84346FB3%2526CID%253D0D12CAB77F7D60BD22A6D2997EF161CD%2526ID%253DDevEx%252C5036.1&amp;rut=7a8933eec19b3e4f4782ca92feea360f9380b35eb7c28db3d454642f176eca2e"><b>AI</b> Inference and <b>Agents</b> Run Entirely Inside the IBM® Sovereign Core Boundary. Purpose-Built Sovereign Software for Service Providers to Deploy <b>AI</b>-Ready Environments.</a>
+                      
+
+                      <div class="clear"></div>
+                    </div>
+                  </div>
+                
+              
+            
+              
+                
+                  <div class="result results_links results_links_deep result--ad result--ad--small">
+                    <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                      <h2 class="result__title">
+                        
+                          <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad_domain%3Disland.io%26ad_provider%3Dbingv7aa%26ad_type%3Dtxad%26click_metadata%3DDDNTLvoQTOfa4f22T_%252DKPsi53Rf09znzvE%252DauugJUXcsrCT07blwt9Aqpq13ydQH2thWMl2sAVwK9NaNZY2fVTz2wPZ_3wWf8gdm0mE54MoWpkH5mjov6HOBexiaGJ1tm2LEAiTO_t1RFq2NWCyJ0CpVNreqYnos0CBar4oV8ek.0MosglNlN49xhi04hVL6dg%26rut%3Dc61e8fc0a50b5d8b424c0359bac5522329d618f74d6d2a88f9f3870af7b20314%26u3%3Dhttps%253A%252F%252Fwww.bing.com%252Faclick%253Fld%253De8MFCrYepzVZndO_2ETaVpHzVUCUzovh_Lv8c2Y9PbeV5aTx6SpRyE7vKAsPcRJ882Zxzd17oUsulzeDCyszyDBjtxcMDF_o9UTdeSrBbupEIkD0Qs9pe4AkXxd6WykxAZG9rt2jz4oZvstpcmgVATphNUltPsiSnS%252DULRc68Al4NcakqVDBOSMjVDL2%252DvdBQWp%252DyuaZI_1iAq2MchcQajTR5UFDM%2526u%253DaHR0cHMlM2ElMmYlMmZ3d3cuaXNsYW5kLmlvJTJmbGVhcm4lMmZlbnRlcnByaXNlLWJyb3dzZXItcGxhdGZvcm0lM2Z1dG1fbWVkaXVtJTNkcHBjJTI2dXRtX3NvdXJjZSUzZGJpbmclMjZ1dG1fY2FtcGFpZ24lM2RiaW5nMjZfc2VhcmNoX25iX3NvbHV0aW9uc191cyUyNnV0bV9jYW1wYWlnbl9pZCUzZDQ4NjMwMDM2NyUyNm1zY2xraWQlM2QzOGY4MjE0YTUyZjgxOWFhOWMyNzRhNTRiODg2NDNkYw%2526rlid%253D38f8214a52f819aa9c274a54b88643dc%26vqd%3D4%2D278053100123255556968487830387985571979%26iurl%3D%257B1%257DIG%253D980E8DCE43E54C4B9942518B84346FB3%2526CID%253D0D12CAB77F7D60BD22A6D2997EF161CD%2526ID%253DDevEx%252C5041.1&amp;rut=c930ae837f4c090af3bc9339a24db88eba5a220669a014649384f6a723ccdff2">Island | Agentic MCP Solutions - Book an Agentic AI Demo</a>
+                        
+                        <div class="result__badge-wrap">
+                          <button class="badge--ad">Ad</button>
+                          <div class="badge--ad__tooltip-wrap">
+                            <div class="tooltip tooltip--right">
+                              <div class="tooltip__triangle-outer"></div>
+                              <div class="tooltip__triangle-inner"></div>
+                              Viewing ads is privacy protected by DuckDuckGo. Ad clicks are managed by Microsoft's ad network (<a href="https://duckduckgo.com/duckduckgo-help-pages/company/ads-by-microsoft-on-duckduckgo-private-search" class="tooltip-link">more info</a>).
+                            </div>
+                          </div>
+                        </div>
+                      </h2>
+
+                      
+                        <a class="result__url sep--after" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad_domain%3Disland.io%26ad_provider%3Dbingv7aa%26ad_type%3Dtxad%26click_metadata%3DDDNTLvoQTOfa4f22T_%252DKPsi53Rf09znzvE%252DauugJUXcsrCT07blwt9Aqpq13ydQH2thWMl2sAVwK9NaNZY2fVTz2wPZ_3wWf8gdm0mE54MoWpkH5mjov6HOBexiaGJ1tm2LEAiTO_t1RFq2NWCyJ0CpVNreqYnos0CBar4oV8ek.0MosglNlN49xhi04hVL6dg%26rut%3Dc61e8fc0a50b5d8b424c0359bac5522329d618f74d6d2a88f9f3870af7b20314%26u3%3Dhttps%253A%252F%252Fwww.bing.com%252Faclick%253Fld%253De8MFCrYepzVZndO_2ETaVpHzVUCUzovh_Lv8c2Y9PbeV5aTx6SpRyE7vKAsPcRJ882Zxzd17oUsulzeDCyszyDBjtxcMDF_o9UTdeSrBbupEIkD0Qs9pe4AkXxd6WykxAZG9rt2jz4oZvstpcmgVATphNUltPsiSnS%252DULRc68Al4NcakqVDBOSMjVDL2%252DvdBQWp%252DyuaZI_1iAq2MchcQajTR5UFDM%2526u%253DaHR0cHMlM2ElMmYlMmZ3d3cuaXNsYW5kLmlvJTJmbGVhcm4lMmZlbnRlcnByaXNlLWJyb3dzZXItcGxhdGZvcm0lM2Z1dG1fbWVkaXVtJTNkcHBjJTI2dXRtX3NvdXJjZSUzZGJpbmclMjZ1dG1fY2FtcGFpZ24lM2RiaW5nMjZfc2VhcmNoX25iX3NvbHV0aW9uc191cyUyNnV0bV9jYW1wYWlnbl9pZCUzZDQ4NjMwMDM2NyUyNm1zY2xraWQlM2QzOGY4MjE0YTUyZjgxOWFhOWMyNzRhNTRiODg2NDNkYw%2526rlid%253D38f8214a52f819aa9c274a54b88643dc%26vqd%3D4%2D278053100123255556968487830387985571979%26iurl%3D%257B1%257DIG%253D980E8DCE43E54C4B9942518B84346FB3%2526CID%253D0D12CAB77F7D60BD22A6D2997EF161CD%2526ID%253DDevEx%252C5041.1&amp;rut=c930ae837f4c090af3bc9339a24db88eba5a220669a014649384f6a723ccdff2">
+                          island.io
+                        </a>
+                      
+
+                      
+
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fduckduckgo.com%2Fy.js%3Fad_domain%3Disland.io%26ad_provider%3Dbingv7aa%26ad_type%3Dtxad%26click_metadata%3DDDNTLvoQTOfa4f22T_%252DKPsi53Rf09znzvE%252DauugJUXcsrCT07blwt9Aqpq13ydQH2thWMl2sAVwK9NaNZY2fVTz2wPZ_3wWf8gdm0mE54MoWpkH5mjov6HOBexiaGJ1tm2LEAiTO_t1RFq2NWCyJ0CpVNreqYnos0CBar4oV8ek.0MosglNlN49xhi04hVL6dg%26rut%3Dc61e8fc0a50b5d8b424c0359bac5522329d618f74d6d2a88f9f3870af7b20314%26u3%3Dhttps%253A%252F%252Fwww.bing.com%252Faclick%253Fld%253De8MFCrYepzVZndO_2ETaVpHzVUCUzovh_Lv8c2Y9PbeV5aTx6SpRyE7vKAsPcRJ882Zxzd17oUsulzeDCyszyDBjtxcMDF_o9UTdeSrBbupEIkD0Qs9pe4AkXxd6WykxAZG9rt2jz4oZvstpcmgVATphNUltPsiSnS%252DULRc68Al4NcakqVDBOSMjVDL2%252DvdBQWp%252DyuaZI_1iAq2MchcQajTR5UFDM%2526u%253DaHR0cHMlM2ElMmYlMmZ3d3cuaXNsYW5kLmlvJTJmbGVhcm4lMmZlbnRlcnByaXNlLWJyb3dzZXItcGxhdGZvcm0lM2Z1dG1fbWVkaXVtJTNkcHBjJTI2dXRtX3NvdXJjZSUzZGJpbmclMjZ1dG1fY2FtcGFpZ24lM2RiaW5nMjZfc2VhcmNoX25iX3NvbHV0aW9uc191cyUyNnV0bV9jYW1wYWlnbl9pZCUzZDQ4NjMwMDM2NyUyNm1zY2xraWQlM2QzOGY4MjE0YTUyZjgxOWFhOWMyNzRhNTRiODg2NDNkYw%2526rlid%253D38f8214a52f819aa9c274a54b88643dc%26vqd%3D4%2D278053100123255556968487830387985571979%26iurl%3D%257B1%257DIG%253D980E8DCE43E54C4B9942518B84346FB3%2526CID%253D0D12CAB77F7D60BD22A6D2997EF161CD%2526ID%253DDevEx%252C5041.1&amp;rut=c930ae837f4c090af3bc9339a24db88eba5a220669a014649384f6a723ccdff2">Make <b>AI</b> safe for enterprise use without slowing teams down. Island offers built-in security and <b>governance</b> for corporate applications and data.</a>
+                      
+
+                      <div class="clear"></div>
+                    </div>
+                  </div>
+                
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flearn.microsoft.com%2Fen%2Dus%2Fazure%2Fcloud%2Dadoption%2Dframework%2Fai%2Dagents%2Fgovernance%2Dsecurity%2Dacross%2Dorganization&amp;rut=65ed27e01bcd047e82179aad50753b6a53107bea066b54c04837e6b1963f0159">Govern and secure AI agents AI agents across the organization - Cloud ...</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flearn.microsoft.com%2Fen%2Dus%2Fazure%2Fcloud%2Dadoption%2Dframework%2Fai%2Dagents%2Fgovernance%2Dsecurity%2Dacross%2Dorganization&amp;rut=65ed27e01bcd047e82179aad50753b6a53107bea066b54c04837e6b1963f0159">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/learn.microsoft.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flearn.microsoft.com%2Fen%2Dus%2Fazure%2Fcloud%2Dadoption%2Dframework%2Fai%2Dagents%2Fgovernance%2Dsecurity%2Dacross%2Dorganization&amp;rut=65ed27e01bcd047e82179aad50753b6a53107bea066b54c04837e6b1963f0159">
+                            learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai-agents/governance-security-across-organization
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flearn.microsoft.com%2Fen%2Dus%2Fazure%2Fcloud%2Dadoption%2Dframework%2Fai%2Dagents%2Fgovernance%2Dsecurity%2Dacross%2Dorganization&amp;rut=65ed27e01bcd047e82179aad50753b6a53107bea066b54c04837e6b1963f0159">Explore best practices for governing <b>AI</b> <b>agents</b>, from data residency laws to corporate compliance, to ensure secure and responsible <b>AI</b> deployment.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flearn.microsoft.com%2Fen%2Dus%2Fazure%2Fcloud%2Dadoption%2Dframework%2Fai%2Dagents%2Farchitecture%2Dgovernance&amp;rut=865d1cb287c687c94dc9eb6933928919370485d591f0c7512c728b8cd5099f3b">Architecture and governance for AI agents - Cloud Adoption Framework ...</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flearn.microsoft.com%2Fen%2Dus%2Fazure%2Fcloud%2Dadoption%2Dframework%2Fai%2Dagents%2Farchitecture%2Dgovernance&amp;rut=865d1cb287c687c94dc9eb6933928919370485d591f0c7512c728b8cd5099f3b">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/learn.microsoft.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flearn.microsoft.com%2Fen%2Dus%2Fazure%2Fcloud%2Dadoption%2Dframework%2Fai%2Dagents%2Farchitecture%2Dgovernance&amp;rut=865d1cb287c687c94dc9eb6933928919370485d591f0c7512c728b8cd5099f3b">
+                            learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai-agents/architecture-governance
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flearn.microsoft.com%2Fen%2Dus%2Fazure%2Fcloud%2Dadoption%2Dframework%2Fai%2Dagents%2Farchitecture%2Dgovernance&amp;rut=865d1cb287c687c94dc9eb6933928919370485d591f0c7512c728b8cd5099f3b"><b>AI</b> <b>agents</b> introduce new architectural requirements and <b>governance</b> risks as they gain access to enterprise systems and perform actions autonomously. Organizations should extend their existing architecture and <b>governance</b> frameworks to support <b>AI</b> <b>agents</b> rather than establish separate systems. Outcome: By the end of architecture and <b>governance</b> planning, your organization should have defined ...</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.ibm.com%2Fthink%2Finsights%2Fagentic%2Dai%2Dgovernance%2Dplaybook&amp;rut=8ee95589ec74975670e5c0c7e1646fd31bb9042bcab79498a124c0bc2d881274">Agentic AI governance—Playbook - IBM</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.ibm.com%2Fthink%2Finsights%2Fagentic%2Dai%2Dgovernance%2Dplaybook&amp;rut=8ee95589ec74975670e5c0c7e1646fd31bb9042bcab79498a124c0bc2d881274">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/www.ibm.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.ibm.com%2Fthink%2Finsights%2Fagentic%2Dai%2Dgovernance%2Dplaybook&amp;rut=8ee95589ec74975670e5c0c7e1646fd31bb9042bcab79498a124c0bc2d881274">
+                            www.ibm.com/think/insights/agentic-ai-governance-playbook
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.ibm.com%2Fthink%2Finsights%2Fagentic%2Dai%2Dgovernance%2Dplaybook&amp;rut=8ee95589ec74975670e5c0c7e1646fd31bb9042bcab79498a124c0bc2d881274">The existing conventional <b>AI</b> <b>governance</b> was designed to support predictive <b>AI</b> models, which were primarily designed to be explainable, accurate, fair and compliant. Models are designed, validated and deployed within existing stable and human-centric systems. Agentic <b>AI</b> is different. With <b>agents</b>, or even multi-<b>agent</b> systems, the process is decomposed, context-dependent and interacts with the ...</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.paloaltonetworks.com%2Fcyberpedia%2Fwhat%2Dis%2Dagentic%2Dai%2Dgovernance&amp;rut=5d4db084e62c6c2e2cb48d5757216a4cec46723364920b61b0aee191dbd0d10d">A Complete Guide to Agentic AI Governance - Palo Alto Networks</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.paloaltonetworks.com%2Fcyberpedia%2Fwhat%2Dis%2Dagentic%2Dai%2Dgovernance&amp;rut=5d4db084e62c6c2e2cb48d5757216a4cec46723364920b61b0aee191dbd0d10d">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/www.paloaltonetworks.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.paloaltonetworks.com%2Fcyberpedia%2Fwhat%2Dis%2Dagentic%2Dai%2Dgovernance&amp;rut=5d4db084e62c6c2e2cb48d5757216a4cec46723364920b61b0aee191dbd0d10d">
+                            www.paloaltonetworks.com/cyberpedia/what-is-agentic-ai-governance
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.paloaltonetworks.com%2Fcyberpedia%2Fwhat%2Dis%2Dagentic%2Dai%2Dgovernance&amp;rut=5d4db084e62c6c2e2cb48d5757216a4cec46723364920b61b0aee191dbd0d10d">Agentic <b>AI</b> <b>governance</b> is the structured management of delegated authority in autonomous <b>AI</b> systems that plan and execute actions on behalf of an organization. It sets clear boundaries on what <b>agents</b> can access and perform at runtime. <b>Governance</b> extends beyond model alignment, compliance, or monitoring by establishing explicit oversight and accountability for <b>agent</b> behavior. Why is agentic <b>AI</b> ...</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.ibm.com%2Fthink%2Finsights%2Fai%2Dagent%2Dgovernance&amp;rut=24cb1d0dad6b13be5958aa66ca6f7239444c41c25ca335b4df724ed15fa25b6a">AI agent governance: Big challenges, big opportunities - IBM</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.ibm.com%2Fthink%2Finsights%2Fai%2Dagent%2Dgovernance&amp;rut=24cb1d0dad6b13be5958aa66ca6f7239444c41c25ca335b4df724ed15fa25b6a">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/www.ibm.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.ibm.com%2Fthink%2Finsights%2Fai%2Dagent%2Dgovernance&amp;rut=24cb1d0dad6b13be5958aa66ca6f7239444c41c25ca335b4df724ed15fa25b6a">
+                            www.ibm.com/think/insights/ai-agent-governance
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.ibm.com%2Fthink%2Finsights%2Fai%2Dagent%2Dgovernance&amp;rut=24cb1d0dad6b13be5958aa66ca6f7239444c41c25ca335b4df724ed15fa25b6a">Artificial intelligence <b>governance</b> refers to the processes, standards and guardrails that help ensure <b>AI</b> systems and tools are safe and ethical. <b>AI</b> <b>governance</b> frameworks direct <b>AI</b> research, development and application to help ensure safety, fairness and respect for human rights. When it comes to <b>agents</b>, <b>governance</b> frameworks will need to be updated to take the autonomy of <b>agents</b> into account ...</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.cloudfuze.com%2Fai%2Dagent%2Dgovernance%2F&amp;rut=d4cfb31f76864b4bda3604588f83915aec91595714599592b5f6fb7e77605bea">AI Agent Governance: Enterprise Guide and Best Practices</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.cloudfuze.com%2Fai%2Dagent%2Dgovernance%2F&amp;rut=d4cfb31f76864b4bda3604588f83915aec91595714599592b5f6fb7e77605bea">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/www.cloudfuze.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.cloudfuze.com%2Fai%2Dagent%2Dgovernance%2F&amp;rut=d4cfb31f76864b4bda3604588f83915aec91595714599592b5f6fb7e77605bea">
+                            www.cloudfuze.com/ai-agent-governance/
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.cloudfuze.com%2Fai%2Dagent%2Dgovernance%2F&amp;rut=d4cfb31f76864b4bda3604588f83915aec91595714599592b5f6fb7e77605bea">Master <b>AI</b> <b>agent</b> <b>governance</b> with CloudFuze Manage for <b>agent</b> discovery, access controls, policy enforcement, and continuous monitoring.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Faiagentgovernance.org%2F&amp;rut=ce0684089282ee9481096d4ccfdee1bc8e505edc3b2734b2b8a3743db6ebad6c">AI Agent Governance Framework — aiagentgovernance.org</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Faiagentgovernance.org%2F&amp;rut=ce0684089282ee9481096d4ccfdee1bc8e505edc3b2734b2b8a3743db6ebad6c">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/aiagentgovernance.org.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Faiagentgovernance.org%2F&amp;rut=ce0684089282ee9481096d4ccfdee1bc8e505edc3b2734b2b8a3743db6ebad6c">
+                            aiagentgovernance.org
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Faiagentgovernance.org%2F&amp;rut=ce0684089282ee9481096d4ccfdee1bc8e505edc3b2734b2b8a3743db6ebad6c"><b>AI</b> <b>Agent</b> <b>Governance</b> Framework The definitive overview: nine design principles, phase-gated lifecycle, human oversight model, behavioral failure taxonomy, and a five-level maturity model.</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fagent%2Dgovernance%2Dtoolkit&amp;rut=04cdab55ee2e49c05c44d38f550e1415a61f90f6259ba4e9ca08e3a09de52f19">GitHub - microsoft/agent-governance-toolkit: AI Agent Governance ...</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fagent%2Dgovernance%2Dtoolkit&amp;rut=04cdab55ee2e49c05c44d38f550e1415a61f90f6259ba4e9ca08e3a09de52f19">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/github.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fagent%2Dgovernance%2Dtoolkit&amp;rut=04cdab55ee2e49c05c44d38f550e1415a61f90f6259ba4e9ca08e3a09de52f19">
+                            github.com/microsoft/agent-governance-toolkit
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fgithub.com%2Fmicrosoft%2Fagent%2Dgovernance%2Dtoolkit&amp;rut=04cdab55ee2e49c05c44d38f550e1415a61f90f6259ba4e9ca08e3a09de52f19"><b>AI</b> <b>Agent</b> <b>Governance</b> Toolkit — Policy enforcement, zero-trust identity, execution sandboxing, and reliability engineering for autonomous <b>AI</b> <b>agents</b>. Covers 10/10 OWASP Agentic Top 10. - microsoft/age...</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmicrosoft.github.io%2Fagent%2Dgovernance%2Dtoolkit%2F&amp;rut=878fa7ee615037e5c28d4898183d9bd18e6e0838daa9b4bb3843dcdf321c73a0">Agent Governance Toolkit - Agent Governance Toolkit</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmicrosoft.github.io%2Fagent%2Dgovernance%2Dtoolkit%2F&amp;rut=878fa7ee615037e5c28d4898183d9bd18e6e0838daa9b4bb3843dcdf321c73a0">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/microsoft.github.io.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmicrosoft.github.io%2Fagent%2Dgovernance%2Dtoolkit%2F&amp;rut=878fa7ee615037e5c28d4898183d9bd18e6e0838daa9b4bb3843dcdf321c73a0">
+                            microsoft.github.io/agent-governance-toolkit/
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fmicrosoft.github.io%2Fagent%2Dgovernance%2Dtoolkit%2F&amp;rut=878fa7ee615037e5c28d4898183d9bd18e6e0838daa9b4bb3843dcdf321c73a0"><b>Governance</b>, trust, identity, and compliance for <b>AI</b> <b>agents</b></a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+              
+                <div class="result results_links results_links_deep web-result ">
+                  <div class="links_main links_deep result__body"> <!-- This is the visible part -->
+                    
+                      <h2 class="result__title">
+                        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.microsoft.com%2Finsidetrack%2Fblog%2Fgoverning%2Dai%2Dagents%2Dat%2Dscale%2Dlessons%2Dfrom%2Dour%2Djourney%2Dat%2Dmicrosoft%2F&amp;rut=f2e3bf907842641dcfeee72fa499ae881e7bcc82d01bdde01d1653ea8d2fe826">Governing AI agents at scale: Lessons from our journey at Microsoft</a>
+                      </h2>
+
+                    
+
+                    
+                      <div class="result__extras">
+                        <div class="result__extras__url">
+                          <span class="result__icon">
+                            <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.microsoft.com%2Finsidetrack%2Fblog%2Fgoverning%2Dai%2Dagents%2Dat%2Dscale%2Dlessons%2Dfrom%2Dour%2Djourney%2Dat%2Dmicrosoft%2F&amp;rut=f2e3bf907842641dcfeee72fa499ae881e7bcc82d01bdde01d1653ea8d2fe826">
+                              <img class="result__icon__img" width="16" height="16" alt="" src="//external-content.duckduckgo.com/ip3/www.microsoft.com.ico" name="i15" />
+                            </a>
+                          </span>
+                          <a class="result__url" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.microsoft.com%2Finsidetrack%2Fblog%2Fgoverning%2Dai%2Dagents%2Dat%2Dscale%2Dlessons%2Dfrom%2Dour%2Djourney%2Dat%2Dmicrosoft%2F&amp;rut=f2e3bf907842641dcfeee72fa499ae881e7bcc82d01bdde01d1653ea8d2fe826">
+                            www.microsoft.com/insidetrack/blog/governing-ai-agents-at-scale-lessons-from-our-journey-at-microsoft/
+                          </a>
+                          
+                        </div>
+                      </div>
+                    
+
+                    
+                      
+                        <a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.microsoft.com%2Finsidetrack%2Fblog%2Fgoverning%2Dai%2Dagents%2Dat%2Dscale%2Dlessons%2Dfrom%2Dour%2Djourney%2Dat%2Dmicrosoft%2F&amp;rut=f2e3bf907842641dcfeee72fa499ae881e7bcc82d01bdde01d1653ea8d2fe826">Approach <b>agent</b> <b>governance</b> with confidence with our guide, which walks you through practical steps that empower employees while maintaining your security and compliance. Governing <b>AI</b> <b>agents</b> at scale: Lessons from our journey at Microsoft</a>
+                      
+                    
+
+                    <div class="clear"></div>
+                  </div>
+                </div>
+              
+            
+
+            
+              
+              
+                <div class="nav-link">
+                  <form action="/html/" method="post">
+                    <input type="submit" class='btn btn--alt' value="Next" />
+                    <input type="hidden" name="q" value="AI agent governance" />
+                    <input type="hidden" name="s" value="10" />
+                    <input type="hidden" name="nextParams" value="" />
+                    <input type="hidden" name="v" value="l" />
+                    <input type="hidden" name="o" value="json" />
+                    <input type="hidden" name="dc" value="13" />
+                    <input type="hidden" name="api" value="d.js" />
+                    <input type="hidden" name="vqd" value="4-36479351436854942078928303161104617977" />
+
+                    
+                    
+                    
+                      <input name="kl" value="wt-wt" type="hidden" />
+                    
+                    
+                    
+                    
+                  </form>
+                </div>
+              
+            
+
+            <div class="feedback-btn">
+              <a rel="nofollow" href="//duckduckgo.com/feedback.html" target="_new">Feedback</a>
+            </div>
+            <div class="clear"></div>
+          </div>
+        </div>
+      </div> <!-- links wrapper //-->
+    
+  </div>
+
+  <div id="bottom_spacing2"></div>
+
+  
+    <img src="//duckduckgo.com/t/sl_h"/>
+  
+</body>
+</html>

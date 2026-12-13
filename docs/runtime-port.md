@@ -4,12 +4,29 @@ The core is written so it can run somewhere other than Node without being rewrit
 only worth something if the seams are real and tested, so here is exactly what a port has to
 implement, and what is still missing.
 
-Two ports, one idea: a single file binds a runtime, and everything else talks to the interface.
+Three ports, one idea: a single file binds a runtime, and everything else talks to the interface.
 
 | Port | Interface | Node implementation | Swap for |
 | --- | --- | --- | --- |
 | crypto | `src/crypto-port.js` | `src/adapters/crypto.node.js` | WebCrypto |
 | storage | `agent/storage.js` | `agent/storage.node.js` | memory, IndexedDB |
+| mail | `agent/mailer.js` (composes the message, owns no socket) | `agent/mailer.smtp.js` (net + tls) | `fetch` to a relay that accepts the same message |
+
+## The mail contract
+
+`createMailer` decides the transport and returns `{ configured, describe, send, from, fromName }`.
+`send({ to, subject, body, messageId })` resolves to `{ sent: true, transport, server, messageId,
+response, accepted, transcript, raw }` or throws with the server's own code and text.
+
+The message itself is composed in `agent/mailer.js` and is runtime-agnostic: it uses no `Buffer`,
+no `btoa` and no Node built-in, and `agent/text.js` does the UTF-8 to base64 work by hand so both
+runtimes produce identical bytes. A browser port replaces only the factory line inside `send()`
+with a `fetch` call to a relay, and everything above it (the tool, the gate, the ledger, the
+verification) stays exactly as it is.
+
+Note what a browser cannot do here: a browser cannot open a raw TCP socket, so a browser build
+cannot speak SMTP itself. It has to hand the composed message to an HTTP relay. That is a real
+difference from the Node build, and the README says so rather than implying the two are identical.
 
 ## The crypto contract
 

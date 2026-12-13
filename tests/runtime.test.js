@@ -80,7 +80,7 @@ module.exports = [
     }
   },
   {
-    name: 'RUNTIME - the agent layer touches the filesystem in one place and the network in two',
+    name: 'RUNTIME - the agent layer touches the filesystem in one place, and the network only where it is meant to',
     fn: async () => {
       const files = walk(AGENT);
       a.ok(files.length >= 8, 'the agent files are there');

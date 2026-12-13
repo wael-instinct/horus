@@ -1,10 +1,10 @@
-# HORUS v0.3
+# HORUS v0.4
 
-**One agent on top of an authority layer: it plans a task in Arabic or English, every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit. A grant you give once still holds tomorrow, and a registered task runs at its time with nobody at the keyboard.**
+**One agent on top of an authority layer: it plans a task in Arabic or English, searches the live web, sends real email, and every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit. A grant you give once still holds tomorrow, and a registered task runs at its time with nobody at the keyboard.**
 
 [العربية](README.ar.md) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [MIT](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 72 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 84 tests, all green.
 
 ## Run it in one command
 
@@ -18,6 +18,8 @@ That is the whole flow, in your terminal: a plan, a real approval prompt, an app
 
 ```
 $ node agent/cli.js "search for AI agent governance, write a report and email it to demo@example.com"
+search: duckduckgo - the live web, no key needed
+mail: a file in outbox - nothing is actually sent. Set HORUS_SMTP_HOST to send for real
 mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
 request: search for AI agent governance, write a report and email it to demo@example.com
 
@@ -25,7 +27,7 @@ stage 1: gather sources
 plan (1 step):
   1. web.search  R0 · approval: none · why: gather sources about the request before writing anything
 executing through the gateway:
-  [1/1] web.search  OK (V1) — 3 sources
+  [1/1] web.search  OK (V1) — 5 sources
 
 stage 2: write and act
 plan (2 steps):
@@ -37,25 +39,29 @@ the agent wants to do this as you:
 action: email.send   (R3 · explicit approval)
   to: demo@example.com
   subject: Summary: AI agent governance
-  body: Hello, Here is the summary you asked for: ...
+  body: Hello, Here is the summary you asked for: search for AI agent governance, write a report and email it to demo@example.com Key points: - Govern and secure AI agents AI agents across the organization - Cloud ... — Explore best practices for …
 why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
 nothing has run. your answer decides: yes runs it, no is recorded and stops the task.
-approve? [y/N] y
-  approval recorded: apr-6e65b4be49bac2cb (channel: cli)
+approve? [y/N] 
+y
+  approval recorded: apr-cff41f74bc83f082 (channel: cli)
 executing through the gateway:
-  [1/2] files.write  OK (V4) — runs/run-969f0e6b/report.md (2042 bytes)
-  [2/2] email.send  OK (V4) — to demo@example.com · msg-4a447cb74512 (a file in outbox, no network)
+  [1/2] files.write  OK (V4) — runs/run-279f9de0/report.md (2672 bytes)
+  [2/2] email.send  OK (V4) — to demo@example.com · msg-ea769f3f99707a50 (a file in outbox, no network)
 
 status: COMPLETED · done
 
-ledger: 30 events · chain ok · head 06d61bd048eeba3b
-ledger exported: .horus-workspace/runs/run-969f0e6b/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace/runs/run-969f0e6b/ledger.json
+ledger: 30 events · chain ok · head a450aecda45b9233
+persisted ledger: .horus-workspace-live/state/ledger.jsonl - one chain across every run
+ledger exported: .horus-workspace-live/runs/run-279f9de0/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-live/runs/run-279f9de0/ledger.json
 ```
 
-The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt), and all three are reproducible (`bash docs/run-automation.sh`, `bash docs/run-daemon.sh`).
+The first two lines say where the search goes and whether the mail really leaves: here the search is the live web and the mail is a file, because no SMTP server is configured. That is the default, and the run says so instead of implying a delivery.
+
+The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 72 passed, 0 failed
+node tests/run.js            # 84 passed, 0 failed
 node src/cli-demo.js         # the core alone, no agent
 node examples/quickstart.js  # the smallest run that shows the gate, the refusal and the ledger
 ```
@@ -77,12 +83,72 @@ The first line of the output says which mode is running. With no key, the script
 
 That is not the only limit. Also true today, and stated here rather than discovered later:
 
-- **The email tool does not send over the network.** It writes a real RFC 5322 message to `outbox/` in the workspace and reports `transport: 'file'`. Sending for real needs a relay this version does not ship.
-- **The default search is a bundled sample index**, `agent/corpus.json`, so the whole flow runs with no network and no key. Set `HORUS_SEARCH_URL` to search a real endpoint you host. The URLs in the sample index are not real pages.
+- **The mail is SMTP with a username and a password from the environment.** No OAuth, no Gmail or Microsoft Graph API, no DKIM signing, no bounce handling and no retry: if the server refuses a message, the step fails and the run says so. A Gmail account with two-factor authentication needs an app password, not the account password. With no `HORUS_SMTP_HOST` set, the message is written to `outbox/` and the result says `sent:false` - a file is not a delivery.
+- **The live search reads DuckDuckGo's HTML.** No key, no account, and the results are real, but the page is somebody else's markup: if they change it or rate-limit the request, the search throws `SEARCH_UNPARSEABLE` rather than pretending the world is empty. `HORUS_SEARCH_KEY` with Brave is the stable path, and `HORUS_SEARCH_URL` points it at an endpoint you host. The library default stays the bundled sample index in `agent/corpus.json`, whose URLs are not real pages, so tests never need the network.
 - **The daemon is one foreground process.** `./horus daemon` stays up and fires what is due, and a task whose time passed while it was down runs once on the next start. But there is no service file, no supervision, no cron integration and no second daemon: if the process is not running, nothing fires on time.
 - **The persisted state is a file on this machine.** `state/grants.json` and `state/ledger.jsonl` survive the process, not the disk. Nothing signs the files individually and nothing replicates them; back them up or lose them.
 - **The hash chain is unkeyed.** It catches an edit anywhere in the history, including an edit made in an earlier run, and a chain that no longer verifies refuses every further append. It does not stop someone who has write access to the file and rewrites the whole thing from scratch: the chain has no secret in it. Signing each event is a later step, and the README will say so when it exists.
 - **The authority object belongs to the human at the terminal**, and the daemon holds the same object the CLI builds. In one process the kernel cannot verify that it came from a person, so "unattended" means "the standing grant decided", not "someone was watching". That is the same limit as above, seen from the other side.
+
+## What v0.4 adds: the tools reach the world
+
+v0.2 and v0.3 made the agent trustworthy and durable. They did not make it useful: the search read a bundled sample file and the email wrote a message into a folder. This round gives both tools a real far end, behind the same gate, with the same ledger.
+
+### The search leaves the machine
+
+Four providers behind one `web.search`, and the tool says which one ran:
+
+| Provider | Key | What it is |
+| --- | --- | --- |
+| `duckduckgo` | none | the live web, read from DuckDuckGo's HTML results page. The command line default |
+| `brave` | `HORUS_SEARCH_KEY` | the live web through the Brave Search API. Stable, and free to leave unset |
+| `http` | none | your own endpoint at `HORUS_SEARCH_URL`, answering `{"results":[{"title","url","snippet"}]}` |
+| `offline` | none | `agent/corpus.json`, the bundled sample index. The library default, so tests never need a network |
+
+```
+search: duckduckgo - the live web, no key needed
+```
+
+The parser is tested against a page captured from a real DuckDuckGo response (`tests/fixtures/ddg-results.html`), not against a hand-written sample: it unwraps the `uddg=` redirect, drops the ad clicks, and decodes the entities. A page that returns nothing parseable throws `SEARCH_UNPARSEABLE`; only a page that says it found nothing returns an empty list. A search that silently returned nothing would look like an empty world instead of a broken pipe.
+
+### The email really leaves
+
+`agent/mailer.smtp.js` is a small SMTP client on `net` and `tls`, with no dependency: greeting, `EHLO`, `STARTTLS` when the server offers it, `EHLO` again, `AUTH PLAIN` or `AUTH LOGIN`, `MAIL FROM`, `RCPT TO`, `DATA` with dot-stuffing, `QUIT`. The result carries the server's own acceptance line, and the exact bytes are kept at `outbox/sent/<id>.eml` for the audit.
+
+```
+mail: real SMTP via smtp.ethereal.email:587 - the message really leaves this machine
+...
+  [2/2] email.send  OK (V4) — to you@example.com · msg-20a4523ac391c555 · the server accepted it: 250 Accepted [STATUS=new MSGID=...]
+```
+
+Arabic survives the wire: a non-ASCII subject becomes an RFC 2047 encoded word and the body is base64 with a declared UTF-8 charset, and [docs/run-smtp.txt](docs/run-smtp.txt) opens the delivered message on the server to show the Arabic subject arriving intact. A newline in a subject cannot become a header, and a test proves it.
+
+The password is read from the environment, used in one function, and never logged, never put in a result, never written to the ledger. Three tests assert that the password is absent from the result, the transcript, the terminal output and the whole chain, while the test server confirms the login really arrived.
+
+With no server configured the tool keeps working offline, writes the message to `outbox/`, and the result says `sent: false`. A file is not a delivery, and the terminal never says one happened.
+
+### Configuration
+
+```bash
+# search (any one; the CLI default is duckduckgo with no key)
+export HORUS_SEARCH_PROVIDER=duckduckgo   # or brave, http, offline
+export HORUS_SEARCH_KEY=...               # Brave Search API key
+export HORUS_SEARCH_URL=https://...       # your own endpoint
+
+# mail (all optional; without them the message is written to outbox and not sent)
+export HORUS_SMTP_HOST=smtp.example.com
+export HORUS_SMTP_PORT=587                # 465 with HORUS_SMTP_SECURE=1
+export HORUS_SMTP_USER=...
+export HORUS_SMTP_PASS=...                # never stored, never logged, never in the ledger
+export HORUS_MAIL_FROM=you@example.com
+export HORUS_MAIL_FROM_NAME="Your Name"   # optional
+```
+
+`--search-provider offline` and `--mail file` force the offline paths, which is what the demo and the tests use.
+
+### What this round did not build
+
+No OAuth, so no Gmail or Microsoft Graph API and a two-factor Gmail account needs an app password. No DKIM signing, so a strict receiver may file the message as spam. No attachments, no retry queue, no bounce handling: a refused message fails the step and the run says so. One recipient per message. The search has no result cache and no per-domain policy, and a change to DuckDuckGo's markup turns into a thrown error rather than a quiet empty answer.
 
 ## What v0.3 adds: what survives the process, and a scheduler that fires
 
@@ -190,10 +256,10 @@ There is no second path to a tool. The agent never calls a handler: only the Exe
 
 | Action | Risk | Approval | Verification | What it does |
 | --- | --- | --- | --- | --- |
-| `web.search` | R0 | none | V1 shape | searches the bundled index, or your endpoint |
+| `web.search` | R0 | none | V1 shape | searches the live web (DuckDuckGo by default), or Brave with your key, or your own endpoint, or the bundled sample index |
 | `files.read` | R0 | none | V1 shape | reads a file inside the workspace |
 | `files.write` | R1 | policy | V2 data validity (reads the file back and compares) | writes inside `runs/<run-id>/` |
-| `email.send` | R3 | **explicit human approval** | V4 security review | writes the message to `outbox/` |
+| `email.send` | R3 | **explicit human approval** | V4 security review | sends over SMTP for real, or writes the message to `outbox/` when no server is configured, and says which |
 
 The risk level is the tool's own registration, so nothing the planner says can lower it. Adding a fifth tool is the extension point, in four steps:
 
@@ -257,7 +323,7 @@ Edit one record in that export and the check fails with `hash_mismatch` at the e
 
 ## The core is runtime-agnostic by design
 
-Nothing under `src/` imports a Node built-in. Hashing, random ids and Ed25519 signing go through `src/crypto-port.js`, whose Node implementation is one file, `src/adapters/crypto.node.js`; a browser build replaces that one require with WebCrypto. File access and persistence in the agent layer go through `agent/storage.js` the same way, so a browser build can swap memory or IndexedDB in. Two tests read the source and fail if a Node built-in appears anywhere else.
+Nothing under `src/` imports a Node built-in. Hashing, random ids and Ed25519 signing go through `src/crypto-port.js`, whose Node implementation is one file, `src/adapters/crypto.node.js`; a browser build replaces that one require with WebCrypto. File access and persistence in the agent layer go through `agent/storage.js` the same way, so a browser build can swap memory or IndexedDB in. The mail seam follows the same rule: `agent/mailer.js` composes the message and owns no socket, and the one file that opens one, `agent/mailer.smtp.js`, is what a browser build swaps for a fetch call to a relay. Three tests read the source and fail if a Node built-in, a socket or a network call appears anywhere else.
 
 **A browser build and a Pi Browser build are a next step, not something that exists today.** This repository does not run in a browser, does not integrate with Pi, and the core knows nothing about a blockchain: no chain client, no wallet, no Pi code, and a test that fails if any appears. `docs/runtime-port.md` is the contract a browser port has to satisfy, including the one honest problem with it (WebCrypto is promise-based and the port is synchronous).
 
@@ -340,12 +406,13 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (72 in total)
+## The other tests (84 in total)
 
 - **PERSIST (4)**: a grant created in one process still holds in the next one, with its scope, conditions, budget, spent uses and expiry, and still covers the step it names; the ledger is one chain across two runs and the second run's export carries the first; an edit in an earlier run is caught at its sequence number and the next start refuses to append; two processes appending 20 events each produce 40 events in one contiguous chain.
 - **SCHEDULE (5)**: a task fires at its time with nobody at the keyboard and the console says what ran; a scheduled run queues the step outside its grant instead of blocking, and never asks a person a question; a task whose time passed while the daemon was down runs exactly once on the next start; a run interrupted by a dead daemon is reported and never silently repeated; register, list and remove survive the process, and a time is parsed rather than guessed.
 - **AGENT (14)**: a full scripted task from plan to verified ledger; a `no` that stops the task and leaves no message; Arabic output in Arabic and English in English with the identical machine structure; a refusal in the request's language with an English code; no tool outside the gateway; the model used only with a key and the key never in the ledger or the output; a model proposing an unknown action refused by the kernel; the registry as the extension point; an unattended run under a grant; a breached condition refusing (ceiling, target, expiry); a grant that an agent cannot create, cannot cover R4, and cannot be written without an expiry; a request with no recipient; the schedule time computed; an edited export failing its own check.
-- **RUNTIME (5)**: the core reaches no Node built-in and the crypto port is the only binding; the signing key and the port are reachable from exactly the right files; the agent touches the filesystem in one file and the network in two; nothing knows a blockchain exists; the package stays dependency-free.
+- **TOOLS (12)**: the search parser reads a page captured from a real DuckDuckGo response, unwraps the redirect links and drops the ads; a page with nothing parseable throws instead of reporting an empty world; Brave sends the key in a header and never echoes it; the library default stays offline and the command line default is the live web; an Arabic subject is encoded as an RFC 2047 word, the body decodes back byte for byte, and a newline in a subject cannot become a header; a real SMTP server receives the message and the ledger records it; AUTH PLAIN logs in for real and the password never reaches the result, the transcript or the ledger; a refused recipient fails the step and nothing is reported as sent; STARTTLS is taken when offered, with EHLO again after the upgrade; with no server the result says `sent:false`; and the network seam is three files while the core still reaches none of it.
+- **RUNTIME (5)**: the core reaches no Node built-in and the crypto port is the only binding; the signing key and the port are reachable from exactly the right files; the agent touches the filesystem in one file and the network only where it is meant to; nothing knows a blockchain exists; the package stays dependency-free.
 - **INTENT**: a request in Arabic and its English pair produce the same plan, archiving is understood in both languages and stays R2, an unknown request fails closed with `NO_STEPS`, and an English request walks the full path from the R3 gate to `COMPLETED`.
 - **CAPSULE / RISK / STATE**: every section-4 field exists with the right type; the table maps each level to an approval and a verification; R4 is refused; the model cannot lower a level; task states advance in order and terminal states stay terminal.
 - **VERIFICATION**: V1, V2, V3 and V4 run at the level the table assigns, and an R2 action with no independent source fails instead of passing quietly.
@@ -360,8 +427,9 @@ Say it plainly, because a security tool that oversells itself is worse than none
 - **The gate, the key and the idempotency store are one in-memory process.** This is a prototype, not a production security boundary.
 - **The scripted planner is rules, not understanding.** It matches Arabic and English keywords; wording outside the closed vocabulary maps to no steps and the task fails with `NO_STEPS`. It is a stand-in for a model, and the model mode is the real one.
 - **No database.** The state is files in `state/`, and it is the only copy: no Postgres, no Redis, no replication, no backup.
-- **The email tool does not send.** It writes the message to `outbox/`. No SMTP, no relay, no provider.
-- **The default search is a bundled sample index.** Not a search engine, and its URLs are not real pages.
+- **The mail is SMTP, not a mail provider API.** A username and password in the environment, one recipient per message, no attachments, no DKIM, no retry and no bounce handling. No OAuth, so a two-factor Gmail account needs an app password.
+- **The live search depends on someone else's page.** DuckDuckGo's HTML today, and a change there is a thrown error rather than a quiet empty result. Brave with a key is the stable path.
+- **The library default search is a bundled sample index.** Not a search engine, and its URLs are not real pages; the command line uses the live web and says so on its first line.
 - **The daemon is one process on one machine.** No service file, no supervision, no cron integration, no second daemon: if it is down, a task runs late on the next start and not before.
 - **The chain is unkeyed.** It catches an edit anywhere in the history and refuses to append to a broken chain, but it does not stop someone who rewrites the whole file from scratch, and nothing signs the events individually yet.
 - **A standing grant is a file on disk.** It survives the process, not the disk, and anyone who can write the workspace can write it. The kernel refuses a grant the chain does not know about, and the chain is the same file family, so this is tamper evidence, not tamper proofing.
@@ -389,7 +457,10 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `agent/planner.js` | two planners behind one interface: scripted rules and your model |
 | `agent/model.js` | the OpenAI-compatible client, key from the environment, never stored |
 | `agent/tools.js` | the four tools and the extension point |
-| `agent/search.js` + `agent/corpus.json` | the search transport: offline sample index, or your endpoint |
+| `agent/search.js` + `agent/corpus.json` | the search transport: the live web (DuckDuckGo, Brave), your endpoint, or the offline sample index |
+| `agent/mailer.js` | the mail seam: composes the RFC 5322 message, picks the transport, and holds no socket |
+| `agent/mailer.smtp.js` | the SMTP client on `net` and `tls`: STARTTLS, AUTH, dot-stuffing, the server's own reply |
+| `agent/text.js` | the small runtime-agnostic text helpers the search and the mail share (entities, base64) |
 | `agent/report.js` | the report and the email body, in the request's language |
 | `agent/approval.js` | the terminal prompt, and a scripted channel for the tests |
 | `agent/queue.js` | the approval queue: what waits for a human, in a JSON file |
@@ -413,10 +484,10 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `src/orchestrator.js` | runs the plan through the gateway only, and holds no key and no tool |
 | `src/pipeline.js` | the wiring and the task state machine |
 | `examples/quickstart.js` | the smallest runnable example: gate, approval, refusal, ledger |
-| `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-automation.txt`, `docs/run-daemon.txt` | real console output: both languages, the automation walkthrough, and the daemon firing a task |
+| `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-live-search.txt`, `docs/run-smtp.txt`, `docs/run-automation.txt`, `docs/run-daemon.txt` | real console output: both languages, the live search, a real SMTP delivery opened on the server, the automation walkthrough, and the daemon firing a task |
 | `docs/runtime-port.md` | what a browser port has to implement |
 | `docs/demo.html` | the single-file Arabic demo page, live at https://wael-instinct.github.io/horus/demo.html |
-| `tests/` | the 72 tests, with a runner that needs nothing |
+| `tests/` | the 84 tests, with a runner that needs nothing, and a real SMTP server for the mail tests |
 
 ## Contributing
 

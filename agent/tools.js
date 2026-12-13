@@ -1,5 +1,7 @@
 'use strict';
-// The four tools the agent is allowed to use, each registered with its risk level.
+// The four tools the agent is allowed to use, each registered with its risk level. Two of them
+// reach the world: web.search reads the live web, email.send hands a message to a real SMTP server.
+// Both keep their risk level and go through the same gate.
 //
 // This file is the extension point. To add a fifth tool:
 //   1. write a definition { action, riskLevel, description, params, handler, verify? } and add it
@@ -14,6 +16,7 @@
 // with the ticket it mints after all six checks pass. A structural test pins that.
 const storage = require('./storage');
 const { createToolRegistry } = require('../src/registry');
+const { composeMessage } = require('./mailer');
 const port = require('../src/crypto-port');
 
 const RUN_SPACE = 'runs';
@@ -50,6 +53,7 @@ function resolveInside(root, relative, opts) {
 function buildTools(opts) {
   const options = opts || {};
   const search = options.search;
+  const mailer = options.mailer;
 
   return [
     {
@@ -110,43 +114,78 @@ function buildTools(opts) {
         subject: { type: 'string', required: true, maxLength: 200 },
         body: { type: 'string', required: true, maxLength: 20000 }
       },
-      handler: (p) => {
-        // No SMTP, no network: v0.2 writes a real RFC 5322 message to the outbox so the step is
-        // observable and testable, and says so. Sending for real needs a relay this version does
-        // not ship, and the README says that instead of pretending otherwise.
+      handler: async (p) => {
+        // Two transports behind one tool, and the result says which one ran. With SMTP configured
+        // the message really leaves, and the server's own acceptance line comes back with it. With
+        // no server the message is written to outbox/ and the result says sent:false, because a
+        // file in a folder is not a delivery and must never be reported as one.
+        const messageId = 'msg-' + port.randomHex(8);
+        const bytes = byteLength(p.body);
+        if (mailer.configured()) {
+          const sent = await mailer.send({ to: p.to, subject: p.subject, body: p.body, messageId });
+          const dir = storage.resolve(options.workspace, 'outbox/sent');
+          storage.mkdirp(dir);
+          storage.writeText(storage.resolve(dir, messageId + '.eml'), sent.raw);
+          return {
+            ok: true,
+            data: {
+              sent: true,
+              transport: 'smtp',
+              server: sent.server,
+              messageId,
+              to: p.to,
+              subject: p.subject,
+              bytes,
+              accepted: sent.accepted,
+              response: sent.response,
+              transcript: sent.transcript,
+              path: 'outbox/sent/' + messageId + '.eml'
+            }
+          };
+        }
+        const composed = composeMessage({
+          from: mailer.from || 'horus@localhost',
+          fromName: mailer.fromName || undefined,
+          to: p.to,
+          subject: p.subject,
+          body: p.body,
+          messageId
+        });
         const dir = storage.resolve(options.workspace, 'outbox');
         storage.mkdirp(dir);
-        const messageId = 'msg-' + port.randomHex(6);
-        const eml = [
-          'From: the user (via HORUS)',
-          'To: ' + p.to,
-          'Subject: ' + p.subject,
-          'Message-ID: <' + messageId + '@horus.local>',
-          'Date: ' + new Date().toUTCString(),
-          'MIME-Version: 1.0',
-          'Content-Type: text/plain; charset=utf-8',
-          '',
-          p.body
-        ].join('\r\n');
-        storage.writeText(storage.resolve(dir, messageId + '.eml'), eml);
+        storage.writeText(storage.resolve(dir, messageId + '.eml'), composed.raw);
         return {
           ok: true,
           data: {
+            sent: false,
+            transport: 'file',
             messageId,
             to: p.to,
             subject: p.subject,
-            bytes: byteLength(p.body),
-            transport: 'file',
-            path: 'outbox/' + messageId + '.eml'
+            bytes,
+            path: 'outbox/' + messageId + '.eml',
+            note: 'no SMTP server is configured, so this message was written to the outbox and not sent'
           }
         };
       },
+      // V2 data validity: the message has to be on disk, and a claimed delivery has to carry the
+      // server's acceptance line. A transport that reported nothing accepted fails here.
       verify: (result) => {
-        const id = result && result.data && result.data.messageId;
-        if (!id) return { passed: false, detail: 'no message id in the result' };
-        const abs = storage.resolve(options.workspace, 'outbox/' + id + '.eml');
-        const here = storage.exists(abs);
-        return { passed: here, detail: here ? 'the message is on disk in the outbox' : 'the message is not on disk' };
+        const data = (result && result.data) || null;
+        if (!data || !data.messageId) return { passed: false, detail: 'no message id in the result' };
+        if (!data.path) return { passed: false, detail: 'the result does not say where the message went' };
+        const abs = storage.resolve(options.workspace, data.path);
+        if (!storage.exists(abs)) return { passed: false, detail: 'no copy of the message is on disk' };
+        if (data.transport === 'smtp') {
+          const accepted = data.sent === true && /^2\d\d/.test(String(data.response || ''));
+          return {
+            passed: accepted,
+            detail: accepted
+              ? 'the server accepted the message: ' + String(data.response).slice(0, 90)
+              : 'the transport did not report an accepted message'
+          };
+        }
+        return { passed: data.sent === false, detail: 'no server configured: the message is on disk in the outbox and was not sent' };
       }
     }
   ];
@@ -156,6 +195,7 @@ function createAgentTools(opts) {
   const options = opts || {};
   if (!options.workspace) throw new Error('createAgentTools: workspace required');
   if (!options.search) throw new Error('createAgentTools: a search transport required');
+  if (!options.mailer) throw new Error('createAgentTools: a mail transport required');
   const workspace = storage.resolve(options.workspace, '.');
   storage.mkdirp(storage.resolve(workspace, RUN_SPACE));
   const registry = createToolRegistry();

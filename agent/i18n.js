@@ -109,6 +109,28 @@ const STRINGS = {
   results_found_two: { ar: 'مصدرين', en: '2 sources' },
   wrote_file: { ar: '{path} ({bytes} بايت)', en: '{path} ({bytes} bytes)' },
   sent_mail: { ar: 'إلى {to} · {messageId} (ملف في outbox، مفيش شبكة)', en: 'to {to} · {messageId} (a file in outbox, no network)' },
+  sent_mail_smtp: {
+    ar: 'إلى {to} · {messageId} · الخادم قبل الرسالة: {server}',
+    en: 'to {to} · {messageId} · the server accepted it: {server}'
+  },
+  search_line: { ar: 'البحث: {provider} — {detail}', en: 'search: {provider} - {detail}' },
+  search_detail_live: { ar: 'الويب الحقيقي، من غير أي مفتاح', en: 'the live web, no key needed' },
+  search_detail_key: { ar: 'الويب الحقيقي بمفتاحك', en: 'the live web, with your key' },
+  search_detail_endpoint: { ar: 'نقطة بحث خاصة بك', en: 'your own search endpoint' },
+  search_detail_sample: { ar: 'فهرس العينة المرفق — مفيش شبكة', en: 'the bundled sample index - no network' },
+  mail_line: { ar: 'البريد: {detail}', en: 'mail: {detail}' },
+  mail_detail_smtp: {
+    ar: 'SMTP حقيقي عبر {server} — الرسالة بتسيب الجهاز فعلاً',
+    en: 'real SMTP via {server} - the message really leaves this machine'
+  },
+  mail_detail_file: {
+    ar: 'ملف في outbox — مفيش إرسال فعلي. اضبط HORUS_SMTP_HOST عشان يبعت بجد',
+    en: 'a file in outbox - nothing is actually sent. Set HORUS_SMTP_HOST to send for real'
+  },
+  search_provider_unknown: {
+    ar: 'مزوّد بحث غير معروف: {provider} (المتاح: offline, duckduckgo, brave, http)',
+    en: 'unknown search provider: {provider} (available: offline, duckduckgo, brave, http)'
+  },
   read_file: { ar: '{path} ({bytes} بايت)', en: '{path} ({bytes} bytes)' },
   done_ok: { ar: 'تم', en: 'OK' },
   done_fail: { ar: 'فشل', en: 'FAILED' },
@@ -178,7 +200,7 @@ const STRINGS = {
   daemon_stop: { ar: 'الديمون وقف.', en: 'daemon stopped.' },
   daemon_nothing_due: { ar: 'مفيش حاجة معادها جه.', en: 'nothing is due.' },
   daemon_rescheduled: { ar: '  هتتكرر بكرة: {id} · {at}', en: '  repeats: {id} · {at}' },
-  help_title: { ar: 'HORUS v0.3 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.3 - one agent on top of a gate it cannot open by itself.' }
+  help_title: { ar: 'HORUS v0.4 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.4 - one agent on top of a gate it cannot open by itself.' }
 };
 
 const APPROVAL_WORDS = {

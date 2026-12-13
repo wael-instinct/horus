@@ -1,0 +1,104 @@
+smtp test account: t2kis3eiw3kh2rxu@ethereal.email at smtp.ethereal.email:587 (Ethereal, a mail sink)
+
+search: duckduckgo - the live web, no key needed
+mail: real SMTP via smtp.ethereal.email:587 - the message really leaves this machine
+mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
+request: search for AI agent governance, write a report and email it to t2kis3eiw3kh2rxu@ethereal.email
+
+stage 1: gather sources
+plan (1 step):
+  1. web.search  R0 · approval: none · why: gather sources about the request before writing anything
+executing through the gateway:
+  [1/1] web.search  OK (V1) — 5 sources
+
+stage 2: write and act
+plan (2 steps):
+  1. files.write  R1 · approval: policy · why: save the report inside the task space, not outside it
+  2. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
+
+--- APPROVAL REQUIRED ---
+the agent wants to do this as you:
+action: email.send   (R3 · explicit approval)
+  to: t2kis3eiw3kh2rxu@ethereal.email
+  subject: Summary: AI agent governance
+  body: Hello, Here is the summary you asked for: search for AI agent governance, write a report and email it to t2kis3eiw3kh2rxu@ethereal.email Key points: - Govern and secure AI agents AI agents across the organization - Cloud ... — Explore best…
+why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
+nothing has run. your answer decides: yes runs it, no is recorded and stops the task.
+approve? [y/N] 
+y
+  approval recorded: apr-fb90f9bfae4c4109 (channel: cli)
+executing through the gateway:
+  [1/2] files.write  OK (V4) — runs/run-d209d450/report.md (3227 bytes)
+  [2/2] email.send  OK (V4) — to t2kis3eiw3kh2rxu@ethereal.email · msg-2d5a1ab7d9d4d8c9 · the server accepted it: 250 Accepted [STATUS=new MSGID=ax7rfqsKMKzyS1dvax7rgSxbOEvqDS85AAAAAYP7XacvZad6F4Aa0.kLsZQ]
+
+status: COMPLETED · done
+
+ledger: 30 events · chain ok · head 992d1301f91e5b7e
+persisted ledger: .horus-workspace-smtp/state/ledger.jsonl - one chain across every run
+ledger exported: .horus-workspace-smtp/runs/run-d209d450/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-smtp/runs/run-d209d450/ledger.json
+
+=== the message on the server, opened by the id the server itself gave back
+https://ethereal.email/message/ax7rfqsKMKzyS1dvax7rgSxbOEvqDS85AAAAAYP7XacvZad6F4Aa0.kLsZQ
+subject as the server holds it: Summary: AI agent governance | Ethereal Email
+
+=== the same thing in Arabic: the subject and the body have to survive the wire
+البحث: duckduckgo — الويب الحقيقي، من غير أي مفتاح
+البريد: SMTP حقيقي عبر smtp.ethereal.email:587 — الرسالة بتسيب الجهاز فعلاً
+الوضع: SCRIPTED — مخطط حتمي بالقواعد، من غير أي مفتاح نموذج (ده الوضع الافتراضي لما مفيش مفتاح)
+الطلب: ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ t2kis3eiw3kh2rxu@ethereal.email
+
+المرحلة 1: جمع المصادر
+الخطة (خطوة واحدة):
+  1. web.search  R0 · الموافقة: مش محتاجة · ليه: نجمع مصادر عن الطلب قبل ما نكتب أي حاجة
+التنفيذ من خلال بوابة التنفيذ:
+  [1/1] web.search  تم (V1) — 5 مصادر
+
+المرحلة 2: التقرير والتنفيذ
+الخطة (2 خطوات):
+  1. files.write  R1 · الموافقة: السياسة بتسمح · ليه: نحفظ التقرير جوه مساحة المهمة، مش برّاها
+  2. email.send  R3 · الموافقة: موافقة صريحة منك · ليه: الطلب بيقول ابعت النتيجة للمستلم، والإرسال باسمك محتاج موافقتك
+
+--- مطلوب موافقة بشرية ---
+الوكيل عايز يعمل الخطوة دي باسمك:
+الإجراء: email.send   (R3 · موافقة صريحة منك)
+  to: t2kis3eiw3kh2rxu@ethereal.email
+  subject: ملخص: حوكمة وكلاء الذكاء الاصطناعي
+  body: أهلاً، ده ملخص الطلب: ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ t2kis3eiw3kh2rxu@ethereal.email أهم النقط: - حوكمة وكلاء الذكاء الاصطناعي: تحديات كبيرة وفرص واعدة | Ibm — وهذا يطرح تحديات جديدة أمام حوكمة الذكاء الاصطناعي.…
+ليه: الطلب بيقول ابعت النتيجة للمستلم، والإرسال باسمك محتاج موافقتك
+مفيش حاجة اتنفذت لحد ما تقول أيوه. الرفض بيتسجل في السجل والمهمة بتقف.
+موافق؟ [y/N] 
+y
+  الموافقة اتسجلت: apr-74eaef1eb5d4f935 (القناة: cli)
+التنفيذ من خلال بوابة التنفيذ:
+  [1/2] files.write  تم (V4) — runs/run-1b1ea177/report.md (3579 بايت)
+  [2/2] email.send  تم (V4) — إلى t2kis3eiw3kh2rxu@ethereal.email · msg-08d4f15713197617 · الخادم قبل الرسالة: 250 Accepted [STATUS=new MSGID=ax7rfqsKMKzyS1dvax7rhKX872eNevaEAAAAAnFsCmC35KBwWdZPWA3w-HE]
+
+الحالة: COMPLETED · خلصت
+
+السجل: 60 حدثاً · السلسلة سليمة · آخر تجزئة a44b5bbc81546511
+السجل المستمر: .horus-workspace-smtp/state/ledger.jsonl — سلسلة واحدة على كل التشغيلات
+نسخة من السجل: .horus-workspace-smtp/runs/run-1b1ea177/ledger.json — تحقق منها بـ: node agent/cli.js --verify-ledger .horus-workspace-smtp/runs/run-1b1ea177/ledger.json
+subject as the server holds it: ملخص: حوكمة وكلاء الذكاء الاصطناعي | Ethereal Email
+https://ethereal.email/message/ax7rfqsKMKzyS1dvax7rhKX872eNevaEAAAAAnFsCmC35KBwWdZPWA3w-HE
+
+=== the exact bytes that went on the wire (the copies the tool kept for the audit)
+--- msg-08d4f15713197617.eml
+From: t2kis3eiw3kh2rxu@ethereal.email
+To: t2kis3eiw3kh2rxu@ethereal.email
+Subject: =?UTF-8?B?2YXZhNiu2LU6INit2YjZg9mF2Kkg2YjZg9mE2KfYoSDYp9mE2LDZg9in2KEg2KfZhNin2LXYt9mG2KfYudmK?=
+Date: Sun, 13 Dec 2026 19:01:22 GMT
+Message-ID: <msg-08d4f15713197617@ethereal.email>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+--- msg-2d5a1ab7d9d4d8c9.eml
+From: t2kis3eiw3kh2rxu@ethereal.email
+To: t2kis3eiw3kh2rxu@ethereal.email
+Subject: Summary: AI agent governance
+Date: Sun, 13 Dec 2026 19:01:19 GMT
+Message-ID: <msg-2d5a1ab7d9d4d8c9@ethereal.email>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+

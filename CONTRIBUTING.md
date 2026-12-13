@@ -8,12 +8,12 @@ Small repository, short rules. Read them before a pull request.
 node tests/run.js
 ```
 
-63 tests, no install, a couple of seconds. A pull request that leaves the suite red will not be merged, and a pull request that makes the suite green by deleting a test will be closed.
+84 tests, no install, a few seconds. A pull request that leaves the suite red will not be merged, and a pull request that makes the suite green by deleting a test will be closed.
 
 ## The rules that do not bend
 
 - **Zero dependencies.** Node builtins only. No dev dependencies, no build step, no transpiler. The `STRUCTURE` tests enforce this.
-- **No network in the core.** The gateway and the kernel must work on a phone with no connection. The tests check for `fetch`, `http`, `https` and `net` in `src/`. The only two files allowed to reach the network are `agent/model.js` (your model) and `agent/search.js` (your search endpoint), and `tests/runtime.test.js` pins that.
+- **No network in the core.** The gateway and the kernel must work on a phone with no connection. The tests check for `fetch`, `http`, `https` and `net` in `src/`. The only files allowed to reach the network are `agent/model.js` (your model), `agent/search.js` (the live search), and `agent/mailer.smtp.js` (the SMTP client); `tests/runtime.test.js` and `tests/tools.test.js` pin that, and nothing in `src/` may reach one at all.
 - **Keep the runtime ports.** Nothing under `src/` imports a Node built-in: hashing, ids and signing go through `src/crypto-port.js`, and the agent's files through `agent/storage.js`. If you need a new capability from the platform, add it to the port, not to the caller. See `docs/runtime-port.md`.
 - **A tool is a registration, not a special case.** A new tool goes into `agent/tools.js` with a level from the one table, a plan rule in `agent/planner.js`, and a test that it stops where its row says. Never give a tool its own approval path.
 - **A standing grant has limits or it does not exist.** Actions, conditions in the scope language, a budget, an expiry. Never R4. If a change lets a grant cover something without a condition, it will be rejected.

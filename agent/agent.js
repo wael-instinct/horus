@@ -13,6 +13,7 @@ const port = require('../src/crypto-port');
 const storage = require('./storage');
 const { createAgentTools } = require('./tools');
 const { createSearch } = require('./search');
+const { createMailer } = require('./mailer');
 const { createModelClient } = require('./model');
 const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
@@ -44,8 +45,9 @@ function createAgent(opts) {
   const env = options.env || (typeof process !== 'undefined' ? process.env : {});
   const workspace = storage.resolve(options.workspace || '.horus-workspace', '.');
   const search = options.search || createSearch({ env });
+  const mailer = options.mailer || createMailer({ env });
   const modelClient = options.model || createModelClient({ env });
-  const tools = createAgentTools({ workspace, search, extraTools: options.extraTools });
+  const tools = createAgentTools({ workspace, search, mailer, extraTools: options.extraTools });
   // v0.3 - what has to survive the process lives in <workspace>/state/. The core owns no
   // filesystem, so it is handed a journal and a grants store; this is where they are bound.
   const state = options.persist === false ? null : (options.state || statePaths(workspace));
@@ -140,7 +142,18 @@ function createAgent(opts) {
     }
     if (action === 'files.write') return t(lang, 'wrote_file', { path: data.path, bytes: data.bytes });
     if (action === 'files.read') return t(lang, 'read_file', { path: data.path, bytes: data.bytes });
-    if (action === 'email.send') return t(lang, 'sent_mail', { to: data.to, messageId: data.messageId });
+    if (action === 'email.send') {
+      // The line has to say which transport ran. "sent" next to a file in a folder would be a lie a
+      // person cannot check from the terminal.
+      if (data.sent === true) {
+        return t(lang, 'sent_mail_smtp', {
+          to: data.to,
+          messageId: data.messageId,
+          server: String(data.response || data.server || '').slice(0, 160)
+        });
+      }
+      return t(lang, 'sent_mail', { to: data.to, messageId: data.messageId });
+    }
     return '';
   }
 
@@ -521,6 +534,7 @@ function createAgent(opts) {
     tools,
     queue,
     search,
+    mailer,
     modelClient,
     run,
     listQueue,

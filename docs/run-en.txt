@@ -1,3 +1,5 @@
+search: offline - the bundled sample index - no network
+mail: a file in outbox - nothing is actually sent. Set HORUS_SMTP_HOST to send for real
 mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
 request: search for AI agent governance, write a report and email it to demo@example.com
 
@@ -22,13 +24,13 @@ why: the request asks for the result to be sent to the recipient, and sending as
 nothing has run. your answer decides: yes runs it, no is recorded and stops the task.
 approve? [y/N] 
 y
-  approval recorded: apr-31d76c3f986ba3a7 (channel: cli)
+  approval recorded: apr-18fce8ae26a1326d (channel: cli)
 executing through the gateway:
-  [1/2] files.write  OK (V4) — runs/run-19a75ccd/report.md (2042 bytes)
-  [2/2] email.send  OK (V4) — to demo@example.com · msg-464bf9d07382 (a file in outbox, no network)
+  [1/2] files.write  OK (V4) — runs/run-e0ce9919/report.md (2042 bytes)
+  [2/2] email.send  OK (V4) — to demo@example.com · msg-30f4818ad8eb373c (a file in outbox, no network)
 
 status: COMPLETED · done
 
-ledger: 30 events · chain ok · head 72269202f7a63068
+ledger: 30 events · chain ok · head 791fbd07823dbfbf
 persisted ledger: .horus-workspace/state/ledger.jsonl - one chain across every run
-ledger exported: .horus-workspace/runs/run-19a75ccd/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace/runs/run-19a75ccd/ledger.json
+ledger exported: .horus-workspace/runs/run-e0ce9919/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace/runs/run-e0ce9919/ledger.json

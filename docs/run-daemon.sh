@@ -7,6 +7,8 @@
 # Then the persisted ledger, verified afterwards.
 # Run from the repository root:  bash docs/run-daemon.sh
 set -u
+# The bundled sample index, so the transcript is reproducible without a network.
+export HORUS_SEARCH_PROVIDER=offline
 WS=".horus-workspace-daemon"
 LOG="$(mktemp)"
 rm -rf "$WS"

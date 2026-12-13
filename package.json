@@ -1,8 +1,8 @@
 {
   "name": "horus-core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": false,
-  "description": "HORUS v0.3 - one agent on top of an authority kernel: every risky action stops at a gate, waits for the human, and lands in a hash-chained ledger",
+  "description": "HORUS v0.4 - one agent on top of an authority kernel: a live web search and real SMTP mail behind the gate, every risky action waits for the human, and everything lands in a hash-chained ledger",
   "main": "src/pipeline.js",
   "bin": {
     "horus": "./horus"

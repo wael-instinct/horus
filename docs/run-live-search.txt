@@ -1,0 +1,104 @@
+search: duckduckgo - the live web, no key needed
+mail: a file in outbox - nothing is actually sent. Set HORUS_SMTP_HOST to send for real
+mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
+request: search for AI agent governance, write a report and email it to demo@example.com
+
+stage 1: gather sources
+plan (1 step):
+  1. web.search  R0 · approval: none · why: gather sources about the request before writing anything
+executing through the gateway:
+  [1/1] web.search  OK (V1) — 5 sources
+
+stage 2: write and act
+plan (2 steps):
+  1. files.write  R1 · approval: policy · why: save the report inside the task space, not outside it
+  2. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
+
+--- APPROVAL REQUIRED ---
+the agent wants to do this as you:
+action: email.send   (R3 · explicit approval)
+  to: demo@example.com
+  subject: Summary: AI agent governance
+  body: Hello, Here is the summary you asked for: search for AI agent governance, write a report and email it to demo@example.com Key points: - Govern and secure AI agents AI agents across the organization - Cloud ... — Explore best practices for …
+why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
+nothing has run. your answer decides: yes runs it, no is recorded and stops the task.
+approve? [y/N] 
+y
+  approval recorded: apr-be85a202dcf3887a (channel: cli)
+executing through the gateway:
+  [1/2] files.write  OK (V4) — runs/run-bfedc3a6/report.md (2970 bytes)
+  [2/2] email.send  OK (V4) — to demo@example.com · msg-d2810c5ff2af9735 (a file in outbox, no network)
+
+status: COMPLETED · done
+
+ledger: 30 events · chain ok · head a9f1596e369fc8d5
+persisted ledger: .horus-workspace-live/state/ledger.jsonl - one chain across every run
+ledger exported: .horus-workspace-live/runs/run-bfedc3a6/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-live/runs/run-bfedc3a6/ledger.json
+
+=== the sources the search actually returned, as they landed in the report
+## Sources
+
+- [Govern and secure AI agents AI agents across the organization - Cloud ...](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai-agents/governance-security-across-organization)
+  Explore best practices for governing AI agents , from data residency laws to corporate compliance, to ensure secure and responsible AI deployment.
+- [Agentic AI governance—Playbook - IBM](https://www.ibm.com/think/insights/agentic-ai-governance-playbook)
+  The existing conventional AI governance was designed to support predictive AI models, which were primarily designed to be explainable, accurate, fair and compliant. Models are designed, validated and deployed within existing stable and human-centric systems. Agentic AI is different. With agents , or even multi- agent systems, the process is decomposed, context-dependent and interacts with the ...
+- [Architecture and governance for AI agents - Cloud Adoption Framework ...](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai-agents/architecture-governance)
+  AI agents introduce new architectural requirements and governance risks as they gain access to enterprise systems and perform actions autonomously. Organizations should extend their existing architecture and governance frameworks to support AI agents rather than establish separate systems. Outcome: By the end of architecture and governance planning, your organization should have defined ...
+- [AI Agent Governance Framework — aiagentgovernance.org](https://aiagentgovernance.org/)
+  AI Agent Governance Framework The definitive overview: nine design principles, phase-gated lifecycle, human oversight model, behavioral failure taxonomy, and a five-level maturity model.
+- [A Complete Guide to Agentic AI Governance - Palo Alto Networks](https://www.paloaltonetworks.com/cyberpedia/what-is-agentic-ai-governance)
+  Agentic AI governance is the structured management of delegated authority in autonomous AI systems that plan and execute actions on behalf of an organization. It sets clear boundaries on what agents can access and perform at runtime. Governance extends beyond model alignment, compliance, or monitoring by establishing explicit oversight and accountability for agent behavior. Why is agentic AI ...
+
+## Summary
+
+=== the same thing in Arabic
+البحث: duckduckgo — الويب الحقيقي، من غير أي مفتاح
+البريد: ملف في outbox — مفيش إرسال فعلي. اضبط HORUS_SMTP_HOST عشان يبعت بجد
+الوضع: SCRIPTED — مخطط حتمي بالقواعد، من غير أي مفتاح نموذج (ده الوضع الافتراضي لما مفيش مفتاح)
+الطلب: ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com
+
+المرحلة 1: جمع المصادر
+الخطة (خطوة واحدة):
+  1. web.search  R0 · الموافقة: مش محتاجة · ليه: نجمع مصادر عن الطلب قبل ما نكتب أي حاجة
+التنفيذ من خلال بوابة التنفيذ:
+  [1/1] web.search  تم (V1) — 5 مصادر
+
+المرحلة 2: التقرير والتنفيذ
+الخطة (2 خطوات):
+  1. files.write  R1 · الموافقة: السياسة بتسمح · ليه: نحفظ التقرير جوه مساحة المهمة، مش برّاها
+  2. email.send  R3 · الموافقة: موافقة صريحة منك · ليه: الطلب بيقول ابعت النتيجة للمستلم، والإرسال باسمك محتاج موافقتك
+
+--- مطلوب موافقة بشرية ---
+الوكيل عايز يعمل الخطوة دي باسمك:
+الإجراء: email.send   (R3 · موافقة صريحة منك)
+  to: demo@example.com
+  subject: ملخص: حوكمة وكلاء الذكاء الاصطناعي
+  body: أهلاً، ده ملخص الطلب: ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com أهم النقط: - حوكمة وكلاء الذكاء الاصطناعي: تحديات كبيرة وفرص واعدة | Ibm — وهذا يطرح تحديات جديدة أمام حوكمة الذكاء الاصطناعي. تُشير حوكمة ال…
+ليه: الطلب بيقول ابعت النتيجة للمستلم، والإرسال باسمك محتاج موافقتك
+مفيش حاجة اتنفذت لحد ما تقول أيوه. الرفض بيتسجل في السجل والمهمة بتقف.
+موافق؟ [y/N] 
+y
+  الموافقة اتسجلت: apr-d8034079098031ff (القناة: cli)
+التنفيذ من خلال بوابة التنفيذ:
+  [1/2] files.write  تم (V4) — runs/run-75e16ac4/report.md (3531 بايت)
+  [2/2] email.send  تم (V4) — إلى demo@example.com · msg-ce62b554dacd2b99 (ملف في outbox، مفيش شبكة)
+
+الحالة: COMPLETED · خلصت
+
+السجل: 60 حدثاً · السلسلة سليمة · آخر تجزئة 46461358b7fd057d
+السجل المستمر: .horus-workspace-live/state/ledger.jsonl — سلسلة واحدة على كل التشغيلات
+نسخة من السجل: .horus-workspace-live/runs/run-75e16ac4/ledger.json — تحقق منها بـ: node agent/cli.js --verify-ledger .horus-workspace-live/runs/run-75e16ac4/ledger.json
+
+=== the ledger's view of the search and the send
+10  tool.executed        web.search
+11  verification.result  web.search  verified: true
+25  tool.executed        files.write
+26  verification.result  files.write  verified: true
+27  tool.executed        email.send
+28  verification.result  email.send  verified: true
+40  tool.executed        web.search
+41  verification.result  web.search  verified: true
+55  tool.executed        files.write
+56  verification.result  files.write  verified: true
+57  tool.executed        email.send
+58  verification.result  email.send  verified: true

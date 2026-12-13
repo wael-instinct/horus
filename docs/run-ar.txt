@@ -1,3 +1,5 @@
+البحث: offline — فهرس العينة المرفق — مفيش شبكة
+البريد: ملف في outbox — مفيش إرسال فعلي. اضبط HORUS_SMTP_HOST عشان يبعت بجد
 الوضع: SCRIPTED — مخطط حتمي بالقواعد، من غير أي مفتاح نموذج (ده الوضع الافتراضي لما مفيش مفتاح)
 الطلب: ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com
 
@@ -22,13 +24,13 @@
 مفيش حاجة اتنفذت لحد ما تقول أيوه. الرفض بيتسجل في السجل والمهمة بتقف.
 موافق؟ [y/N] 
 y
-  الموافقة اتسجلت: apr-b853339de4893de8 (القناة: cli)
+  الموافقة اتسجلت: apr-05e4330edac867df (القناة: cli)
 التنفيذ من خلال بوابة التنفيذ:
-  [1/2] files.write  تم (V4) — runs/run-de9df271/report.md (2915 بايت)
-  [2/2] email.send  تم (V4) — إلى demo@example.com · msg-33942d72cf29 (ملف في outbox، مفيش شبكة)
+  [1/2] files.write  تم (V4) — runs/run-ae5863d4/report.md (2915 بايت)
+  [2/2] email.send  تم (V4) — إلى demo@example.com · msg-01a9b763c322355b (ملف في outbox، مفيش شبكة)
 
 الحالة: COMPLETED · خلصت
 
-السجل: 30 حدثاً · السلسلة سليمة · آخر تجزئة 3c9c3e7a3956f96c
+السجل: 30 حدثاً · السلسلة سليمة · آخر تجزئة ffb643b3f0868d9f
 السجل المستمر: .horus-workspace/state/ledger.jsonl — سلسلة واحدة على كل التشغيلات
-نسخة من السجل: .horus-workspace/runs/run-de9df271/ledger.json — تحقق منها بـ: node agent/cli.js --verify-ledger .horus-workspace/runs/run-de9df271/ledger.json
+نسخة من السجل: .horus-workspace/runs/run-ae5863d4/ledger.json — تحقق منها بـ: node agent/cli.js --verify-ledger .horus-workspace/runs/run-ae5863d4/ledger.json

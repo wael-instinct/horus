@@ -15,6 +15,8 @@
 //   ./horus daemon [--tick 5] [--once]   stays up and fires what is due
 //   ./horus state                        the persisted ledger, grants, schedule and queue
 const { createAgent, nextDailyAt } = require('./agent');
+const { createSearch, cliProvider, PROVIDERS } = require('./search');
+const { createMailer } = require('./mailer');
 const { createTerminalApproval } = require('./approval');
 const { createDaemon } = require('./daemon');
 const { parseWhen } = require('./time');
@@ -24,7 +26,7 @@ const { t, detectLang } = require('./i18n');
 const VALUE_FLAGS = new Set([
   'lang', 'to', 'query', 'workspace', 'capability', 'mode', 'user',
   'grant-id', 'grant-actions', 'grant-to', 'grant-days', 'grant-max-uses', 'grant-per-day',
-  'schedule', 'approve', 'deny', 'verify-ledger'
+  'schedule', 'approve', 'deny', 'verify-ledger', 'search-provider', 'mail'
 ]);
 const BOOLEAN_FLAGS = new Set(['help', 'queue', 'run-now', 'scripted', 'model', 'unattended', 'no-color']);
 
@@ -77,6 +79,8 @@ function helpText(lang) {
   lines.push('  --run-now           ' + (ar ? 'شغّل مرة واحدة دلوقتي' : 'run once, now'));
   lines.push('  --schedule HH:MM    ' + (ar ? 'حلقة يومية (الطرفية تفضل مفتوحة)' : 'a daily loop (keep the terminal open)'));
   lines.push('  --grant-*           ' + (ar ? 'إنشاء تفويض: --grant-id --grant-actions --grant-to --grant-days --grant-max-uses --grant-per-day' : 'create a standing grant: --grant-id --grant-actions --grant-to --grant-days --grant-max-uses --grant-per-day'));
+  lines.push('  --search-provider <p>   ' + (ar ? 'مصدر البحث: duckduckgo (افتراضي) | brave | http | offline' : 'search provider: duckduckgo (default) | brave | http | offline'));
+  lines.push('  --mail smtp|file    ' + (ar ? 'الإرسال: smtp حقيقي، أو ملف في outbox (الافتراضي: smtp لو مضبوط)' : 'delivery: real smtp, or a file in outbox (default: smtp when configured)'));
   lines.push('  --queue / --approve <id> / --deny <id>   ' + (ar ? 'طابور الموافقات' : 'the approval queue'));
   lines.push('  --verify-ledger <path>   ' + (ar ? 'تحقق من سلسلة سجل مصدّر' : 'verify an exported ledger chain'));
   lines.push('');
@@ -89,6 +93,12 @@ function helpText(lang) {
   lines.push(ar
     ? 'المفتاح: HORUS_MODEL_KEY (أو OPENAI_API_KEY) و HORUS_MODEL_BASE_URL و HORUS_MODEL_NAME. من غير مفتاح، المخطط scripted بيشتغل لوحده.'
     : 'key: HORUS_MODEL_KEY (or OPENAI_API_KEY), plus HORUS_MODEL_BASE_URL and HORUS_MODEL_NAME. With no key, the scripted planner runs on its own.');
+  lines.push(ar
+    ? 'البحث: HORUS_SEARCH_PROVIDER (duckduckgo افتراضي) · HORUS_SEARCH_KEY لمفتاح Brave · HORUS_SEARCH_URL لنقطة بحث بتاعتك'
+    : 'search: HORUS_SEARCH_PROVIDER (duckduckgo by default) · HORUS_SEARCH_KEY for Brave · HORUS_SEARCH_URL for your own endpoint');
+  lines.push(ar
+    ? 'الإرسال الحقيقي: HORUS_SMTP_HOST و HORUS_SMTP_PORT و HORUS_SMTP_SECURE و HORUS_SMTP_USER و HORUS_SMTP_PASS و HORUS_MAIL_FROM. من غيرهم الرسالة بتتكتب في outbox ومش بتتبعت.'
+    : 'real mail: HORUS_SMTP_HOST, HORUS_SMTP_PORT, HORUS_SMTP_SECURE, HORUS_SMTP_USER, HORUS_SMTP_PASS, HORUS_MAIL_FROM. Without them the message is written to outbox and not sent.');
   return lines.join('\n');
 }
 
@@ -136,13 +146,61 @@ function shownPath(file) {
   return rel && !rel.startsWith('..') ? rel : file;
 }
 
+// Which search the command actually uses. The library defaults to the bundled sample index so the
+// tests are deterministic; the command line is where a person expects the real thing, so the CLI
+// searches the live web unless something else is configured.
+function searchProviderFor(flags, env) {
+  if (flags['search-provider']) return String(flags['search-provider']);
+  return cliProvider(env);
+}
+
+function mailTransportFor(flags) {
+  if (flags.mail === 'file' || flags.mail === 'smtp') return flags.mail;
+  return 'auto';
+}
+
 function buildAgent(flags, out, extra) {
+  const env = process.env;
+  const provider = searchProviderFor(flags, env);
+  if (!PROVIDERS.includes(provider)) {
+    const lang = langOf(flags);
+    throw new Error(t(lang, 'search_provider_unknown', { provider }));
+  }
+  const mailer = createMailer({ env, transport: mailTransportFor(flags) });
+  if (flags.mail === 'smtp' && !mailer.configured()) {
+    // Asking for a real send and silently getting a file is the kind of quiet wrong answer this
+    // whole repository exists to prevent, so it is an error with the missing variable in it.
+    throw new Error('MAIL_NOT_CONFIGURED: --mail smtp needs HORUS_SMTP_HOST and HORUS_MAIL_FROM');
+  }
   return createAgent(Object.assign({
     userId: flags.user || 'user-wael',
     workspace: flags.workspace || '.horus-workspace',
     out,
+    env,
+    search: createSearch({ env, provider }),
+    mailer,
     mode: flags.scripted ? 'scripted' : (flags.model ? 'model' : 'auto')
   }, extra || {}));
+}
+
+// Two lines, before anything runs, saying where the search goes and whether the mail really
+// leaves. Everything below this is a claim a person can check against the result.
+function transportLines(lang, agent) {
+  const info = agent.search.describe();
+  const searchDetail = info.provider === 'offline'
+    ? t(lang, 'search_detail_sample')
+    : (info.provider === 'http'
+      ? t(lang, 'search_detail_endpoint')
+      : (info.provider === 'brave' ? t(lang, 'search_detail_key') : t(lang, 'search_detail_live')));
+  const mail = agent.mailer.describe();
+  return [
+    t(lang, 'search_line', { provider: info.provider, detail: searchDetail }),
+    t(lang, 'mail_line', {
+      detail: mail.transport === 'smtp'
+        ? t(lang, 'mail_detail_smtp', { server: mail.host + ':' + mail.port })
+        : t(lang, 'mail_detail_file')
+    })
+  ];
 }
 
 async function scheduleCommand(argv, out) {
@@ -222,6 +280,7 @@ async function daemonCommand(argv, out) {
     return;
   }
   const tickMs = flags.tick ? Math.max(1, Number(flags.tick)) * 1000 : 5000;
+  for (const line of transportLines(lang, agent)) out(line);
   const daemon = createDaemon({ agent, out, tickMs, lang });
 
   if (flags.once) {
@@ -335,13 +394,15 @@ async function main() {
   const approval = (flags.queue || flags.approve || flags.deny || flags['run-now'] || flags.schedule)
     ? null
     : createTerminalApproval({});
-  const agent = createAgent({
-    userId: flags.user || 'user-wael',
-    workspace: flags.workspace || '.horus-workspace',
-    out,
-    mode,
-    approval
-  });
+  let agent;
+  try {
+    agent = buildAgent(flags, out, { approval });
+  } catch (err) {
+    // A bad provider name is a message, not a stack trace.
+    out(String(err && err.message ? err.message : err));
+    process.exitCode = 2;
+    return;
+  }
   // The human's authority object belongs to the session, not to the agent: the CLI builds it from
   // the owner id. In one process the kernel cannot verify that this object came from a person,
   // which is the same honest limit the README states.
@@ -442,11 +503,13 @@ async function main() {
       process.exitCode = 2;
       return;
     }
+    for (const line of transportLines(lang, agent)) out(line);
     await agent.run({ request: flags.request, lang, authority, unattended: true, capability, mode, to: flags.to, query: flags.query });
     return;
   }
 
   if (!flags.request) return;   // a standing grant on its own, recorded and printed above
+  for (const line of transportLines(lang, agent)) out(line);
   await agent.run({ request: flags.request, lang, authority, unattended: false, capability: null, mode, to: flags.to, query: flags.query });
 }
 

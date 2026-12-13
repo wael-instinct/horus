@@ -1,27 +1,29 @@
 === 1) a standing grant, recorded by one process
 standing grant recorded (morning-summary). a narrow pre-authorization: named actions, conditions, a budget and an expiry.
 standing grant: morning-summary · capability morning-summary
-  actions: web.search, files.write, email.send · budget: 7 uses (1/day) · expires: 2026-12-20T18:49:17.557Z
+  actions: web.search, files.write, email.send · budget: 7 uses (1/day) · expires: 2026-12-20T19:02:34.113Z
 
 --- and read back by another process, from the file
 state directory: .horus-workspace-daemon/state
-ledger file: .horus-workspace-daemon/state/ledger.jsonl · 1 events · chain ok · head 3bde62a47a2bde6e
+ledger file: .horus-workspace-daemon/state/ledger.jsonl · 1 events · chain ok · head b6ef62a43f814e4f
 standing grants: 1
-  morning-summary · capability morning-summary · web.search,files.write,email.send · spent 0/7 · expires 2026-12-20T18:49:17.557Z
+  morning-summary · capability morning-summary · web.search,files.write,email.send · spent 0/7 · expires 2026-12-20T19:02:34.113Z
 scheduled tasks: 0
 approval queue: 0 pending
 
 === 2) a task registered one minute out
-scheduled sch-e2262623: capability morning-summary runs at 2026-12-13T18:50:17.652Z
+scheduled sch-e9f80418: capability morning-summary runs at 2026-12-13T19:03:34.189Z
 it fires when the daemon is up: ./horus daemon
 scheduled tasks (1):
-  sch-e2262623 · morning-summary · due 2026-12-13T18:50:17.652Z · pending
+  sch-e9f80418 · morning-summary · due 2026-12-13T19:03:34.189Z · pending
 
 === 3) the daemon stays up and fires it at its time
-$ ./horus daemon --workspace .horus-workspace-daemon --tick 5 &   # pid 1972
+$ ./horus daemon --workspace .horus-workspace-daemon --tick 5 &   # pid 2433
 waiting for the task's time...
+search: offline - the bundled sample index - no network
+mail: a file in outbox - nothing is actually sent. Set HORUS_SMTP_HOST to send for real
 daemon up · state .horus-workspace-daemon/state · tick 5s · chain ok (1 events) · grants 1
-[2026-12-13T18:50:17.753Z] scheduled run run-030f3efa · sch-e2262623 · capability morning-summary
+[2026-12-13T19:03:34.270Z] scheduled run run-a958dd30 · sch-e9f80418 · capability morning-summary
 mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
 request: search for AI agent governance and email the summary to demo@example.com
 unattended run - capability: morning-summary
@@ -38,23 +40,25 @@ plan (2 steps):
   2. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
   email.send R3 - covered by a standing grant (morning-summary), it will run on its own
 executing through the gateway:
-  [1/2] files.write  OK (V4) — runs/run-030f3efa/report.md (2035 bytes)
-  [2/2] email.send  OK (V4) — to demo@example.com · msg-b974b396a199 (a file in outbox, no network)
+  [1/2] files.write  OK (V4) — runs/run-a958dd30/report.md (2035 bytes)
+  [2/2] email.send  OK (V4) — to demo@example.com · msg-1ebbd9fc02b76f19 (a file in outbox, no network)
 
 status: COMPLETED · done
 
-ledger: 31 events · chain ok · head 09bef805d6db3b6a
+ledger: 31 events · chain ok · head a4c1f01443755951
 persisted ledger: .horus-workspace-daemon/state/ledger.jsonl - one chain across every run
-ledger exported: .horus-workspace-daemon/runs/run-030f3efa/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-daemon/runs/run-030f3efa/ledger.json
+ledger exported: .horus-workspace-daemon/runs/run-a958dd30/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-daemon/runs/run-a958dd30/ledger.json
   ran: web.search, files.write, email.send · queued: none · failed: none · status COMPLETED · chain ok (31 events)
 daemon stopped.
 
 === 4) a scheduled run whose grant does not cover the send: it queues, and the daemon moves on
-$ ./horus daemon --workspace .horus-workspace-daemon --tick 2 &   # pid 1988
-scheduled sch-9918c2d8: capability read-only runs at 2026-12-13T18:50:35.929Z
+$ ./horus daemon --workspace .horus-workspace-daemon --tick 2 &   # pid 2449
+scheduled sch-475caddb: capability read-only runs at 2026-12-13T19:03:52.413Z
 it fires when the daemon is up: ./horus daemon
+search: offline - the bundled sample index - no network
+mail: a file in outbox - nothing is actually sent. Set HORUS_SMTP_HOST to send for real
 daemon up · state .horus-workspace-daemon/state · tick 2s · chain ok (33 events) · grants 2
-[2026-12-13T18:50:36.933Z] scheduled run run-85f87f89 · sch-9918c2d8 · capability read-only
+[2026-12-13T19:03:53.425Z] scheduled run run-a958d79a · sch-475caddb · capability read-only
 mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
 request: search for AI agent governance and email the summary to demo@example.com
 unattended run - capability: read-only
@@ -71,30 +75,32 @@ plan (2 steps):
   2. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
   email.send R3 - not covered, so it will not run on its own: it waits for you in the queue
 executing through the gateway:
-  [1/1] files.write  OK (V2) — runs/run-85f87f89/report.md (2035 bytes)
-queued (q-268f020a) and waiting for your approval. silence is not approval.
+  [1/1] files.write  OK (V2) — runs/run-a958d79a/report.md (2035 bytes)
+queued (q-44a286d8) and waiting for your approval. silence is not approval.
 
 status: QUEUED · waiting for you
 
-ledger: 61 events · chain ok · head 6ab60defb87e7da9
+ledger: 61 events · chain ok · head 41fb11a4def9acb5
 persisted ledger: .horus-workspace-daemon/state/ledger.jsonl - one chain across every run
-ledger exported: .horus-workspace-daemon/runs/run-85f87f89/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-daemon/runs/run-85f87f89/ledger.json
-  ran: web.search, files.write · queued: q-268f020a · failed: none · status QUEUED · chain ok (61 events)
+ledger exported: .horus-workspace-daemon/runs/run-a958d79a/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-daemon/runs/run-a958d79a/ledger.json
+  ran: web.search, files.write · queued: q-44a286d8 · failed: none · status QUEUED · chain ok (61 events)
 daemon stopped.
 
 --- and the next time a person opens it, the queue is there
 approval queue (1):
-  q-268f020a · read-only · 2026-12-13T18:50:36.961Z · 1 step(s)
+  q-44a286d8 · read-only · 2026-12-13T19:03:53.446Z · 1 step(s)
       email.send R3 — the request asks for the result to be sent to the recipient, and sending as you needs your approval
 
 to approve: --approve <id> · to deny: --deny <id>
 
 === 5) a task whose time passed while the daemon was down runs once on the next start
-scheduled sch-d90b5c95: capability morning-summary runs at 2026-12-13T18:50:44.070Z
+scheduled sch-5c757832: capability morning-summary runs at 2026-12-13T19:04:00.530Z
 it fires when the daemon is up: ./horus daemon
 --- the daemon was not running when that time passed. Now it starts:
-missed while the daemon was down: sch-d90b5c95 was due at 2026-12-13T18:50:44.070Z - running it now, once
-[2026-12-13T18:50:45.122Z] scheduled run run-1c4c8ac4 · sch-d90b5c95 · capability morning-summary · missed while the daemon was down
+search: offline - the bundled sample index - no network
+mail: a file in outbox - nothing is actually sent. Set HORUS_SMTP_HOST to send for real
+missed while the daemon was down: sch-5c757832 was due at 2026-12-13T19:04:00.530Z - running it now, once
+[2026-12-13T19:04:01.574Z] scheduled run run-b4a2c8eb · sch-5c757832 · capability morning-summary · missed while the daemon was down
 mode: SCRIPTED - deterministic rule planner, no model key (the default when no key is set)
 request: search for AI agent governance and email the summary to demo@example.com
 unattended run - capability: morning-summary
@@ -111,32 +117,34 @@ plan (2 steps):
   2. email.send  R3 · approval: explicit approval · why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
   email.send R3 - not covered, so it will not run on its own: it waits for you in the queue
 executing through the gateway:
-  [1/1] files.write  OK (V2) — runs/run-1c4c8ac4/report.md (2035 bytes)
-queued (q-40383b69) and waiting for your approval. silence is not approval.
+  [1/1] files.write  OK (V2) — runs/run-b4a2c8eb/report.md (2035 bytes)
+queued (q-2dfbbe8f) and waiting for your approval. silence is not approval.
 
 status: QUEUED · waiting for you
 
-ledger: 90 events · chain ok · head 7ccf139908ce08e0
+ledger: 90 events · chain ok · head 9f620ab4a6046c6a
 persisted ledger: .horus-workspace-daemon/state/ledger.jsonl - one chain across every run
-ledger exported: .horus-workspace-daemon/runs/run-1c4c8ac4/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-daemon/runs/run-1c4c8ac4/ledger.json
-  ran: web.search, files.write · queued: q-40383b69 · failed: none · status QUEUED · chain ok (90 events)
+ledger exported: .horus-workspace-daemon/runs/run-b4a2c8eb/ledger.json - verify it with: node agent/cli.js --verify-ledger .horus-workspace-daemon/runs/run-b4a2c8eb/ledger.json
+  ran: web.search, files.write · queued: q-2dfbbe8f · failed: none · status QUEUED · chain ok (90 events)
 --- a second start must not run it again
+search: offline - the bundled sample index - no network
+mail: a file in outbox - nothing is actually sent. Set HORUS_SMTP_HOST to send for real
 nothing is due.
 
 === 6) the persisted ledger, verified afterwards
 state directory: .horus-workspace-daemon/state
-ledger file: .horus-workspace-daemon/state/ledger.jsonl · 91 events · chain ok · head 9c0008276123d286
+ledger file: .horus-workspace-daemon/state/ledger.jsonl · 91 events · chain ok · head 38251b89e8da5280
 standing grants: 2
-  morning-summary · capability morning-summary · web.search,files.write,email.send · spent 1/7 · expires 2026-12-20T18:49:17.557Z
-  read-only · capability read-only · web.search,files.write · spent 0/7 · expires 2026-12-20T18:50:32.833Z
+  morning-summary · capability morning-summary · web.search,files.write,email.send · spent 1/7 · expires 2026-12-20T19:02:34.113Z
+  read-only · capability read-only · web.search,files.write · spent 0/7 · expires 2026-12-20T19:03:49.339Z
 scheduled tasks: 3
-  sch-e2262623 · morning-summary · due 2026-12-13T18:50:17.652Z · done
-  sch-9918c2d8 · read-only · due 2026-12-13T18:50:35.929Z · done
-  sch-d90b5c95 · morning-summary · due 2026-12-13T18:50:44.070Z · done
+  sch-e9f80418 · morning-summary · due 2026-12-13T19:03:34.189Z · done
+  sch-475caddb · read-only · due 2026-12-13T19:03:52.413Z · done
+  sch-5c757832 · morning-summary · due 2026-12-13T19:04:00.530Z · done
 approval queue: 2 pending
 
-$ ./horus --workspace .horus-workspace-daemon --verify-ledger .horus-workspace-daemon/runs/run-1c4c8ac4/ledger.json
-chain ok: 90 events, head 7ccf139908ce08e0
+$ ./horus --workspace .horus-workspace-daemon --verify-ledger .horus-workspace-daemon/runs/run-b4a2c8eb/ledger.json
+chain ok: 90 events, head 9f620ab4a6046c6a
 
 --- the state directory is the whole of it:
 .horus-workspace-daemon/state/grants.json

@@ -3,6 +3,8 @@
 # the grant and waits in the queue, and the human approving it afterwards.
 # Run from the repository root:  bash docs/run-automation.sh
 set -u
+# The bundled sample index, so the transcript is reproducible without a network.
+export HORUS_SEARCH_PROVIDER=offline
 WS=".horus-workspace-automation"
 rm -rf "$WS"
 REQ="search for AI agent governance and email the summary to demo@example.com"
