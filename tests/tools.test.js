@@ -340,7 +340,14 @@ module.exports = [
       const fetchUsers = agentFiles
         .filter((file) => fs.readFileSync(file, 'utf8').includes('fetch('))
         .map(rel).sort();
-      a.equal(fetchUsers.join(','), ['agent/anchor.js', 'agent/mailer.relay.js', 'agent/model.js', 'agent/ots.js', 'agent/search.js'].join(','), 'only the model client, the search and the anchor reach HTTP');
+      a.equal(fetchUsers.join(','), ['agent/anchor.js', 'agent/mailer.relay.js', 'agent/ots.js', 'agent/search.js'].join(','), 'only the search and the anchor reach HTTP with fetch');
+
+      // The model client speaks to an OpenAI-compatible endpoint over Node's own http/https, in
+      // one named file, so the tree stays dependency-free and the socket stays visible.
+      const httpUsers = agentFiles
+        .filter((file) => /require\('(http|https)'\)/.test(fs.readFileSync(file, 'utf8')))
+        .map(rel).sort();
+      a.equal(httpUsers.join(','), 'agent/model.http.js', 'the model transport is the one file that speaks http');
 
       const socketUsers = agentFiles
         .filter((file) => /require\('(net|tls)'\)/.test(fs.readFileSync(file, 'utf8')))

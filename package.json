@@ -1,8 +1,8 @@
 {
   "name": "horus-core",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": false,
-  "description": "HORUS v0.6 - one agent on top of an authority kernel: the same gate, ledger and tools in the terminal and in the browser, with a signed anchor to the Bitcoin chain, a clock that fails closed, a persisted kernel key, and a relay",
+  "description": "HORUS v0.7 - one agent on top of an authority kernel: the same gate, ledger and tools in the terminal and in the browser, with a model planner that proposes and a runtime that classifies every step",
   "main": "src/pipeline.js",
   "bin": {
     "horus": "./horus"

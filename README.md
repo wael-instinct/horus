@@ -1,10 +1,10 @@
-# HORUS v0.6
+# HORUS v0.7
 
 **One agent on top of an authority layer: it plans a task in Arabic or English, searches the live web, sends real email, and every risky action stops at a gate, waits for your yes, and lands in a hash-chained ledger it cannot edit. A grant you give once still holds tomorrow, a registered task runs at its time with nobody at the keyboard, and the same core runs in a browser page as well as a terminal.**
 
 [العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [AGPL-3.0](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 103 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 110 tests, all green.
 
 ## Run it in one command
 
@@ -90,6 +90,20 @@ That is not the only limit. Also true today, and stated here rather than discove
 - **The persisted state is a file on this machine.** `state/grants.json` and `state/ledger.jsonl` survive the process, not the disk. Nothing signs the files individually and nothing replicates them; back them up or lose them.
 - **The hash chain is unkeyed.** It catches an edit anywhere in the history, including an edit made in an earlier run, and a chain that no longer verifies refuses every further append. It does not stop someone who has write access to the file and rewrites the whole thing from scratch: the chain has no secret in it. Signing each event is a later step, and the README will say so when it exists.
 - **The authority object belongs to the human at the terminal**, and the daemon holds the same object the CLI builds. In one process the kernel cannot verify that it came from a person, so "unattended" means "the standing grant decided", not "someone was watching". That is the same limit as above, seen from the other side.
+
+## What v0.7 adds: the model proposes, the runtime classifies
+
+The scripted planner is still the default, so the demo and the whole suite run with no key at all. Set `HORUS_MODEL_KEY` and the plan comes from any OpenAI-compatible endpoint instead, and nothing about the gate changes.
+
+One rule makes that safe: **the model proposes, it never classifies.** A step is `{ action, params, why }` and nothing else. Anything a model says about risk - a `riskLevel`, a `risk`, an `advisory` - is dropped before the plan reaches the kernel, and the drop is printed, so a claim that had no effect is visible instead of silently missing. The level comes from the runtime's own table, keyed by the tool and by the parameters in front of it:
+
+- the registry's class is the floor, and rules can only raise it;
+- every parameter is read against the tool's own declared schema: a missing required value, a wrong type, a value past its length, or a key the tool never declared means the call cannot be classified;
+- an unclassifiable call **fails closed at R4**, the highest level, and R4 is refused outright by policy in v1. A model that smuggles `{"riskLevel": "R0"}` inside the parameters of a send does not get a cheaper send; it gets a refused one.
+
+`src/risk-rules.js` is that table. The model transport is Node's own `http`/`https`, in one named file (`agent/model.http.js`), so the tree still has no dependencies, and the browser build swaps that file for a page stand-in that refuses by name. The page keeps the scripted planner: it has no key and no socket.
+
+The page also got the small things the phone check found: the approval dialog scrolls the message preview inside a capped box with the two answers pinned at the bottom, the terminal's own `[y/N]` line no longer appears in the browser dialog, and the composed email no longer signs itself with a version from three releases ago.
 
 ## What v0.6 adds: an anchor, a clock that fails closed, and a key that outlives the process
 
@@ -528,7 +542,7 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 Say it plainly, because a security tool that oversells itself is worse than none:
 
 - **The gate, the key and the idempotency store are one in-memory process.** This is a prototype, not a production security boundary.
-- **The scripted planner is rules, not understanding.** It matches Arabic and English keywords; wording outside the closed vocabulary maps to no steps and the task fails with `NO_STEPS`. It is a stand-in for a model, and the model mode is the real one.
+- **The scripted planner is rules, not understanding.** It matches Arabic and English keywords; wording outside the closed vocabulary maps to no steps and the task fails with `NO_STEPS`. Set `HORUS_MODEL_KEY` for the model planner. Either way the planner is only a planner: it returns steps and the kernel decides, so a bad plan stops at the gate rather than running.
 - **No database.** The state is files in `state/`, and it is the only copy: no Postgres, no Redis, no replication, no backup.
 - **The mail is SMTP, not a mail provider API.** A username and password in the environment, one recipient per message, no attachments, no DKIM, no retry and no bounce handling. No OAuth, so a two-factor Gmail account needs an app password.
 - **The live search depends on someone else's page.** DuckDuckGo's HTML today, and a change there is a thrown error rather than a quiet empty result. Brave with a key is the stable path.
@@ -560,6 +574,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `agent/agent.js` | the agent: plan, gate, execute through the gateway, ledger, summary |
 | `agent/planner.js` | two planners behind one interface: scripted rules and your model |
 | `agent/model.js` | the OpenAI-compatible client, key from the environment, never stored |
+| `agent/model.http.js` | the transport: Node's own http/https, one named file, swapped for a page stand-in in the browser build |
 | `agent/tools.js` | the four tools and the extension point |
 | `agent/search.js` + `agent/corpus.json` | the search transport: the live web (DuckDuckGo, Brave), your endpoint, or the offline sample index |
 | `agent/mailer.js` | the mail seam: composes the RFC 5322 message, picks the transport, and holds no socket |
@@ -591,6 +606,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `src/registry.js` | ToolRegistry: the closed list of actions, and no execution without a gateway ticket |
 | `src/policy.js` | ALLOW / DENY / NEEDS_APPROVAL with a reason |
 | `src/risk.js` | deterministic classification; a model may raise the level, never lower it |
+| `src/risk-rules.js` | the parameter reading: the schema check and the value rules, and R4 when a call cannot be read |
 | `src/kernel.js` | the kernel: assessment, approvals, standing grants, the signed capsule, revocation |
 | `src/gateway.js` | the six checks on every call, and double-execution prevention |
 | `src/verification.js` | V1 shape, V2 data validity, V3 independent check, V4 security review, V5 final |
@@ -603,7 +619,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-live-search.txt`, `docs/run-smtp.txt`, `docs/run-automation.txt`, `docs/run-daemon.txt` | real console output: both languages, the live search, a real SMTP delivery opened on the server, the automation walkthrough, and the daemon firing a task |
 | `docs/runtime-port.md` | what a browser port has to implement |
 | `docs/demo.html` | the single-file Arabic demo page, live at https://wael-instinct.github.io/horus/demo.html |
-| `tests/` | the 103 tests, with a runner that needs nothing, a real SMTP server for the mail tests, and a sandbox that runs the browser bundle |
+| `tests/` | the 110 tests, with a runner that needs nothing, a real SMTP server for the mail tests, and a sandbox that runs the browser bundle |
 
 ## Contributing
 

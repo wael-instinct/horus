@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>HORUS v0.6 — نسخة المتصفح</title>
+<title>HORUS v0.7 — نسخة المتصفح</title>
 <meta name="description" content="نفس نواة HORUS، شغالة في المتصفح: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.">
 <style>
   :root {
@@ -55,10 +55,15 @@
   .honest li { margin-bottom: 6px; }
   .modal { position: fixed; inset: 0; background: rgba(6, 10, 18, .78); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 20; }
   .modal.on { display: flex; }
-  .modal .box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; max-width: 560px; width: 100%; padding: 16px; max-height: 90vh; overflow: auto; }
+  .modal .box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; max-width: 560px; width: 100%; padding: 16px; max-height: 88vh; overflow: auto; }
   .modal h3 { margin: 0 0 8px; font-size: 16px; color: var(--warn); }
   .modal pre { background: #0b0f18; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; direction: ltr; text-align: left; }
-  .modal .acts { display: flex; gap: 8px; margin-top: 12px; }
+  /* On a phone the message body alone can be taller than the screen. The preview scrolls
+     inside its own box and the two answers stay pinned at the bottom of the dialog, so a
+     person never has to hunt for the button that says yes. */
+  .modal pre { max-height: 34vh; overflow: auto; }
+  .modal .acts { display: flex; gap: 8px; margin-top: 12px; position: sticky; bottom: -16px;
+    background: var(--card); padding: 10px 0 4px; }
   .modal .acts button { flex: 1; }
   footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 22px; line-height: 1.9; }
   a { color: var(--accent); }
@@ -67,7 +72,7 @@
 <body>
 <div class="wrap">
   <header class="top">
-    <h1>HORUS <span>v0.6</span> — نسخة المتصفح</h1>
+    <h1>HORUS <span>v0.7</span> — نسخة المتصفح</h1>
     <p class="sub">نفس النواة اللي بتشتغل في الطرفية، بس في صفحة: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.</p>
     <div class="badges">
       <span class="badge">النواة: <b>src/ زي ما هي</b></span>
@@ -139,7 +144,7 @@
     <ul>
       <li><b>نفس النواة:</b> الملفات تحت <span class="mono">src/</span> و<span class="mono">agent/</span> هي نفسها اللي الـ CLI بيشغلها. اللي اتغير تلات ملفات ربط بس: التوقيع، التخزين، والبريد.</li>
       <li><b>التوقيع هنا HMAC-SHA256</b> بمفتاح جوه الصفحة، مش Ed25519 زي نسخة Node. السبب إن WebCrypto بيوقّع بشكل غير متزامن والمنفذ متزامن. يعني التوقيع بيثبت إن الكبسولة اتولدت من النواة اللي في الصفحة دي، مش إنها جاية من جهاز تاني.</li>
-      <li><b>v0.6 في الطرفية، مش في الصفحة:</b> مفتاح النواة بيتحفظ في ملف (Ed25519) والتقرير بيتوقّع بيه، والسجل بيتربط برأس سلسلة البيتكوين مع أوراق OpenTimestamps، والساعة بترفض لو رجعت لورا. الصفحة ما بتعملش ده: توقيعها HMAC بمفتاح في <span class="mono">localStorage</span>، وما فيهاش شبكة للـ anchor ولا عميل OTS. اللي بيشترك بينهم هو النواة والبوابة والسجل.</li>
+      <li><b>v0.7 في الطرفية، مش في الصفحة:</b> مفتاح النواة بيتحفظ في ملف (Ed25519) والتقرير بيتوقّع بيه، والسجل بيتربط برأس سلسلة البيتكوين مع أوراق OpenTimestamps، والساعة بترفض لو رجعت لورا. الصفحة ما بتعملش ده: توقيعها HMAC بمفتاح في <span class="mono">localStorage</span>، وما فيهاش شبكة للـ anchor ولا عميل OTS. اللي بيشترك بينهم هو النواة والبوابة والسجل.</li>
       <li><b>نافذة الموافقة بتطبع القيم الحقيقية:</b> اللي بتشوفه جوه النافذة هو نفس البايتات اللي هتتنفذ، ومعاها بصمة <span class="mono">gate_params_hash</span>، ومحدش بيألّف النص ده غير النواة.</li>
       <li><b>relay مش شغال في الصفحة دي:</b> <span class="mono">tools/relay.js</span> موجود ومختبر، بس الصفحة المنشورة ما بتوصلوش. تشغيله محتاج سيرفر بتاعك وتوكن.</li>
       <li><b>الإيميل في المتصفح ملف مش إرسال:</b> المتصفح ما بيفتحش socket خام. الرسالة بتتكتب في مخزن الصفحة والنتيجة بتقول <span class="mono">sent:false</span>، وتقدر تنزّلها. الإرسال الحقيقي محتاج relay، والمنفذ جاهز ليه.</li>
@@ -151,7 +156,7 @@
 
   <footer>
     <a href="https://github.com/wael-instinct/horus">المستودع</a> · <a href="./demo.html">العرض القديم</a> · AGPL-3.0<br>
-    HORUS v0.6 — نموذج مبدئي، مش حد أمني إنتاجي.
+    HORUS v0.7 — نموذج مبدئي، مش حد أمني إنتاجي.
   </footer>
 </div>
 
@@ -194,7 +199,10 @@
     ask: function (view) {
       return new Promise(function (resolve) {
         var modal = document.getElementById('gate');
-        document.getElementById('gate-lines').textContent = (view && view.lines ? view.lines.join('\n') : '');
+        // The page has its own two buttons, so the terminal's "[y/N]" question is dropped:
+        // a phone reader should not be shown a prompt line it cannot type into.
+        var lines = (view && view.lines ? view.lines : []).filter(function (l) { return !/\[y\/N\]/.test(String(l)); });
+        document.getElementById('gate-lines').textContent = lines.join('\n');
         document.getElementById('gate-why').textContent = (view && view.prompt) || '';
         modal.classList.add('on');
         function close(answer) {

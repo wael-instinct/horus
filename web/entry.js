@@ -10,7 +10,7 @@ const port = require('../src/crypto-port');
 const storage = require('../agent/storage');
 const { RISK_TABLE } = require('../src/contracts');
 
-const VERSION = '0.5.0';
+const VERSION = '0.7.0';
 
 // The page supplies the approval channel: a dialog that answers the same { ask(view) } shape the
 // terminal prompt answers. No channel means no approval, and no approval means the task waits.

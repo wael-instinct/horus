@@ -178,11 +178,21 @@ function createModelPlanner(opts) {
       throw new Error('PLAN_INVALID: the model returned JSON that does not parse');
     }
     if (!parsed || !Array.isArray(parsed.steps)) throw new Error('PLAN_INVALID: the model returned no steps array');
-    return parsed.steps.map((step) => ({
-      action: step && step.action,
-      params: step && step.params,
-      why: step && step.why ? String(step.why) : undefined
-    }));
+    // A step is { action, params, why } and nothing else. Anything the model says about risk is
+    // dropped here, before the plan reaches the kernel: the level comes from the runtime's own
+    // table keyed by the tool and its parameters. The drop is recorded, so it is visible that a
+    // claim was made and had no effect, rather than silently missing.
+    return parsed.steps.map((step) => {
+      const clean = {
+        action: step && step.action,
+        params: step && step.params,
+        why: step && step.why ? String(step.why) : undefined
+      };
+      for (const key of Object.keys(step || {})) {
+        if (/risk|level|advisory|approval|verify/i.test(key)) clean.dropped = (clean.dropped || []).concat(key);
+      }
+      return clean;
+    });
   }
 
   async function plan(input) {
@@ -196,12 +206,17 @@ function createModelPlanner(opts) {
       temperature: 0,
       maxTokens: 900
     });
-    const steps = parsePlan(answer.text).map((step) => ({
-      action: step.action,
-      params: step.params,
-      why: step.why || whyFor(lang, step.action)
-    }));
-    return { mode: 'model', steps, notes: [], raw: answer.text };
+    const parsed = parsePlan(answer.text);
+    const notes = [];
+    const steps = parsed.map((step) => {
+      if (step.dropped) notes.push('MODEL_RISK_IGNORED: ' + step.action + ' claimed ' + step.dropped.join(', '));
+      return {
+        action: step.action,
+        params: step.params,
+        why: step.why || whyFor(lang, step.action)
+      };
+    });
+    return { mode: 'model', steps, notes, raw: answer.text };
   }
 
   return { mode: 'model', plan, describe: () => client.describe() };

@@ -8,6 +8,8 @@
 //   HORUS_MODEL_KEY       (or OPENAI_API_KEY)   the key. Not set means scripted mode.
 //   HORUS_MODEL_BASE_URL  default https://api.openai.com/v1
 //   HORUS_MODEL_NAME      default gpt-4o-mini
+const { createHttpTransport } = require('./model.http');
+
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
 
@@ -19,7 +21,9 @@ function createModelClient(opts) {
     ? options.apiKey
     : (env.HORUS_MODEL_KEY || env.OPENAI_API_KEY || '');
   const model = options.model || env.HORUS_MODEL_NAME || DEFAULT_MODEL;
-  const transport = options.transport || ((url, init) => globalThis.fetch(url, init));
+  // Node's own http/https, so nothing has to be installed. Tests inject a transport, and the
+  // browser build swaps this module for web/model.none.js.
+  const transport = options.transport || createHttpTransport();
   const timeoutMs = options.timeoutMs || 60000;
 
   function configured() {

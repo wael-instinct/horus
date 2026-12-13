@@ -21,7 +21,8 @@ const OUT = path.join(ROOT, 'docs', 'horus-browser.html');
 const SWAPS = {
   'src/adapters/crypto.node.js': 'src/adapters/crypto.browser.js',
   'agent/storage.node.js': 'agent/storage.browser.js',
-  'agent/mailer.smtp.js': 'web/mailer.none.js'
+  'agent/mailer.smtp.js': 'web/mailer.none.js',
+  'agent/model.http.js': 'web/model.none.js'
 };
 
 // Node built-ins are not available in a page, and reaching one from the core would mean the port is

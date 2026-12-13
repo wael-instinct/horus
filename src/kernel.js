@@ -480,7 +480,10 @@ function createAuthorityKernel(opts) {
         reason: 'action is not in the ToolRegistry: ' + String(step.action)
       };
     }
-    const riskResult = risk.assess({ action: step.action, params: step.params, advisory });
+    // classify() is the parameter-aware reading. A risk engine that only offers assess() is
+    // still honoured, but the agent's own engine always offers classify().
+    const riskInput = { action: step.action, params: step.params, advisory };
+    const riskResult = typeof risk.classify === 'function' ? risk.classify(riskInput) : risk.assess(riskInput);
     if (!riskResult.level) {
       return {
         action: step.action, params: step.params, riskLevel: null, risk: riskResult,

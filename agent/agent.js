@@ -435,6 +435,7 @@ function createAgent(opts) {
       stage2 = await planner.plan({ request, lang, runId, phase: 'compose', context: { results: gathered }, overrides });
       for (const note of (stage2.notes || [])) {
         if (note === 'MISSING_RECIPIENT') out(errorText(lang, 'MISSING_RECIPIENT') + ' (MISSING_RECIPIENT)');
+        else if (note.indexOf('MODEL_RISK_IGNORED') === 0) out(t(lang, 'model_risk_ignored') + ' (' + note + ')');
       }
       if (stage2.steps.length > 0) {
         out('');

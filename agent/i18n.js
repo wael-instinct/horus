@@ -47,6 +47,10 @@ const STRINGS = {
     en: 'nothing has run. your answer decides: yes runs it, no is recorded and stops the task.'
   },
   gate_prompt: { ar: 'موافق؟ [y/N] ', en: 'approve? [y/N] ' },
+  model_risk_ignored: {
+    ar: 'النموذج قال إن الخطوة دي خطورتها أقل — الكلام ده اتجاهل، والمستوى جه من جدول المخاطر في وقت التشغيل.',
+    en: 'the model claimed a lower risk level - that claim was ignored; the level comes from the runtime risk table'
+  },
   approved: { ar: '  الموافقة اتسجلت: {id} (القناة: {channel})', en: '  approval recorded: {id} (channel: {channel})' },
   refused: {
     ar: '  مرفوض. مفيش حاجة اتنفذت، والرفض مسجل في السجل، والمهمة وقفت.',
@@ -208,7 +212,7 @@ const STRINGS = {
   daemon_stop: { ar: 'الديمون وقف.', en: 'daemon stopped.' },
   daemon_nothing_due: { ar: 'مفيش حاجة معادها جه.', en: 'nothing is due.' },
   daemon_rescheduled: { ar: '  هتتكرر بكرة: {id} · {at}', en: '  repeats: {id} · {at}' },
-  help_title: { ar: 'HORUS v0.6 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.6 - one agent on top of a gate it cannot open by itself.' }
+  help_title: { ar: 'HORUS v0.7 — وكيل واحد فوق بوابة ما يقدرش يفتحها بنفسه.', en: 'HORUS v0.7 - one agent on top of a gate it cannot open by itself.' }
 };
 
 const APPROVAL_WORDS = {
