@@ -568,6 +568,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 - **V3 is not always real.** If a tool registers no `independentVerify`, verification fails (fail closed) instead of pretending it verified.
 - **Idempotency is in memory.** It stops duplicates inside one process; a restart forgets.
 - **The key is in memory.** No vault, no rotation, no hardware-backed signing.
+- **One private key is committed in the tree on purpose.** `tests/fixtures/tls-key.pem` is a throwaway self-signed key, generated once so the local STARTTLS test server has a certificate to serve. It protects nothing, it authenticates nothing, it is not a credential for any service, and it is the only private key in this repository. A secret scanner will flag it, and that flag is all it is; the file says the same thing in its own first lines.
 - **The browser build is a prototype of the same prototype.** Its signature is a MAC rather than Ed25519, its mail writes a file instead of sending, its search is the bundled index until a CORS endpoint is configured, and its state is one browser's `localStorage`. It proves the core ports without a rewrite; it is not a hardened build.
 - **Pi Browser is untested.** The page needs nothing a webview cannot do, but nobody has opened it inside Pi Browser and said so.
 - **No pricing, no invoices, no licence server.**
