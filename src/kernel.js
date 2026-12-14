@@ -471,7 +471,11 @@ function createAuthorityKernel(opts) {
   }
 
   // ---- assessment ----------------------------------------------------------
-  function assessStep(step, advisory) {
+  // A parameter value that came out of a tool result is not the same thing as one the person
+  // typed, and the difference is a decision, not a display detail: a recipient, a path or a URL
+  // that a page chose is refused outright. A body that quotes a page is marked and allowed,
+  // because the person reading the dialog can see the mark and judge the text.
+  function assessStep(step, advisory, provenance) {
     // Unknown = DENY: an action that is not in the registry has no risk level and no scope.
     if (!registry.has(step.action)) {
       return {
@@ -493,12 +497,28 @@ function createAuthorityKernel(opts) {
     const policyResult = policy.evaluate({
       action: step.action, params: step.params, riskLevel: riskResult.level
     });
+    const tainted = provenance && Array.isArray(provenance.taintedDestinations) ? provenance.taintedDestinations : [];
+    if (tainted.length > 0) {
+      return {
+        action: step.action,
+        params: step.params,
+        riskLevel: riskResult.level,
+        verification: RISK_TABLE[riskResult.level].verification,
+        risk: riskResult,
+        provenance: provenance,
+        decision: 'DENY',
+        approvalKind: policyResult.approvalKind || null,
+        code: 'TAINTED_DESTINATION',
+        reason: 'the destination came from a tool result, not from the request: ' + tainted.join(', ')
+      };
+    }
     return {
       action: step.action,
       params: step.params,
       riskLevel: riskResult.level,
       verification: RISK_TABLE[riskResult.level].verification,
       risk: riskResult,
+      provenance: provenance || null,
       decision: policyResult.decision,
       approvalKind: policyResult.approvalKind || null,
       code: policyResult.code,
@@ -514,10 +534,28 @@ function createAuthorityKernel(opts) {
       return { taskId: req.taskId, assessments: [], decision: 'DENY', reason: 'empty plan', code: 'EMPTY_PLAN' };
     }
     const assessments = [];
-    for (const step of steps) {
+    // Provenance arrives as one trace per step, computed by the caller from the request text and
+    // the tool results it has read. Absent, nothing changes: the taint check is an additional
+    // refusal, never a requirement that a caller has to satisfy to run.
+    const provenance = Array.isArray(req.provenance) ? req.provenance : [];
+    if (provenance.length > 0) {
+      ledger.append({
+        type: 'provenance.traced', taskId: req.taskId, actor: 'authority-kernel',
+        data: {
+          steps: provenance.map((row) => ({
+            action: row.action,
+            fields: row.fields,
+            marked: row.marked,
+            taintedDestinations: row.taintedDestinations
+          }))
+        }
+      });
+    }
+    for (let index = 0; index < steps.length; index++) {
+      const step = steps[index];
       let a;
       try {
-        a = assessStep(step, req.advisory && req.advisory[step.action]);
+        a = assessStep(step, req.advisory && req.advisory[step.action], provenance[index]);
       } catch (err) {
         incident('FAIL_CLOSED', {
           taskId: req.taskId, action: step && step.action, stage: 'policy_or_risk',
@@ -543,7 +581,9 @@ function createAuthorityKernel(opts) {
       data: {
         decision, riskLevel,
         steps: assessments.map((a) => ({
-          action: a.action, riskLevel: a.riskLevel, decision: a.decision, code: a.code, reason: a.reason
+          action: a.action, riskLevel: a.riskLevel, decision: a.decision, code: a.code, reason: a.reason,
+          marked: a.provenance ? a.provenance.marked : [],
+          taintedDestinations: a.provenance ? a.provenance.taintedDestinations : []
         }))
       }
     });
@@ -566,7 +606,7 @@ function createAuthorityKernel(opts) {
     const taskId = req.taskId;
     if (!taskId) throw new Error('authorize: taskId required');
     if (!req.agentId) throw new Error('authorize: agentId required');
-    const plan = assessPlan({ taskId, steps: req.steps, advisory: req.advisory });
+    const plan = assessPlan({ taskId, steps: req.steps, advisory: req.advisory, provenance: req.provenance });
 
     if (plan.decision === 'DENY') {
       const denied = plan.assessments.filter((a) => a.decision === 'DENY');

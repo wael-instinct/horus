@@ -75,6 +75,7 @@ function createHorus(opts) {
       results: [],
       missing: [],
       assessments: [],
+      provenance: req.provenance || null,
       history: []
     };
     tasks.set(task.id, task);
@@ -101,12 +102,28 @@ function createHorus(opts) {
     ledger.append({ type: 'task.planned', taskId: task.id, actor: 'planning-engine', data: { steps: plan.steps.map((s) => ({ action: s.action, params: s.params })) } });
     transition(task, 'PLANNED');
 
-    const assessment = kernel.assessPlan({ taskId: task.id, steps: plan.steps, advisory: req.advisory });
+    // Provenance travels with the plan: what each parameter came from, as the agent computed it
+    // from the request and the tool results it had read. The kernel decides what that means.
+    const assessment = kernel.assessPlan({
+      taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance: req.provenance
+    });
     task.assessments = assessment.assessments;
 
     if (assessment.decision === 'DENY') {
-      transition(task, 'REJECTED', { code: 'POLICY_DENY' });
-      return { status: 'REJECTED', taskId: task.id, assessments: assessment.assessments, reason: 'policy denied the plan' };
+      // Same event the authorize() path writes, so a plan refused at assessment and a plan refused
+      // at signing leave the same trace. The code is the denying step's own code, which is how a
+      // tainted destination stays distinguishable from an unknown action.
+      const denied = assessment.assessments.filter((a) => a.decision === 'DENY');
+      const code = denied.length > 0 && denied[0].code ? denied[0].code : 'POLICY_DENY';
+      ledger.append({
+        type: 'kernel.refused', taskId: task.id, actor: 'authority-kernel',
+        data: { code, denied }
+      });
+      transition(task, 'REJECTED', { code });
+      return {
+        status: 'REJECTED', taskId: task.id, assessments: assessment.assessments,
+        code, reason: 'the plan was denied before execution: ' + code
+      };
     }
     // A task that carries a capability may be covered by a standing grant, and only the kernel
     // can say so. Let authorize() decide; it throws APPROVAL_REQUIRED if the grant does not cover
@@ -135,6 +152,7 @@ function createHorus(opts) {
         steps: task.plan.steps,
         authority,
         capability: task.capability,
+        provenance: task.provenance,
         maxUses: task.plan.steps.length
       });
     } catch (err) {

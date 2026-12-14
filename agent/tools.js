@@ -120,6 +120,17 @@ function buildTools(opts) {
       }
     },
     {
+      // Not a task tool either. A price change is R3 and lives in agent/pricing.js, which asks the
+      // owner and asks the table for this level; the row exists so the table has one to give.
+      action: 'pricing.change',
+      riskLevel: 'R3',
+      description: 'change a configured price (owner action, not a task step)',
+      params: {},
+      handler: () => {
+        throw new Error('PRICING_CHANGE_NOT_A_TOOL: use agent pricing, which checks the owner and asks first');
+      }
+    },
+    {
       action: 'email.send',
       riskLevel: 'R3',
       description: 'send an email as the user',

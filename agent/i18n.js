@@ -36,6 +36,43 @@ const STRINGS = {
   gate_wants: { ar: 'الوكيل عايز يعمل الخطوة دي باسمك:', en: 'the agent wants to do this as you:' },
   gate_action: { ar: 'الإجراء: {action}   ({risk} · {approval})', en: 'action: {action}   ({risk} · {approval})' },
   gate_param: { ar: '  {name}: {value}', en: '  {name}: {value}' },
+  // Provenance. The value above came out of a tool result, not out of the person's request, and
+  // the dialog says so next to it instead of leaving them to guess where the text came from.
+  gate_param_tainted: {
+    ar: '      ⚠ {name} جاي من نتيجة أداة، مش من طلبك ({source})',
+    en: '      ⚠ {name} came from a tool result, not from your request ({source})'
+  },
+  price_heading: {
+    ar: 'قائمة الأسعار · النسخة {version} · سارية من {date}',
+    en: 'price list · version {version} · effective {date}'
+  },
+  price_line: { ar: '  {service}: {price}', en: '  {service}: {price}' },
+  price_file_line: { ar: 'الملف: {path}', en: 'file: {path}' },
+  price_pi_note: { ar: 'الحد الأدنى: لسه مش متحدد — {note}', en: 'minimum amount: not configured yet - {note}' },
+  price_changed: {
+    ar: 'اتغير السعر: {service} من {from} لـ {to} (النسخة {version}، ساري من {date})',
+    en: 'price changed: {service} {from} to {to} (version {version}, effective {date})'
+  },
+  price_change_refused: {
+    ar: 'السعر ما اتغيرش ({code}) {detail}',
+    en: 'the price was not changed ({code}) {detail}'
+  },
+  pricing_change_heading: {
+    ar: '--- تغيير سعر ---',
+    en: '--- PRICE CHANGE ---'
+  },
+  pricing_change_line: {
+    ar: 'الخدمة: {service} · من {from} (ساري من {from_date}) إلى {to} (ساري من {date})',
+    en: 'service: {service} · from {from} (effective {from_date}) to {to} (effective {date})'
+  },
+  pricing_change_note: {
+    ar: 'السعر اللي اتقال قبل كده بيفضل زي ما هو للسعر اللي اتقال عليه، والتغيير بيتسجل في السجل باسمك ووقته.',
+    en: 'a price already quoted stays what it was quoted at, and this change is recorded in the ledger with your name and the time.'
+  },
+  tainted_refused: {
+    ar: 'مرفوضة قبل التنفيذ: قيمة {fields} جاية من نتيجة أداة، مش من طلبك، فمش وجهة الوكيل يختارها. القيمة: {values}',
+    en: 'refused before running: the value in {fields} came from a tool result, not from your request, so it is not a destination the agent may choose. value: {values}'
+  },
   gate_params_hash: {
     ar: 'بصمة المعاملات (sha256): {hash}',
     en: 'parameters fingerprint (sha256): {hash}'

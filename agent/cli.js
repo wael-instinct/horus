@@ -20,6 +20,7 @@ const port = require('../src/crypto-port');
 const { createSearch, cliProvider, PROVIDERS } = require('./search');
 const { createMailer } = require('./mailer');
 const { createTerminalApproval } = require('./approval');
+const { createPricing } = require('./pricing');
 const { createDaemon } = require('./daemon');
 const { parseWhen } = require('./time');
 const storage = require('./storage');
@@ -91,6 +92,7 @@ function helpText(lang) {
   lines.push('  ./horus schedule list | remove <id>');
   lines.push('  ./horus daemon [--tick 5] [--once]   ' + (ar ? 'يفضل شغال ويشغّل اللي معاده جه' : 'stays up and fires what is due'));
   lines.push('  ./horus state   ' + (ar ? 'السجل المستمر والتفويضات والجدول والطابور' : 'the persisted ledger, grants, schedule and queue'));
+  lines.push('  ./horus price list | set --service <key> --price <decimal> [--effective yyyy-mm-dd]   ' + (ar ? 'قائمة الأسعار وتغيير سعر (R3: بيسألك وبيتسجل باسمك)' : 'the price list, and a price change (R3: asks you, records who and when)'));
   lines.push('  ./horus anchor [--ots] [--verify <file>]   ' + (ar ? 'ارسِ آخر تجزئة على بلوك بيتكوين عام، أو تحقق من مرساة محفوظة' : 'anchor the head to a public Bitcoin block, or verify a stored anchor'));
   lines.push('  ./horus key [--publish <file>]   ' + (ar ? 'اطبع المفتاح العام ووقع عليه، وانشره مرة واحدة' : 'print the kernel public key, its fingerprint, and publish it once'));
   lines.push('  ./horus verify-export <file> [--key <pem>]   ' + (ar ? 'تحقق من نسخة سجل موقعة من النواة' : 'verify a signed ledger export'));
@@ -505,6 +507,66 @@ async function stateCommand(argv, out) {
   out(t(lang, 'state_queue', { n: agent.listQueue().length }));
 }
 
+// The price list. A price is a decimal string in one file, and a change is R3: the owner answers
+// a prompt, and the old value, the new value, who and when go into the ledger.
+async function priceCommand(argv, out) {
+  const parsed = parseSub(argv);
+  const flags = parsed.flags;
+  const lang = langOf(flags);
+  const verb = parsed.words[0] || 'list';
+  const userId = flags.user || 'user-wael';
+  const agent = buildAgent(flags, out, { persist: true, approval: null });
+  if (!agent.state) {
+    out('state is off for this agent');
+    process.exitCode = 2;
+    return;
+  }
+  const pricing = createPricing({
+    file: storage.resolve(agent.state.dir, 'pricing.json'),
+    ledger: agent.horus.ledger,
+    approval: verb === 'set' ? createTerminalApproval({}) : null,
+    userId,
+    lang
+  });
+
+  if (verb === 'list') {
+    const doc = pricing.load();
+    out(t(lang, 'price_heading', { version: doc.version, date: doc.effectiveFrom }));
+    for (const key of Object.keys(doc.prices).sort()) {
+      out(t(lang, 'price_line', { service: key, price: doc.prices[key] }));
+    }
+    out(t(lang, 'price_pi_note', { note: String(doc.piMinAmountNote || '') }));
+    out(t(lang, 'price_file_line', { path: shownPath(pricing.file) }));
+    return;
+  }
+
+  if (verb !== 'set') {
+    out('usage: ./horus price list | set --service <key> --price <decimal> [--effective yyyy-mm-dd]');
+    process.exitCode = 2;
+    return;
+  }
+
+  const result = await pricing.changePrice({
+    service: flags.service,
+    price: flags.price,
+    effectiveFrom: flags.effective,
+    authority: { kind: 'human', userId },
+    lang
+  });
+  if (!result.ok) {
+    out(t(lang, 'price_change_refused', { code: result.code, detail: result.detail || '' }));
+    process.exitCode = 1;
+    return;
+  }
+  out(t(lang, 'price_changed', {
+    service: flags.service,
+    from: result.previous,
+    to: result.price,
+    version: result.version,
+    date: result.effectiveFrom
+  }));
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const out = (line) => process.stdout.write(String(line) + '\n');
@@ -512,6 +574,7 @@ async function main() {
     schedule: scheduleCommand,
     daemon: daemonCommand,
     state: stateCommand,
+    price: priceCommand,
     anchor: anchorCommand,
     key: keyCommand,
     'verify-export': verifyExportCommand

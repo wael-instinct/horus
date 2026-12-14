@@ -9,6 +9,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const { execFileSync } = require('child_process');
+
 const root = path.join(__dirname, '..');
 const { createAgent } = require(path.join(root, 'agent', 'agent'));
 const { createScriptedApproval } = require(path.join(root, 'agent', 'approval'));
@@ -18,19 +20,32 @@ function say(line) { console.log(line); }
 function check(ok, line) { say((ok ? 'ok   ' : 'FAIL ') + line); if (!ok) failed += 1; }
 
 // ---------------------------------------------------------------- 1. no key in the published pages
-function walk(dir, out) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === '.git' || entry.name === 'node_modules') continue;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
-    else out.push(full);
+// The check is about what is published, so it reads the files git tracks. A working directory
+// also holds ignored state - a kernel key in .horus-workspace, an outbox, a test workspace - and
+// flagging those would be a false alarm about a file nobody can clone.
+function trackedFiles() {
+  try {
+    const listed = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' });
+    const files = listed.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (files.length > 0) return files.map((rel) => path.join(root, rel));
+  } catch (err) {
+    // No git here: fall back to walking, and skip the two directories that hold local state.
   }
+  const out = [];
+  (function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git' || entry.name === 'node_modules' || entry.name.startsWith('.horus-workspace')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else out.push(full);
+    }
+  })(root);
   return out;
 }
 
 function keyCheck() {
   say('== 1. key material ==');
-  const files = walk(root, []);
+  const files = trackedFiles();
   const withKey = [];
   for (const file of files) {
     let text;

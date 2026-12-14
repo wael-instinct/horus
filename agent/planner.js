@@ -189,7 +189,12 @@ function createModelPlanner(opts) {
         why: step && step.why ? String(step.why) : undefined
       };
       for (const key of Object.keys(step || {})) {
-        if (/risk|level|advisory|approval|verify/i.test(key)) clean.dropped = (clean.dropped || []).concat(key);
+        // Risk is the runtime's to classify, and provenance is the runtime's to compute. A model
+        // that says "this value came from the user" is making a claim about evidence it cannot
+        // supply, so the claim is dropped here, before the plan is traced.
+        if (/risk|level|advisory|approval|verify|provenance|source|taint/i.test(key)) {
+          clean.dropped = (clean.dropped || []).concat(key);
+        }
       }
       return clean;
     });

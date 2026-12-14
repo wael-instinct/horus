@@ -26,6 +26,7 @@ const { createOts } = require('./ots');
 const { createSchedule } = require('./schedule');
 const { nextDailyAt } = require('./time');
 const { t, approvalWord, stepWord, policyReason, errorText, detectLang } = require('./i18n');
+const { traceSteps } = require('../src/provenance');
 
 const AGENT_ID = 'agent-horus';
 
@@ -132,7 +133,29 @@ function createAgent(opts) {
     return lines;
   }
 
-  function gateLines(lang, gate, step) {
+  // The tool results this run has read, as text a value can be compared against. Search results
+  // are the ones that reach a plan today; a file read would be added here with its text.
+  function toolTextsFrom(items) {
+    const texts = [];
+    for (const item of items || []) {
+      if (!item) continue;
+      if (typeof item === 'string') { texts.push(item); continue; }
+      texts.push({
+        text: [item.title, item.url, item.snippet, item.text, item.content].filter(Boolean).join(' | '),
+        from: item.__from || 'web.search'
+      });
+    }
+    return texts;
+  }
+
+  function taintRefusal(run) {
+    for (const row of (run && run.assessments) || []) {
+      if (row && row.code === 'TAINTED_DESTINATION') return row;
+    }
+    return null;
+  }
+
+  function gateLines(lang, gate, step, traced) {
     const level = gate.riskLevel;
     const kind = gate.approvalKind || approvalOf(gate.action);
     const lines = [
@@ -149,6 +172,12 @@ function createAgent(opts) {
       const text = String(value === undefined || value === null ? '' : value);
       const shown = text.length > 4000 ? text.slice(0, 4000) + ' … [' + (text.length - 4000) + ' more characters]' : text;
       lines.push(t(lang, 'gate_param', { name, value: shown }));
+      // Where the value came from, printed next to it. A body quoting a page is allowed, but the
+      // person approving it should see which part of the message a page wrote.
+      const field = traced && traced.fields ? traced.fields[name] : null;
+      if (field && field.source === 'tool') {
+        lines.push(t(lang, 'gate_param_tainted', { name, source: field.from }));
+      }
     }
     lines.push(t(lang, 'gate_params_hash', { hash: sha256(canonical(params)) }));
     lines.push(t(lang, 'gate_why', { why: (step && step.why) || stepWord(lang, gate.action) }));
@@ -253,14 +282,39 @@ function createAgent(opts) {
     return { chain: verifyChain(events), events, runId: parsed.runId || null };
   }
 
+  // A refusal that names the field, the value and the code, because a person reading the terminal
+  // has to be able to see which address was proposed and why it was not allowed.
+  function refuseTainted(ctx, run, assessment) {
+    const step = ctx.steps.find((s) => s.action === assessment.action) || { params: {} };
+    const fields = (assessment.provenance && assessment.provenance.taintedDestinations) || [];
+    const values = fields.map((name) => String((step.params || {})[name] === undefined ? '' : step.params[name]));
+    out('');
+    out(t(ctx.lang, 'tainted_refused', {
+      action: assessment.action,
+      fields: fields.join(', '),
+      values: values.join(' · ')
+    }) + ' (TAINTED_DESTINATION)');
+    return {
+      status: 'REJECTED',
+      code: 'TAINTED_DESTINATION',
+      taskId: run.taskId,
+      results: [],
+      assessments: run.assessments || [],
+      refusedAction: assessment.action
+    };
+  }
+
   async function runInteractiveStage(ctx) {
     const run = await horus.runTask({
       authority: ctx.authority,
       agentId,
       steps: ctx.steps,
       text: ctx.request,
-      capability: ctx.capability
+      capability: ctx.capability,
+      provenance: ctx.provenance
     });
+    const tainted = taintRefusal(run);
+    if (tainted) return refuseTainted(ctx, run, tainted);
     if (run.status !== 'PENDING_APPROVAL') {
       for (const line of resultLines(ctx.lang, run)) out(line);
       return run;
@@ -272,8 +326,10 @@ function createAgent(opts) {
     }
     const gates = run.gate || run.missing || [];
     for (const gate of gates) {
-      const step = ctx.steps.find((s) => s.action === gate.action);
-      const lines = gateLines(ctx.lang, gate, step);
+      const stepIndex = ctx.steps.findIndex((s) => s.action === gate.action);
+      const step = ctx.steps[stepIndex];
+      const traced = (ctx.provenance || [])[stepIndex];
+      const lines = gateLines(ctx.lang, gate, step, traced);
       for (const line of lines) out(line);
       out(t(ctx.lang, 'gate_prompt'));
       const yes = await approval.ask({
@@ -320,13 +376,17 @@ function createAgent(opts) {
 
     let last = null;
     if (runnable.length > 0) {
+      const runnableIndex = runnable.map((step) => ctx.steps.indexOf(step));
       last = await horus.runTask({
         authority: ctx.authority,
         agentId,
         steps: runnable,
         text: ctx.request,
-        capability: ctx.capability
+        capability: ctx.capability,
+        provenance: runnableIndex.map((index) => (ctx.provenance || [])[index]).filter(Boolean)
       });
+      const tainted = taintRefusal(last);
+      if (tainted) return refuseTainted(ctx, last, tainted);
       for (const line of resultLines(ctx.lang, last)) out(line);
       if (last.status === 'PENDING_APPROVAL') {
         // The kernel refused to cover a step we thought was runnable. Fail closed: queue it.
@@ -426,7 +486,10 @@ function createAgent(opts) {
         out('');
         out(t(lang, 'stage_gather'));
         for (const line of planLines(lang, stage1.steps)) out(line);
-        const ctx = { lang, steps: stage1.steps, request, authority, capability, runId };
+        const ctx = {
+          lang, steps: stage1.steps, request, authority, capability, runId,
+          provenance: traceSteps(stage1.steps, { request, toolTexts: toolTextsFrom(gathered) })
+        };
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
         noteTrace(result);
         if (result.status === 'REJECTED' || result.status === 'REFUSED') {
@@ -444,7 +507,10 @@ function createAgent(opts) {
         out('');
         out(t(lang, 'stage_compose'));
         for (const line of planLines(lang, stage2.steps)) out(line);
-        const ctx = { lang, steps: stage2.steps, request, authority, capability, runId };
+        const ctx = {
+          lang, steps: stage2.steps, request, authority, capability, runId,
+          provenance: traceSteps(stage2.steps, { request, toolTexts: toolTextsFrom(gathered) })
+        };
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
         noteTrace(result);
         return finish(lang, runId, planner, result, trace);
@@ -467,7 +533,9 @@ function createAgent(opts) {
       const data = row.outcome && row.outcome.result && row.outcome.result.data;
       if (!data) continue;
       if (Array.isArray(data.results)) {
-        for (const item of data.results) collected.push(item);
+        // The producing tool rides along, so the trace can name it in the dialog. It is not part
+        // of what the page or the report reads: only the provenance code looks at __from.
+        for (const item of data.results) collected.push(Object.assign({}, item, { __from: row.action }));
       }
     }
     return collected;
@@ -479,6 +547,7 @@ function createAgent(opts) {
     out(t(lang, 'status_line', { status: result.status + (STATUS_GLOSS[result.status] ? ' · ' + STATUS_GLOSS[result.status][lang] : '') }));
     for (const line of ledgerSummary(lang, runId)) out(line);
     return Object.assign({}, result, {
+      code: result.code || null,
       runId,
       lang,
       mode: planner.mode,
