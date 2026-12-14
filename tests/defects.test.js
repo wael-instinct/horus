@@ -103,5 +103,25 @@ module.exports = [
       a.ok(/not delivered/i.test(text), 'the report says it was not delivered: ' + text.split('\n').filter((l) => /email\.send/.test(l)).join(' | '));
       a.ok(/outbox/.test(text), 'and says where the message actually is');
     }
+  },
+  {
+    // Found while checking the live page: a plan that carries an R3 step and an R1 step verified
+    // both at the plan's level, so a file write was reported as OK (V4) - a security review that
+    // never happened. The level is the step's own, from the table row for its own risk class.
+    name: 'DEFECT - each step is verified at its own level, not at the plan\'s highest',
+    fn: async () => {
+      const h = makeAgent();
+      const run = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
+      a.equal(run.status, 'COMPLETED');
+      const levels = {};
+      for (const event of h.agent.horus.ledger.list()) {
+        if (event.type === 'verification.result') levels[event.data.action] = event.data.level;
+      }
+      a.equal(levels['files.write'], 'V2', 'an R1 write is verified at V2 data validity, got ' + levels['files.write']);
+      a.equal(levels['web.search'], 'V1', 'an R0 search is verified at V1, got ' + levels['web.search']);
+      a.equal(levels['email.send'], 'V2', 'a simulated send is capped at V2, got ' + levels['email.send']);
+      const writeLine = h.text().split('\n').filter((line) => /files\.write/.test(line)).join(' | ');
+      a.ok(!/V4/.test(writeLine), 'the terminal does not print V4 next to a file write: ' + writeLine);
+    }
   }
 ];

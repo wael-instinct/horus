@@ -640,6 +640,13 @@ function createAuthorityKernel(opts) {
     const allowedActions = Array.from(new Set(req.steps.map((s) => s.action)));
     const issuedAt = new Date(now()).toISOString();
     const expiresAt = new Date(new Date(now()).getTime() + (req.ttlMs || ttlMs)).toISOString();
+    // The capsule's riskLevel is the highest step in the plan, which is what the gate needs. The
+    // verification level is per step, from that step's own table row, so an R1 write next to an R3
+    // send is verified as a write (V2) instead of inheriting the send's security review (V4).
+    const actionLevels = {};
+    for (const row of plan.assessments) {
+      if (row && row.action) actionLevels[row.action] = row.riskLevel;
+    }
     const body = {
       id: 'cap-' + port.randomHex(9),
       taskId,
@@ -648,6 +655,7 @@ function createAuthorityKernel(opts) {
       allowedActions,
       scope: req.scope || deriveScope(req.steps),
       riskLevel: plan.riskLevel,
+      actionLevels,
       approvals: approvalRefs,
       issuedAt,
       expiresAt,

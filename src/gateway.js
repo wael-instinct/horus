@@ -172,7 +172,10 @@ function createExecutionGateway(opts) {
     // message on disk is not a delivery, so the ceiling is V2: a claimed V4 next to a file in an
     // outbox is a lie a reader cannot check.
     const simulated = Boolean(result && result.data && result.data.simulated === true);
-    const tableLevel = RISK_TABLE[capsule.riskLevel] ? RISK_TABLE[capsule.riskLevel].verification : null;
+    // The step's own level, not the plan's highest: the capsule carries one level per action, and
+    // falling back to the capsule level is for a capsule minted before this map existed.
+    const stepLevel = capsule.actionLevels && capsule.actionLevels[action] ? capsule.actionLevels[action] : capsule.riskLevel;
+    const tableLevel = RISK_TABLE[stepLevel] ? RISK_TABLE[stepLevel].verification : null;
     const verificationLevel = simulated ? (tableLevel === 'V1' ? 'V1' : 'V2') : tableLevel;
     let verdict;
     try {
