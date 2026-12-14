@@ -168,10 +168,16 @@ function createExecutionGateway(opts) {
 
     // verification at the level the risk table assigns. Fail Closed: a verifier that
     // throws is a failed verification, never a pass.
+    // A result that says it is simulated cannot carry the verification level of a real effect. The
+    // message on disk is not a delivery, so the ceiling is V2: a claimed V4 next to a file in an
+    // outbox is a lie a reader cannot check.
+    const simulated = Boolean(result && result.data && result.data.simulated === true);
+    const tableLevel = RISK_TABLE[capsule.riskLevel] ? RISK_TABLE[capsule.riskLevel].verification : null;
+    const verificationLevel = simulated ? (tableLevel === 'V1' ? 'V1' : 'V2') : tableLevel;
     let verdict;
     try {
       verdict = verification.verify({
-        verificationLevel: RISK_TABLE[capsule.riskLevel] ? RISK_TABLE[capsule.riskLevel].verification : null,
+        verificationLevel,
         riskLevel: capsule.riskLevel, action, params, result, tool
       });
     } catch (err) {
@@ -188,6 +194,7 @@ function createExecutionGateway(opts) {
     const outcome = {
       ok: verdict.passed === true,
       code: verdict.passed ? 'OK' : 'VERIFICATION_FAILED',
+      status: simulated ? 'simulated' : 'executed',
       result,
       verification: verdict,
       untrusted: true,           // everything a tool returns is untrusted data

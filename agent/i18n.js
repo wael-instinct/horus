@@ -120,7 +120,7 @@ const STRINGS = {
   results_found_one: { ar: 'مصدر واحد', en: '1 source' },
   results_found_two: { ar: 'مصدرين', en: '2 sources' },
   wrote_file: { ar: '{path} ({bytes} بايت)', en: '{path} ({bytes} bytes)' },
-  sent_mail: { ar: 'إلى {to} · {messageId} (ملف في outbox، مفيش شبكة)', en: 'to {to} · {messageId} (a file in outbox, no network)' },
+  sent_mail: { ar: 'إلى {to} · {messageId} — ما اتبعتش: الملف في outbox، مفيش إرسال فعلي', en: 'to {to} · {messageId} - not delivered: the message is a file in outbox, nothing was sent' },
   sent_mail_smtp: {
     ar: 'إلى {to} · {messageId} · الخادم قبل الرسالة: {server}',
     en: 'to {to} · {messageId} · the server accepted it: {server}'

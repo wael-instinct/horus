@@ -48,7 +48,10 @@
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: start; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; font-size: 11px; }
-  td.mono, .mono { font-family: var(--mono); direction: ltr; text-align: left; }
+  td.mono, .mono { font-family: var(--mono); direction: ltr; unicode-bidi: isolate; text-align: left; }
+  /* A hash is one token. In an RTL page it must not be reordered or split across lines, so it
+     is isolated from the surrounding direction and never wrapped. */
+  .hash { direction: ltr; unicode-bidi: isolate; white-space: nowrap; font-family: var(--mono); }
   .tablewrap { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
   .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
   .note { color: var(--muted); font-size: 12px; }
@@ -230,6 +233,8 @@
       gate_why: 'مفيش حاجة هتتنفذ قبل ما تضغط أوافق. الرفض بيتسجل في السجل والمهمة بتقف.',
       gate_yes: 'أوافق', gate_no: 'أرفض',
       status_ok: '{n} حدث · السلسلة سليمة · {head}',
+      status_ok_html: '{n} حدث · السلسلة سليمة · {head}',
+      clear_refused: 'المسح اترفض',
       status_broken: 'السلسلة مكسورة عند {seq} · {why}',
       err_prefix: 'خطأ: ', fail_prefix: 'فشل: ', reject_prefix: 'رفض: ',
       need_request: 'اكتب طلب الأول.', need_grant_name: 'اكتب اسم للتفويض الأول.',
@@ -286,6 +291,8 @@
       gate_why: 'Nothing runs until you press approve. A refusal is recorded in the ledger and the task stops.',
       gate_yes: 'Approve', gate_no: 'Refuse',
       status_ok: '{n} events · chain ok · {head}',
+      status_ok_html: '{n} events · chain ok · {head}',
+      clear_refused: 'clearing was refused',
       status_broken: 'the chain is broken at {seq} · {why}',
       err_prefix: 'error: ', fail_prefix: 'failed: ', reject_prefix: 'refused: ',
       need_request: 'Write a request first.', need_grant_name: 'Give the grant a name first.',
@@ -404,6 +411,11 @@
     chainEl.textContent = text;
   }
 
+  function setStatusHtml(kind, html) {
+    chainEl.className = 'status ' + kind;
+    chainEl.innerHTML = html;
+  }
+
   function renderLedger() {
     var events = agent.horus.ledger.list();
     var chain = agent.horus.ledger.verifyChain();
@@ -419,11 +431,18 @@
       row.innerHTML = '<td class="mono">' + event.seq + '</td>' +
         '<td class="mono">' + String(event.type) + '</td>' +
         '<td class="mono">' + String(action) + '</td>' +
-        '<td class="mono">' + String(event.hash || '').slice(0, 12) + '</td>';
+        '<td class="mono hash">' + String(event.hash || '').slice(0, 12) + '</td>';
       ledgerBody.appendChild(row);
     });
-    if (chain.ok) setStatus('ok', fill(T('status_ok'), { n: events.length, head: String(chain.head || '').slice(0, 10) }));
-    else setStatus('bad', fill(T('status_broken'), { seq: chain.seq, why: chain.reason || '' }));
+    if (chain.ok) {
+      // The hash goes in its own LTR, non-wrapping span: a 380px phone must still show it whole.
+      setStatusHtml('ok', fill(T('status_ok_html'), {
+        n: events.length,
+        head: '<span class="hash">' + String(chain.head || '').slice(0, 10) + '</span>'
+      }));
+    } else {
+      setStatus('bad', fill(T('status_broken'), { seq: chain.seq, why: chain.reason || '' }));
+    }
   }
 
   function renderGrants() {
@@ -524,14 +543,24 @@
     setTimeout(function () { URL.revokeObjectURL(link.href); }, 2000);
   };
 
-  document.getElementById('reset').onclick = function () {
-    if (!window.confirm(T('reset_confirm'))) return;
-    var paths = ['/workspace/state/ledger.jsonl', '/workspace/state/grants.json', '/workspace/state/schedule.json', '/workspace/queue.json'];
-    paths.forEach(function (path) { try { H.storage.remove(path); } catch (err) {} });
+  // Clearing the state archives the ledger and starts a new chain that names the old head. It asks
+  // through the same gate as any other risky action, and only the owner can do it.
+  document.getElementById('reset').onclick = async function () {
+    var result;
+    try {
+      result = await agent.clearState({ authority: AUTHORITY, lang: lang });
+    } catch (err) {
+      append(T('err_prefix') + (err && err.message ? err.message : err));
+      return;
+    }
+    if (!result || !result.ok) {
+      append(T('clear_refused') + ' (' + (result && result.code ? result.code : 'ERROR') + ')');
+      return;
+    }
     agent = H.createAgent({ approval: approval, out: append, searchProvider: 'offline' });
-    logEl.textContent = T('state_cleared');
-    logEl.dataset.fresh = '0';
-    logPristine = true;
+    append(T('state_cleared') + ' · ' + (result.archivedTo || '-') + ' · ' + String(result.previousHead || '').slice(0, 12));
+    logEl.dataset.fresh = '1';
+    logPristine = false;
     renderLedger(); renderGrants(); renderQueue();
   };
 

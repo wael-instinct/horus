@@ -48,7 +48,10 @@
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: start; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; font-size: 11px; }
-  td.mono, .mono { font-family: var(--mono); direction: ltr; text-align: left; }
+  td.mono, .mono { font-family: var(--mono); direction: ltr; unicode-bidi: isolate; text-align: left; }
+  /* A hash is one token. In an RTL page it must not be reordered or split across lines, so it
+     is isolated from the surrounding direction and never wrapped. */
+  .hash { direction: ltr; unicode-bidi: isolate; white-space: nowrap; font-family: var(--mono); }
   .tablewrap { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
   .empty { color: var(--muted); font-size: 13px; padding: 8px 0; }
   .note { color: var(--muted); font-size: 12px; }
@@ -247,7 +250,7 @@ module.exports = {
 // everything. If the human says no, the task stops and the refusal is in the ledger.
 const { createHorus } = require('src/pipeline.js');
 const { RISK_TABLE } = require('src/contracts.js');
-const { verifyChain } = require('src/ledger.js');
+const { verifyChain, createLedger } = require('src/ledger.js');
 const { canonical, sha256 } = require('src/canonical.js');
 const port = require('src/crypto-port.js');
 const storage = require('agent/storage.js');
@@ -257,7 +260,7 @@ const { createMailer } = require('agent/mailer.js');
 const { createModelClient } = require('agent/model.js');
 const { createQueue } = require('agent/queue.js');
 const { createScriptedPlanner, createModelPlanner } = require('agent/planner.js');
-const { statePaths, createJournal, createGrantStore } = require('agent/persistence.js');
+const { statePaths, createJournal, createGrantStore, rotateLedger } = require('agent/persistence.js');
 const { createClockGuard } = require('agent/clock.js');
 const { loadOrCreateKernelKeys } = require('agent/keys-store.js');
 const { createAnchor, checkAnchor } = require('agent/anchor.js');
@@ -608,6 +611,9 @@ function createAgent(opts) {
   }
 
   async function run(input) {
+    if (rotated) {
+      return { status: 'REFUSED', code: 'STATE_ROTATED', reason: 'the state was cleared; build a new agent to read the new chain', lang: (input && input.lang) || 'en' };
+    }
     const req = input || {};
     const request = String(req.request || '').trim();
     if (!request) throw new Error('NO_REQUEST: a request is required');
@@ -818,6 +824,82 @@ function createAgent(opts) {
     }
   }
 
+  // Clearing the state is an owner action, not a task: it is not a tool the agent can call on its
+  // own, and it never destroys the record. The ledger moves to state/archive/<timestamp>.jsonl, the
+  // live chain starts again, and its first event names the head it continues from.
+  let rotated = false;
+
+  async function clearState(input) {
+    const req = input || {};
+    const authority = req.authority || null;
+    if (!authority || authority.kind !== 'human' || authority.userId !== userId) {
+      horus.ledger.append({
+        type: 'state.clear_denied', actor: 'authority-kernel',
+        data: { reason: 'only the owner can clear the state', authority: authority ? authority.kind : null }
+      });
+      return { ok: false, code: 'NOT_OWNER', reason: 'only the owner can clear the state' };
+    }
+    const assessment = horus.risk.classify({ action: 'state.clear', params: {} });
+    if (!assessment || !assessment.level) {
+      return { ok: false, code: 'UNKNOWN_RISK', reason: 'the risk table has no level for state.clear' };
+    }
+    if (approval && typeof approval.ask === 'function') {
+      const lang = req.lang === 'ar' ? 'ar' : 'en';
+      const view = {
+        lines: [
+          '',
+          t(lang, 'gate_heading'),
+          t(lang, 'gate_wants'),
+          t(lang, 'gate_action', { action: 'state.clear', risk: assessment.level, approval: approvalWord(lang, 'EXPLICIT') }),
+          t(lang, 'gate_why', { why: lang === 'ar' ? 'السجل بيتأرشف في state/archive وبيبدأ سلسلة جديدة مربوطة بآخر تجزئة' : 'the ledger is archived under state/archive and a new chain starts, linked to the last hash' }),
+          t(lang, 'gate_params_hash', { hash: sha256(canonical({ action: 'state.clear' })) }),
+          t(lang, 'gate_wait')
+        ],
+        prompt: t(lang, 'gate_prompt'),
+        riskLevel: assessment.level,
+        action: 'state.clear',
+        approvalKind: 'EXPLICIT'
+      };
+      const yes = await approval.ask(view);
+      if (!yes) {
+        // A refusal is recorded on the chain that is still live, because nothing was archived.
+        horus.ledger.append({ type: 'approval.rejected', taskId: null, actor: 'user:' + userId, data: { action: 'state.clear', riskLevel: assessment.level, reason: 'the user refused' } });
+        return { ok: false, code: 'REFUSED', reason: 'the user refused' };
+      }
+    }
+    let rotatedFiles = { archivedTo: null, previousHead: null, events: 0 };
+    if (state) {
+      rotatedFiles = rotateLedger(workspace);
+    }
+    // The first event of the new chain names what it continues from. It is written through a fresh
+    // ledger over the rotated file, so it is hashed and chained exactly like every other event.
+    const freshJournal = createJournal({ file: state.ledger, lock: state.ledgerLock });
+    const freshLedger = createLedger({ journal: freshJournal, now: options.now });
+    const cleared = freshLedger.append({
+      type: 'state.cleared',
+      actor: 'user:' + userId,
+      data: {
+        archivedTo: rotatedFiles.archivedTo,
+        previousHead: rotatedFiles.previousHead,
+        previousEvents: rotatedFiles.events,
+        riskLevel: assessment.level,
+        approvalKind: approval && typeof approval.ask === 'function' ? 'EXPLICIT' : 'NONE',
+        approvedBy: approval && typeof approval.ask === 'function' ? { kind: 'human', userId } : null
+      }
+    });
+    rotated = true;
+    return {
+      ok: true,
+      status: 'CLEARED',
+      archivedTo: rotatedFiles.archivedTo,
+      previousHead: rotatedFiles.previousHead,
+      previousEvents: rotatedFiles.events,
+      firstEvent: cleared,
+      riskLevel: assessment.level,
+      note: 'the in-memory ledger still holds the archived events; build a new agent to read the new chain'
+    };
+  }
+
   return {
     userId,
     agentId,
@@ -835,6 +917,7 @@ function createAgent(opts) {
     mailer,
     modelClient,
     run,
+    clearState,
     listQueue,
     approveQueued,
     denyQueued,
@@ -2169,6 +2252,19 @@ function buildTools(opts) {
       }
     },
     {
+      // Not a task tool. The row exists so the risk table has a level for the operation: clearing
+      // the state is R3, and agent.clearState() asks the table for that level, checks the caller is
+      // the owner, and asks for approval before it archives anything. A handler that refuses keeps
+      // the operation out of the gateway, because a tool runs inside a task and this does not.
+      action: 'state.clear',
+      riskLevel: 'R3',
+      description: 'archive the ledger and start a new chain (owner action, not a task step)',
+      params: {},
+      handler: () => {
+        throw new Error('STATE_CLEAR_NOT_A_TOOL: use agent.clearState(), which checks the owner and asks first');
+      }
+    },
+    {
       action: 'email.send',
       riskLevel: 'R3',
       description: 'send an email as the user',
@@ -2225,6 +2321,9 @@ function buildTools(opts) {
           ok: true,
           data: {
             sent: false,
+            // A result that only wrote a file is simulated, and it says so. The gateway caps its
+            // verification level at V2 and the report says plainly that nothing was delivered.
+            simulated: true,
             transport: 'file',
             messageId,
             to: p.to,
@@ -2488,6 +2587,39 @@ function parseJsonFile(file, what) {
 // A whole-file JSON state: read it, hand it to a function, write the result back under a lock.
 // Used for the grants and the schedule, which are small enough that a full rewrite is simpler and
 // safer than a patch format.
+// Clearing the state must not destroy the record. The ledger is moved aside into
+// state/archive/<timestamp>.jsonl, the live file starts empty, and the caller writes a
+// state.cleared event as the first event of the new chain carrying the old head. Both chains then
+// verify on their own, and the link between them is a hash written into both directions: the old
+// chain's last hash is inside the new chain's first event.
+function rotateLedger(workspace) {
+  const paths = statePaths(workspace);
+  const result = { archivedTo: null, previousHead: null, events: 0 };
+  if (!storage.exists(paths.ledger)) return result;
+  const text = storage.readText(paths.ledger);
+  const lines = text.split('\n').filter((line) => line.trim() !== '');
+  result.events = lines.length;
+  if (lines.length > 0) {
+    let last = null;
+    try {
+      last = JSON.parse(lines[lines.length - 1]);
+    } catch (err) {
+      throw new Error('STATE_CORRUPT: the ledger cannot be archived because its last line is not JSON');
+    }
+    result.previousHead = last && last.hash ? last.hash : null;
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const archiveDir = storage.resolve(paths.dir, 'archive');
+  storage.mkdirp(archiveDir);
+  const archivePath = storage.resolve(archiveDir, stamp + '.jsonl');
+  // Copy, then empty the live file. The archive is written first so a crash between the two
+  // leaves the chain duplicated rather than lost.
+  storage.writeText(archivePath, text);
+  storage.writeText(paths.ledger, '');
+  result.archivedTo = storage.relative(workspace, archivePath);
+  return result;
+}
+
 function createJsonState(opts) {
   const options = opts || {};
   const file = options.file;
@@ -2597,7 +2729,8 @@ function createGrantStore(opts) {
   return { file: state.file, load, saveAll };
 }
 
-module.exports = { STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, parseJsonFile };
+module.exports = {
+  rotateLedger, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, parseJsonFile };
 
   });
   define("agent/clock.js", function (module, exports, require) {
@@ -3290,7 +3423,7 @@ const STRINGS = {
   results_found_one: { ar: 'مصدر واحد', en: '1 source' },
   results_found_two: { ar: 'مصدرين', en: '2 sources' },
   wrote_file: { ar: '{path} ({bytes} بايت)', en: '{path} ({bytes} bytes)' },
-  sent_mail: { ar: 'إلى {to} · {messageId} (ملف في outbox، مفيش شبكة)', en: 'to {to} · {messageId} (a file in outbox, no network)' },
+  sent_mail: { ar: 'إلى {to} · {messageId} — ما اتبعتش: الملف في outbox، مفيش إرسال فعلي', en: 'to {to} · {messageId} - not delivered: the message is a file in outbox, nothing was sent' },
   sent_mail_smtp: {
     ar: 'إلى {to} · {messageId} · الخادم قبل الرسالة: {server}',
     en: 'to {to} · {messageId} · the server accepted it: {server}'
@@ -5501,10 +5634,16 @@ function createExecutionGateway(opts) {
 
     // verification at the level the risk table assigns. Fail Closed: a verifier that
     // throws is a failed verification, never a pass.
+    // A result that says it is simulated cannot carry the verification level of a real effect. The
+    // message on disk is not a delivery, so the ceiling is V2: a claimed V4 next to a file in an
+    // outbox is a lie a reader cannot check.
+    const simulated = Boolean(result && result.data && result.data.simulated === true);
+    const tableLevel = RISK_TABLE[capsule.riskLevel] ? RISK_TABLE[capsule.riskLevel].verification : null;
+    const verificationLevel = simulated ? (tableLevel === 'V1' ? 'V1' : 'V2') : tableLevel;
     let verdict;
     try {
       verdict = verification.verify({
-        verificationLevel: RISK_TABLE[capsule.riskLevel] ? RISK_TABLE[capsule.riskLevel].verification : null,
+        verificationLevel,
         riskLevel: capsule.riskLevel, action, params, result, tool
       });
     } catch (err) {
@@ -5521,6 +5660,7 @@ function createExecutionGateway(opts) {
     const outcome = {
       ok: verdict.passed === true,
       code: verdict.passed ? 'OK' : 'VERIFICATION_FAILED',
+      status: simulated ? 'simulated' : 'executed',
       result,
       verification: verdict,
       untrusted: true,           // everything a tool returns is untrusted data
@@ -6084,6 +6224,8 @@ module.exports = { checkParamScope };
       gate_why: 'مفيش حاجة هتتنفذ قبل ما تضغط أوافق. الرفض بيتسجل في السجل والمهمة بتقف.',
       gate_yes: 'أوافق', gate_no: 'أرفض',
       status_ok: '{n} حدث · السلسلة سليمة · {head}',
+      status_ok_html: '{n} حدث · السلسلة سليمة · {head}',
+      clear_refused: 'المسح اترفض',
       status_broken: 'السلسلة مكسورة عند {seq} · {why}',
       err_prefix: 'خطأ: ', fail_prefix: 'فشل: ', reject_prefix: 'رفض: ',
       need_request: 'اكتب طلب الأول.', need_grant_name: 'اكتب اسم للتفويض الأول.',
@@ -6140,6 +6282,8 @@ module.exports = { checkParamScope };
       gate_why: 'Nothing runs until you press approve. A refusal is recorded in the ledger and the task stops.',
       gate_yes: 'Approve', gate_no: 'Refuse',
       status_ok: '{n} events · chain ok · {head}',
+      status_ok_html: '{n} events · chain ok · {head}',
+      clear_refused: 'clearing was refused',
       status_broken: 'the chain is broken at {seq} · {why}',
       err_prefix: 'error: ', fail_prefix: 'failed: ', reject_prefix: 'refused: ',
       need_request: 'Write a request first.', need_grant_name: 'Give the grant a name first.',
@@ -6258,6 +6402,11 @@ module.exports = { checkParamScope };
     chainEl.textContent = text;
   }
 
+  function setStatusHtml(kind, html) {
+    chainEl.className = 'status ' + kind;
+    chainEl.innerHTML = html;
+  }
+
   function renderLedger() {
     var events = agent.horus.ledger.list();
     var chain = agent.horus.ledger.verifyChain();
@@ -6273,11 +6422,18 @@ module.exports = { checkParamScope };
       row.innerHTML = '<td class="mono">' + event.seq + '</td>' +
         '<td class="mono">' + String(event.type) + '</td>' +
         '<td class="mono">' + String(action) + '</td>' +
-        '<td class="mono">' + String(event.hash || '').slice(0, 12) + '</td>';
+        '<td class="mono hash">' + String(event.hash || '').slice(0, 12) + '</td>';
       ledgerBody.appendChild(row);
     });
-    if (chain.ok) setStatus('ok', fill(T('status_ok'), { n: events.length, head: String(chain.head || '').slice(0, 10) }));
-    else setStatus('bad', fill(T('status_broken'), { seq: chain.seq, why: chain.reason || '' }));
+    if (chain.ok) {
+      // The hash goes in its own LTR, non-wrapping span: a 380px phone must still show it whole.
+      setStatusHtml('ok', fill(T('status_ok_html'), {
+        n: events.length,
+        head: '<span class="hash">' + String(chain.head || '').slice(0, 10) + '</span>'
+      }));
+    } else {
+      setStatus('bad', fill(T('status_broken'), { seq: chain.seq, why: chain.reason || '' }));
+    }
   }
 
   function renderGrants() {
@@ -6378,14 +6534,24 @@ module.exports = { checkParamScope };
     setTimeout(function () { URL.revokeObjectURL(link.href); }, 2000);
   };
 
-  document.getElementById('reset').onclick = function () {
-    if (!window.confirm(T('reset_confirm'))) return;
-    var paths = ['/workspace/state/ledger.jsonl', '/workspace/state/grants.json', '/workspace/state/schedule.json', '/workspace/queue.json'];
-    paths.forEach(function (path) { try { H.storage.remove(path); } catch (err) {} });
+  // Clearing the state archives the ledger and starts a new chain that names the old head. It asks
+  // through the same gate as any other risky action, and only the owner can do it.
+  document.getElementById('reset').onclick = async function () {
+    var result;
+    try {
+      result = await agent.clearState({ authority: AUTHORITY, lang: lang });
+    } catch (err) {
+      append(T('err_prefix') + (err && err.message ? err.message : err));
+      return;
+    }
+    if (!result || !result.ok) {
+      append(T('clear_refused') + ' (' + (result && result.code ? result.code : 'ERROR') + ')');
+      return;
+    }
     agent = H.createAgent({ approval: approval, out: append, searchProvider: 'offline' });
-    logEl.textContent = T('state_cleared');
-    logEl.dataset.fresh = '0';
-    logPristine = true;
+    append(T('state_cleared') + ' · ' + (result.archivedTo || '-') + ' · ' + String(result.previousHead || '').slice(0, 12));
+    logEl.dataset.fresh = '1';
+    logPristine = false;
     renderLedger(); renderGrants(); renderQueue();
   };
 

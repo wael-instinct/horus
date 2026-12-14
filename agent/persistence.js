@@ -51,6 +51,39 @@ function parseJsonFile(file, what) {
 // A whole-file JSON state: read it, hand it to a function, write the result back under a lock.
 // Used for the grants and the schedule, which are small enough that a full rewrite is simpler and
 // safer than a patch format.
+// Clearing the state must not destroy the record. The ledger is moved aside into
+// state/archive/<timestamp>.jsonl, the live file starts empty, and the caller writes a
+// state.cleared event as the first event of the new chain carrying the old head. Both chains then
+// verify on their own, and the link between them is a hash written into both directions: the old
+// chain's last hash is inside the new chain's first event.
+function rotateLedger(workspace) {
+  const paths = statePaths(workspace);
+  const result = { archivedTo: null, previousHead: null, events: 0 };
+  if (!storage.exists(paths.ledger)) return result;
+  const text = storage.readText(paths.ledger);
+  const lines = text.split('\n').filter((line) => line.trim() !== '');
+  result.events = lines.length;
+  if (lines.length > 0) {
+    let last = null;
+    try {
+      last = JSON.parse(lines[lines.length - 1]);
+    } catch (err) {
+      throw new Error('STATE_CORRUPT: the ledger cannot be archived because its last line is not JSON');
+    }
+    result.previousHead = last && last.hash ? last.hash : null;
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const archiveDir = storage.resolve(paths.dir, 'archive');
+  storage.mkdirp(archiveDir);
+  const archivePath = storage.resolve(archiveDir, stamp + '.jsonl');
+  // Copy, then empty the live file. The archive is written first so a crash between the two
+  // leaves the chain duplicated rather than lost.
+  storage.writeText(archivePath, text);
+  storage.writeText(paths.ledger, '');
+  result.archivedTo = storage.relative(workspace, archivePath);
+  return result;
+}
+
 function createJsonState(opts) {
   const options = opts || {};
   const file = options.file;
@@ -160,4 +193,5 @@ function createGrantStore(opts) {
   return { file: state.file, load, saveAll };
 }
 
-module.exports = { STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, parseJsonFile };
+module.exports = {
+  rotateLedger, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, parseJsonFile };

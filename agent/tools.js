@@ -107,6 +107,19 @@ function buildTools(opts) {
       }
     },
     {
+      // Not a task tool. The row exists so the risk table has a level for the operation: clearing
+      // the state is R3, and agent.clearState() asks the table for that level, checks the caller is
+      // the owner, and asks for approval before it archives anything. A handler that refuses keeps
+      // the operation out of the gateway, because a tool runs inside a task and this does not.
+      action: 'state.clear',
+      riskLevel: 'R3',
+      description: 'archive the ledger and start a new chain (owner action, not a task step)',
+      params: {},
+      handler: () => {
+        throw new Error('STATE_CLEAR_NOT_A_TOOL: use agent.clearState(), which checks the owner and asks first');
+      }
+    },
+    {
       action: 'email.send',
       riskLevel: 'R3',
       description: 'send an email as the user',
@@ -163,6 +176,9 @@ function buildTools(opts) {
           ok: true,
           data: {
             sent: false,
+            // A result that only wrote a file is simulated, and it says so. The gateway caps its
+            // verification level at V2 and the report says plainly that nothing was delivered.
+            simulated: true,
             transport: 'file',
             messageId,
             to: p.to,

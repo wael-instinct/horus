@@ -8,7 +8,7 @@
 // everything. If the human says no, the task stops and the refusal is in the ledger.
 const { createHorus } = require('../src/pipeline');
 const { RISK_TABLE } = require('../src/contracts');
-const { verifyChain } = require('../src/ledger');
+const { verifyChain, createLedger } = require('../src/ledger');
 const { canonical, sha256 } = require('../src/canonical');
 const port = require('../src/crypto-port');
 const storage = require('./storage');
@@ -18,7 +18,7 @@ const { createMailer } = require('./mailer');
 const { createModelClient } = require('./model');
 const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
-const { statePaths, createJournal, createGrantStore } = require('./persistence');
+const { statePaths, createJournal, createGrantStore, rotateLedger } = require('./persistence');
 const { createClockGuard } = require('./clock');
 const { loadOrCreateKernelKeys } = require('./keys-store');
 const { createAnchor, checkAnchor } = require('./anchor');
@@ -369,6 +369,9 @@ function createAgent(opts) {
   }
 
   async function run(input) {
+    if (rotated) {
+      return { status: 'REFUSED', code: 'STATE_ROTATED', reason: 'the state was cleared; build a new agent to read the new chain', lang: (input && input.lang) || 'en' };
+    }
     const req = input || {};
     const request = String(req.request || '').trim();
     if (!request) throw new Error('NO_REQUEST: a request is required');
@@ -579,6 +582,82 @@ function createAgent(opts) {
     }
   }
 
+  // Clearing the state is an owner action, not a task: it is not a tool the agent can call on its
+  // own, and it never destroys the record. The ledger moves to state/archive/<timestamp>.jsonl, the
+  // live chain starts again, and its first event names the head it continues from.
+  let rotated = false;
+
+  async function clearState(input) {
+    const req = input || {};
+    const authority = req.authority || null;
+    if (!authority || authority.kind !== 'human' || authority.userId !== userId) {
+      horus.ledger.append({
+        type: 'state.clear_denied', actor: 'authority-kernel',
+        data: { reason: 'only the owner can clear the state', authority: authority ? authority.kind : null }
+      });
+      return { ok: false, code: 'NOT_OWNER', reason: 'only the owner can clear the state' };
+    }
+    const assessment = horus.risk.classify({ action: 'state.clear', params: {} });
+    if (!assessment || !assessment.level) {
+      return { ok: false, code: 'UNKNOWN_RISK', reason: 'the risk table has no level for state.clear' };
+    }
+    if (approval && typeof approval.ask === 'function') {
+      const lang = req.lang === 'ar' ? 'ar' : 'en';
+      const view = {
+        lines: [
+          '',
+          t(lang, 'gate_heading'),
+          t(lang, 'gate_wants'),
+          t(lang, 'gate_action', { action: 'state.clear', risk: assessment.level, approval: approvalWord(lang, 'EXPLICIT') }),
+          t(lang, 'gate_why', { why: lang === 'ar' ? 'السجل بيتأرشف في state/archive وبيبدأ سلسلة جديدة مربوطة بآخر تجزئة' : 'the ledger is archived under state/archive and a new chain starts, linked to the last hash' }),
+          t(lang, 'gate_params_hash', { hash: sha256(canonical({ action: 'state.clear' })) }),
+          t(lang, 'gate_wait')
+        ],
+        prompt: t(lang, 'gate_prompt'),
+        riskLevel: assessment.level,
+        action: 'state.clear',
+        approvalKind: 'EXPLICIT'
+      };
+      const yes = await approval.ask(view);
+      if (!yes) {
+        // A refusal is recorded on the chain that is still live, because nothing was archived.
+        horus.ledger.append({ type: 'approval.rejected', taskId: null, actor: 'user:' + userId, data: { action: 'state.clear', riskLevel: assessment.level, reason: 'the user refused' } });
+        return { ok: false, code: 'REFUSED', reason: 'the user refused' };
+      }
+    }
+    let rotatedFiles = { archivedTo: null, previousHead: null, events: 0 };
+    if (state) {
+      rotatedFiles = rotateLedger(workspace);
+    }
+    // The first event of the new chain names what it continues from. It is written through a fresh
+    // ledger over the rotated file, so it is hashed and chained exactly like every other event.
+    const freshJournal = createJournal({ file: state.ledger, lock: state.ledgerLock });
+    const freshLedger = createLedger({ journal: freshJournal, now: options.now });
+    const cleared = freshLedger.append({
+      type: 'state.cleared',
+      actor: 'user:' + userId,
+      data: {
+        archivedTo: rotatedFiles.archivedTo,
+        previousHead: rotatedFiles.previousHead,
+        previousEvents: rotatedFiles.events,
+        riskLevel: assessment.level,
+        approvalKind: approval && typeof approval.ask === 'function' ? 'EXPLICIT' : 'NONE',
+        approvedBy: approval && typeof approval.ask === 'function' ? { kind: 'human', userId } : null
+      }
+    });
+    rotated = true;
+    return {
+      ok: true,
+      status: 'CLEARED',
+      archivedTo: rotatedFiles.archivedTo,
+      previousHead: rotatedFiles.previousHead,
+      previousEvents: rotatedFiles.events,
+      firstEvent: cleared,
+      riskLevel: assessment.level,
+      note: 'the in-memory ledger still holds the archived events; build a new agent to read the new chain'
+    };
+  }
+
   return {
     userId,
     agentId,
@@ -596,6 +675,7 @@ function createAgent(opts) {
     mailer,
     modelClient,
     run,
+    clearState,
     listQueue,
     approveQueued,
     denyQueued,
