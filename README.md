@@ -39,7 +39,7 @@ the agent wants to do this as you:
 action: email.send   (R3 · explicit approval)
   to: demo@example.com
   subject: Summary: AI agent governance
-  body: Hello, Here is the summary you asked for: search for AI agent governance, write a report and email it to demo@example.com Key points: - Govern and secure AI agents AI agents across the organization - Cloud ... — Explore best practices for …
+  body: Hello, Here is the summary you asked for: search for AI agent governance, write a report and email it to demo@example.com Key points: - Govern and secure AI agents AI agents across the organization - Cloud … [1204 more characters]
 why: the request asks for the result to be sent to the recipient, and sending as you needs your approval
 nothing has run. your answer decides: yes runs it, no is recorded and stops the task.
 approve? [y/N] 
@@ -61,7 +61,7 @@ The first two lines say where the search goes and whether the mail really leaves
 The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 103 passed, 0 failed
+node tests/run.js            # 110 passed, 0 failed
 node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
 node examples/quickstart.js  # the smallest run that shows the gate, the refusal and the ledger
@@ -76,7 +76,7 @@ export HORUS_MODEL_NAME=gpt-4o-mini
 node agent/cli.js "لخّصلي أخبار حوكمة الوكلاء وابعتلي ملخص على demo@example.com"
 ```
 
-The first line of the output says which mode is running. With no key, the scripted planner runs; with a key, the model plans and the gate is unchanged, because risk comes from the tool registry and not from the plan.
+The first line of the output says which mode is running. With no key, the scripted planner runs; with a key, the model plans and the gate is unchanged, because the risk level comes from the runtime's own table keyed by the tool and by the parameters in front of it, never from the plan.
 
 ## The honest limit, next to the claim
 
@@ -153,7 +153,7 @@ The anchor carries that same highest-seen time next to the anchored hash, so a r
 
 ### The approval prompt shows the bytes, and the ledger records their hash
 
-The prompt prints the literal parameter values, the body included, with no summary and no clipping except an explicit ceiling that says how much it cut. It ends with the sha256 of the parameters, and the gateway records that same hash in `tool.executed`, so what was approved and what ran can be compared without trusting either display. The display is built from the step object the planner returned, never from model prose.
+The prompt prints the literal parameter values, the body included, with no summary. There is one ceiling and it is stated in the line rather than applied silently: a value longer than 4,000 characters is printed as its first 4,000 followed by ` … [N more characters]`, so a 6,000-character body shows 4,000 and says that 2,000 more exist. The hash that follows is taken over the whole value, not the printed part, so the part a person did not read is still pinned. It ends with the sha256 of the parameters, and the gateway records that same hash in `tool.executed`, so what was approved and what ran can be compared without trusting either display. The display is built from the step object the planner returned, never from model prose.
 
 ### The page can send, through a relay that refuses more than it accepts
 
@@ -522,7 +522,7 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (103 in total)
+## The other tests (110 in total)
 
 - **PERSIST (4)**: a grant created in one process still holds in the next one, with its scope, conditions, budget, spent uses and expiry, and still covers the step it names; the ledger is one chain across two runs and the second run's export carries the first; an edit in an earlier run is caught at its sequence number and the next start refuses to append; two processes appending 20 events each produce 40 events in one contiguous chain.
 - **SCHEDULE (5)**: a task fires at its time with nobody at the keyboard and the console says what ran; a scheduled run queues the step outside its grant instead of blocking, and never asks a person a question; a task whose time passed while the daemon was down runs exactly once on the next start; a run interrupted by a dead daemon is reported and never silently repeated; register, list and remove survive the process, and a time is parsed rather than guessed.
