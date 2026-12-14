@@ -18,6 +18,18 @@
 // appends one line, and a chain that does not verify refuses every further append. The last part
 // matters more than it looks: a broken chain that keeps growing looks healthy from the tail, so
 // the ledger stops instead of appending to something it cannot vouch for.
+// v0.8 - the checkpoint writes itself. checkpointEvery (default 50, 0 turns it off) writes one after
+// every N appends, and close() writes one on a clean shutdown, so the interval is a property of the
+// ledger rather than of whoever remembered to ask. A checkpoint write that fails does not fail the
+// append - the event is already in the chain - it is returned and recorded, and the counter is left
+// where it was so the next append retries.
+//
+// What that buys, and what it does not, in one place. An edit or a deletion in the middle of the
+// chain is always caught by the links. A deletion at the end, and a rebuild of the whole chain with
+// every hash recomputed, are caught only against a checkpoint or an anchor. The checkpoint sits
+// beside the chain in the same store, so whoever can rebuild the chain can rewrite the checkpoint
+// with it: it only helps when the checkpoint, or the last hash, is pinned somewhere that writer
+// cannot reach. Nothing here signs an event on its own, and none of it is tamper proofing.
 const { canonical, sha256 } = require('./canonical');
 
 const GENESIS = 'GENESIS';

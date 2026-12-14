@@ -81,7 +81,7 @@ The first line of the output says which mode is running. With no key, the script
 
 ## The honest limit, next to the claim
 
-**The gate and the signing key are one in-process object, so this is a prototype and not a production security boundary.** The counters the gate uses (uses, nonces, idempotency keys) are rebuilt from the ledger at startup, so a restart no longer forgets them; the key itself is still in memory. Nothing in this repository is production ready, and it should not be described as if it were.
+**The gate is an object inside one process, and this is a prototype, not a production security boundary.** What crosses processes is the state: the counters the gate uses (uses, nonces, idempotency keys) are rebuilt from the ledger at startup, a standing grant's capacity is spent under a lock that works across processes, and the ledger is one chain across runs. The signing key itself is still in memory, in each process that runs the kernel. Nothing in this repository is production ready, and it should not be described as if it were.
 
 That is not the only limit. Also true today, and stated here rather than discovered later:
 
@@ -578,17 +578,17 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 
 Say it plainly, because a security tool that oversells itself is worse than none:
 
-- **The gate and the key are one in-process object.** This is a prototype, not a production security boundary. The three counters that make a capsule single-use are read back from the chain, so a restart does not hand them back.
+- **The gate is an object inside one process, and the key with it.** This is a prototype, not a production security boundary. The three counters that make a capsule single-use are read back from the chain, so a restart does not hand them back, and a standing grant's capacity is spent under a lock that works across processes; the key itself is per process and in memory.
 - **The scripted planner is rules, not understanding.** It matches Arabic and English keywords; wording outside the closed vocabulary maps to no steps and the task fails with `NO_STEPS`. Set `HORUS_MODEL_KEY` for the model planner. Either way the planner is only a planner: it returns steps and the kernel decides, so a bad plan stops at the gate rather than running.
 - **No database.** The state is files in `state/`, and it is the only copy: no Postgres, no Redis, no replication, no backup.
 - **The mail is SMTP, not a mail provider API.** A username and password in the environment, one recipient per message, no attachments, no DKIM, no retry and no bounce handling. No OAuth, so a two-factor Gmail account needs an app password.
 - **The live search depends on someone else's page.** DuckDuckGo's HTML today, and a change there is a thrown error rather than a quiet empty result. Brave with a key is the stable path.
 - **The library default search is a bundled sample index.** Not a search engine, and its URLs are not real pages; the command line uses the live web and says so on its first line.
 - **The daemon is one process on one machine.** No service file, no supervision, no cron integration, no second daemon: if it is down, a task runs late on the next start and not before.
-- **The chain is unkeyed, and "tamper-evident" here means something precise.** An edit to any event, and a deletion in the middle, is always caught. Since v0.5 an edit to the *newest* event is caught before the next append, and the ledger locks instead of growing on top of it. A deletion at the *end* of the file, or a file rewritten from scratch with every hash recomputed, is caught only against a checkpoint (`ledger.checkpoint()`) or an anchor; with neither, a shorter chain verifies perfectly on its own and `verify()` answers `anchored: false` to say so. Nothing signs the events individually.
+- **The chain is unkeyed, and "tamper-evident" here means something precise.** See [What tamper-evident means, exactly](#what-tamper-evident-means-exactly): an edit or a deletion in the middle is always caught; a tail deletion and a full rebuild are caught only against a checkpoint or an anchor pinned outside the store, and the checkpoint itself sits beside the chain.
 - **A standing grant is a file on disk.** It survives the process, not the disk, and anyone who can write the workspace can write it. The kernel refuses a grant the chain does not know about, and the chain is the same file family, so this is tamper evidence, not tamper proofing.
 - **No Pi Network, no blockchain, no wallet.** Deliberately out of this version, and a test fails if any appears.
-- **The gate and the signing key live in one process.** This is tamper evidence, not a security boundary.
+- **The gate is a per-process object; the files are what cross processes.** The grants file and the ledger are read and written under locks that work across processes, so two daemons cannot spend one use or write one sequence number twice. The signing key is not shared: each process that runs the kernel holds its own, from the same workspace key file. This is tamper evidence, not a security boundary.
 - **The OpenTimestamps proof shows the ledger head existed by a given time.** It says nothing about events appended after the last anchor, and a proof stays pending until a Bitcoin block confirms it.
 - **The workspace stores the highest time it has seen and refuses to run if the device clock is behind it.** Anyone who can write the workspace can lower that value, so this catches a rolled-back clock, not a hostile writer.
 - **Provenance is traced by string comparison, not by a dataflow graph.** A value copied out of a tool result is marked in the dialog, and a tool-derived destination is refused, but a value the model reworded between the page and the parameter is not caught, and a value that appears in both the request and a tool result counts as the request's. It narrows the hole the demo had - a page writing into a message sent in the user's name - it does not close it.
@@ -606,6 +606,20 @@ Say it plainly, because a security tool that oversells itself is worse than none
 - **The browser build is a prototype of the same prototype.** Its signature is a MAC rather than Ed25519, its mail writes a file instead of sending, its search is the bundled index until a CORS endpoint is configured, and its state is one browser's `localStorage`. It proves the core ports without a rewrite; it is not a hardened build.
 - **Pi Browser is untested.** The page needs nothing a webview cannot do, but nobody has opened it inside Pi Browser and said so.
 - **No pricing, no invoices, no licence server.**
+
+## What tamper-evident means, exactly
+
+**What it detects.** An edit to any event in the middle of the chain, and a deletion of events from the middle, is always caught: every event carries the hash of the one before it, so the links after the change no longer match, and `verify()` reports the first broken index and its sequence number. An edit to the newest event is caught before the next append, and the ledger locks rather than growing on top of it.
+
+**What it does not detect.** A deletion at the end of the chain, and a rebuild of the whole chain with every hash recomputed, are invisible to the links: a shorter chain is still a chain, and a rebuilt one hashes perfectly. Both are caught only against something held outside the chain, which in this repository means the checkpoint written beside it (`checkpointEvery`, `ledger.checkpoint()`) or an OpenTimestamps anchor of the head. And the checkpoint sits beside the chain, in the same store: whoever can rebuild the chain can rewrite the checkpoint to match it. It only helps when the checkpoint, or the last hash, is pinned somewhere that writer cannot reach. Nothing signs the events individually, and none of this is tamper proofing.
+
+## What is not covered, in one place
+
+- A tail deletion between the last checkpoint and now. It is invisible until the next checkpoint lands, and then it is reported as a length mismatch, not as the deletion it was.
+- A full chain rebuild when no checkpoint or anchor is pinned outside the store. The rebuilt chain verifies, and the checkpoint beside it can be rewritten to match.
+- Two tabs on the same browser storage. The browser port's lock is a single-context claim (`exclusiveLockSupport: 'single-context'`), so two tabs over one `localStorage` are not protected against each other.
+- A revocation lost against a concurrent grant creation. Creating a grant and revoking one are separate writes to the grants file, and a revocation that lands between another process's read and its write can be overwritten by it.
+- A hostile writer who can write the workspace. The chain, the grants file, the queue, the schedule and the key are files there. Each is evidence of what happened; none is protection against someone who can write it.
 
 ## Repository layout
 

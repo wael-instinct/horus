@@ -229,6 +229,7 @@
         '<b>الإيميل في المتصفح ملف مش إرسال:</b> المتصفح ما بيفتحش socket خام. الرسالة بتتكتب في مخزن الصفحة والنتيجة بتقول <span class="mono">sent:false</span>، وتقدر تنزّلها. الإرسال الحقيقي محتاج relay، والمنفذ جاهز ليه.',
         '<b>البحث الحي محتاج endpoint بـ CORS:</b> الصفحة بتستخدم فهرس العيّنة المرفق. لو حطيت نقطة بحث بترجّع <span class="mono">{"results":[...]}</span> بصلاحية CORS، البحث هيبقى حي.',
         '<b>الحالة على الجهاز ده:</b> السجل والتفويضات في <span class="mono">localStorage</span>. اللي بيمسح بيانات المتصفح بيمسحهم. ده دليل عبث، مش حماية.',
+        '<b>تابتين مش محميين من بعض:</b> قفل الصفحة ادعاء سياق واحد (<span class="mono">exclusiveLockSupport: "single-context"</span>)، فتابتين على <span class="mono">localStorage</span> واحد ممكن يتداخلوا. والصفحة ما بتكتبش checkpoint وما عندهاش مرساة، فحذف من آخر السلسلة أو سلسلة مبنية من جديد مش بيبانوا هنا: الوصلات لوحدها ما بتشوفهمش.',
         '<b>مفيش Pi ولا بلوكتشين:</b> النواة ما تعرفش إن فيهم حاجة. الصفحة بتشتغل في Pi Browser زي أي متصفح.'
       ],
       footer_repo: 'المستودع', footer_old: 'العرض القديم',
@@ -288,6 +289,7 @@
         '<b>Mail in the browser is a file, not a send:</b> a page cannot open a raw socket. The message is written into the page store and the result says <span class="mono">sent:false</span>, and you can download it. Real sending needs the relay, and the port is ready for it.',
         '<b>Live search needs a CORS endpoint:</b> the page uses the bundled sample index. Point it at an endpoint that answers <span class="mono">{"results":[...]}</span> with CORS and the search becomes live.',
         '<b>State is on this device:</b> the ledger and the grants live in <span class="mono">localStorage</span>. Clearing browser data clears them. This is tamper evidence, not protection.',
+        '<b>Two tabs are not protected from each other:</b> the page lock is a single-context claim (<span class="mono">exclusiveLockSupport: "single-context"</span>), so two tabs over one <span class="mono">localStorage</span> can interleave. And the page writes no checkpoint and has no anchor, so a deleted tail or a rebuilt chain is invisible here: the links alone cannot see either.',
         '<b>No Pi and no blockchain:</b> the kernel does not know they exist. The page runs in Pi Browser like any other browser.'
       ],
       footer_repo: 'repository', footer_old: 'the old demo',

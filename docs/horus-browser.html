@@ -2089,6 +2089,18 @@ module.exports = { createHorus };
 // appends one line, and a chain that does not verify refuses every further append. The last part
 // matters more than it looks: a broken chain that keeps growing looks healthy from the tail, so
 // the ledger stops instead of appending to something it cannot vouch for.
+// v0.8 - the checkpoint writes itself. checkpointEvery (default 50, 0 turns it off) writes one after
+// every N appends, and close() writes one on a clean shutdown, so the interval is a property of the
+// ledger rather than of whoever remembered to ask. A checkpoint write that fails does not fail the
+// append - the event is already in the chain - it is returned and recorded, and the counter is left
+// where it was so the next append retries.
+//
+// What that buys, and what it does not, in one place. An edit or a deletion in the middle of the
+// chain is always caught by the links. A deletion at the end, and a rebuild of the whole chain with
+// every hash recomputed, are caught only against a checkpoint or an anchor. The checkpoint sits
+// beside the chain in the same store, so whoever can rebuild the chain can rewrite the checkpoint
+// with it: it only helps when the checkpoint, or the last hash, is pinned somewhere that writer
+// cannot reach. Nothing here signs an event on its own, and none of it is tamper proofing.
 const { canonical, sha256 } = require('src/canonical.js');
 
 const GENESIS = 'GENESIS';
@@ -7430,6 +7442,7 @@ module.exports = { checkParamScope };
         '<b>الإيميل في المتصفح ملف مش إرسال:</b> المتصفح ما بيفتحش socket خام. الرسالة بتتكتب في مخزن الصفحة والنتيجة بتقول <span class="mono">sent:false</span>، وتقدر تنزّلها. الإرسال الحقيقي محتاج relay، والمنفذ جاهز ليه.',
         '<b>البحث الحي محتاج endpoint بـ CORS:</b> الصفحة بتستخدم فهرس العيّنة المرفق. لو حطيت نقطة بحث بترجّع <span class="mono">{"results":[...]}</span> بصلاحية CORS، البحث هيبقى حي.',
         '<b>الحالة على الجهاز ده:</b> السجل والتفويضات في <span class="mono">localStorage</span>. اللي بيمسح بيانات المتصفح بيمسحهم. ده دليل عبث، مش حماية.',
+        '<b>تابتين مش محميين من بعض:</b> قفل الصفحة ادعاء سياق واحد (<span class="mono">exclusiveLockSupport: "single-context"</span>)، فتابتين على <span class="mono">localStorage</span> واحد ممكن يتداخلوا. والصفحة ما بتكتبش checkpoint وما عندهاش مرساة، فحذف من آخر السلسلة أو سلسلة مبنية من جديد مش بيبانوا هنا: الوصلات لوحدها ما بتشوفهمش.',
         '<b>مفيش Pi ولا بلوكتشين:</b> النواة ما تعرفش إن فيهم حاجة. الصفحة بتشتغل في Pi Browser زي أي متصفح.'
       ],
       footer_repo: 'المستودع', footer_old: 'العرض القديم',
@@ -7489,6 +7502,7 @@ module.exports = { checkParamScope };
         '<b>Mail in the browser is a file, not a send:</b> a page cannot open a raw socket. The message is written into the page store and the result says <span class="mono">sent:false</span>, and you can download it. Real sending needs the relay, and the port is ready for it.',
         '<b>Live search needs a CORS endpoint:</b> the page uses the bundled sample index. Point it at an endpoint that answers <span class="mono">{"results":[...]}</span> with CORS and the search becomes live.',
         '<b>State is on this device:</b> the ledger and the grants live in <span class="mono">localStorage</span>. Clearing browser data clears them. This is tamper evidence, not protection.',
+        '<b>Two tabs are not protected from each other:</b> the page lock is a single-context claim (<span class="mono">exclusiveLockSupport: "single-context"</span>), so two tabs over one <span class="mono">localStorage</span> can interleave. And the page writes no checkpoint and has no anchor, so a deleted tail or a rebuilt chain is invisible here: the links alone cannot see either.',
         '<b>No Pi and no blockchain:</b> the kernel does not know they exist. The page runs in Pi Browser like any other browser.'
       ],
       footer_repo: 'repository', footer_old: 'the old demo',
