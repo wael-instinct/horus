@@ -1,9 +1,15 @@
 'use strict';
-// The two acceptance criteria the brief states that the existing suite only partly asserts.
+// The three acceptance criteria the brief states that the existing suite only partly asserts.
 //
 // T2: "modifying or deleting any past event makes verify() fail and report the first broken
 // index". Editing was asserted with its sequence number; deleting was asserted only as
 // ok === false, so the "first broken index" half of a deletion was exercised and not asserted.
+// The chain itself is asserted directly here too: every event carries the hash of the event before
+// it, which the rest of the suite only ever reached through verifyChain.
+//
+// T3: "policy returns ALLOW, DENY or NEEDS_APPROVAL with a reason". The decisions and the codes
+// were asserted all over the suite; the reason was produced and never compared, so a reason of any
+// text longer than ten characters passed. This test pins the exact text of each decision.
 //
 // T4: "any failure denies and writes an incident event". The gateway has one refuse() helper that
 // does both, and the suite spot-checks one code (ACTION_NOT_ALLOWED). A spot check cannot catch a
@@ -25,6 +31,13 @@ module.exports = [
       a.equal(run.status, 'COMPLETED');
       const events = h.horus.ledger.list();
       a.ok(events.length >= 6, 'there is a chain long enough to break');
+
+      // the chain is the links themselves, not only the fact that verifyChain says ok
+      a.equal(events[0].prev_hash, 'GENESIS', 'the first event continues from GENESIS');
+      for (let i = 1; i < events.length; i += 1) {
+        a.equal(events[i].prev_hash, events[i - 1].hash,
+          'event ' + events[i].seq + ' carries the hash of event ' + events[i - 1].seq);
+      }
 
       // deleting the second event leaves a sequence gap at the position it used to hold
       const removed = JSON.parse(JSON.stringify(events));
@@ -61,28 +74,35 @@ module.exports = [
       const allow = policy.evaluate({ action: 'web.search', params: { query: 'q' }, riskLevel: 'R0' });
       a.equal(allow.decision, 'ALLOW');
       a.equal(allow.code, 'POLICY_ALLOW');
-      a.ok(typeof allow.reason === 'string' && allow.reason.length > 10, 'ALLOW carries a reason: ' + allow.reason);
+      a.equal(typeof allow.reason, 'string', 'ALLOW carries a reason as a string');
+      a.equal(allow.reason, 'R0 read/search needs no approval', 'the ALLOW reason is the text the policy wrote');
 
       const needs = policy.evaluate({ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' }, riskLevel: 'R3' });
       a.equal(needs.decision, 'NEEDS_APPROVAL');
       a.equal(needs.code, 'R3_GATE');
-      a.ok(needs.reason.length > 10, 'NEEDS_APPROVAL carries a reason: ' + needs.reason);
+      a.equal(typeof needs.reason, 'string', 'NEEDS_APPROVAL carries a reason as a string');
+      a.equal(needs.reason, 'R3 (publish, send as the user, settings) requires explicit user approval',
+        'the NEEDS_APPROVAL reason is the text the policy wrote');
       a.equal(needs.approvalKind, 'EXPLICIT');
 
       const denied = policy.evaluate({ action: 'not.a.tool', params: {}, riskLevel: 'R0' });
       a.equal(denied.decision, 'DENY');
       a.equal(denied.code, 'UNKNOWN_ACTION');
-      a.ok(denied.reason.length > 10, 'DENY carries a reason: ' + denied.reason);
+      a.equal(typeof denied.reason, 'string', 'DENY carries a reason as a string');
+      a.equal(denied.reason, 'action is not in the ToolRegistry: not.a.tool', 'the DENY reason names the action it refused');
 
       const r4 = policy.evaluate({ action: 'payments.transfer', params: { amount: 1, to: 'x' }, riskLevel: 'R4' });
       a.equal(r4.decision, 'DENY', 'R4 is disabled in v1 and always denies');
-      a.ok(r4.reason.length > 10, 'the R4 denial carries a reason: ' + r4.reason);
+      a.equal(typeof r4.reason, 'string', 'the R4 denial carries a reason as a string');
+      a.equal(r4.reason, 'R4 (money, keys, final deletion) is disabled in v1 - refused by decision, not by accident',
+        'the R4 denial says it is a decision, not an accident');
 
       // and the reason the policy gave is the one the kernel records
       await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن سوق الوكلاء', query: 'سوق الوكلاء' });
       const assessed = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
       const row = assessed.data.steps[0];
-      a.ok(row.reason && row.reason.length > 10, 'the ledger keeps the reason, not only the code');
+      a.equal(typeof row.reason, 'string', 'the ledger keeps the reason as a string, not only the code');
+      a.equal(row.reason, 'R0 read/search needs no approval', 'the ledger keeps the exact reason the policy gave');
       a.equal(row.code, 'POLICY_ALLOW');
     }
   },
@@ -96,46 +116,46 @@ module.exports = [
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
         const broken = Object.assign({}, capsule, { signature: Buffer.alloc(64, 7).toString('base64') });
-        cases.push({ name: 'SIGNATURE_INVALID', h, run: () => h.horus.gateway.execute({ capsule: broken, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
+        cases.push({ name: 'SIGNATURE_INVALID', h, action: 'web.search', detail: 'signature does not verify against the Authority Kernel public key', run: () => h.horus.gateway.execute({ capsule: broken, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
       }
       // expiry
       {
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
         h.clock.advance(6 * 60 * 1000);
-        cases.push({ name: 'CAPSULE_EXPIRED', h, run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
+        cases.push({ name: 'CAPSULE_EXPIRED', h, action: 'web.search', detail: 'capsule expired at 2026-12-12T19:05:00.000Z', run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
       }
       // revocation, checked live at the call and not at issue time
       {
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
         h.horus.kernel.revoke(capsule.id, { authority: h.authority, taskId: 'task-1' });
-        cases.push({ name: 'CAPSULE_REVOKED', h, run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
+        cases.push({ name: 'CAPSULE_REVOKED', h, action: 'web.search', detail: 'capsule is revoked; revocation wins over any earlier authorization', run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
       }
       // binding
       {
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
-        cases.push({ name: 'BINDING_MISMATCH', h, run: () => h.horus.gateway.execute({ capsule, taskId: 'another-task', action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
+        cases.push({ name: 'BINDING_MISMATCH', h, action: 'web.search', detail: 'taskId does not match the capsule', run: () => h.horus.gateway.execute({ capsule, taskId: 'another-task', action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
       }
       // maxUses
       {
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }], { options: { maxUses: 1 } });
         await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k1' });
-        cases.push({ name: 'MAX_USES_EXHAUSTED', h, run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k2' }) });
+        cases.push({ name: 'MAX_USES_EXHAUSTED', h, action: 'web.search', detail: 'maxUses 1 already used', run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k2' }) });
       }
       // action outside allowedActions
       {
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
-        cases.push({ name: 'ACTION_NOT_ALLOWED', h, run: () => h.horus.gateway.execute({ capsule, action: 'secrets.read', params: { name: 'x' }, idempotencyKey: 'k' }) });
+        cases.push({ name: 'ACTION_NOT_ALLOWED', h, action: 'secrets.read', detail: 'action secrets.read is not in allowedActions [web.search]', run: () => h.horus.gateway.execute({ capsule, action: 'secrets.read', params: { name: 'x' }, idempotencyKey: 'k' }) });
       }
       // scope
       {
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'files.write', params: { path: 'runs/a/x.txt', content: 'x' } }]);
-        cases.push({ name: 'SCOPE_VIOLATION', h, run: () => h.horus.gateway.execute({ capsule, action: 'files.write', params: { path: 'runs/b/x.txt', content: 'x' }, idempotencyKey: 'k' }) });
+        cases.push({ name: 'SCOPE_VIOLATION', h, action: 'files.write', detail: 'path outside scope for path: runs/b/x.txt', run: () => h.horus.gateway.execute({ capsule, action: 'files.write', params: { path: 'runs/b/x.txt', content: 'x' }, idempotencyKey: 'k' }) });
       }
 
       // agent state: a quarantined agent is refused even while its capsule is valid
@@ -143,13 +163,13 @@ module.exports = [
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
         h.horus.kernel.setAgentState('agent-1', 'QUARANTINED', { by: 'test' });
-        cases.push({ name: 'AGENT_QUARANTINED', h, run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
+        cases.push({ name: 'AGENT_QUARANTINED', h, action: 'web.search', detail: 'agent state is QUARANTINED', run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
       }
       // parameters that do not match the tool's own shape (scope passes, the registry does not)
       {
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
-        cases.push({ name: 'PARAM_INVALID', h, run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: {}, idempotencyKey: 'k' }) });
+        cases.push({ name: 'PARAM_INVALID', h, action: 'web.search', detail: 'missing required parameter: query', run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: {}, idempotencyKey: 'k' }) });
       }
 
       for (const one of cases) {
@@ -160,7 +180,10 @@ module.exports = [
         const incident = one.h.horus.ledger.list().find((e) => e.type === 'security.incident' && e.data.incidentType === one.name);
         a.ok(incident, one.name + ' incident is in the ledger');
         a.equal(outcome.incidentSeq, incident.seq, 'the denial points at the incident it wrote');
-        a.ok(incident.data.action, 'the incident says which action was refused');
+        a.equal(incident.data.action, one.action, one.name + ' incident names the action that was refused');
+        a.equal(incident.data.agentId, 'agent-1', one.name + ' incident names the agent');
+        a.equal(incident.taskId, 'task-1', one.name + ' incident names the task');
+        a.equal(incident.data.detail, one.detail, one.name + ' incident carries the reason the gateway gave');
       }
     }
   }
