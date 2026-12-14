@@ -4,7 +4,7 @@
 
 [العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [AGPL-3.0](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 133 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 175 tests, all green.
 
 ## Run it in one command
 
@@ -61,7 +61,7 @@ The first two lines say where the search goes and whether the mail really leaves
 The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 133 passed, 0 failed
+node tests/run.js            # 175 passed, 0 failed
 node tools/preflight.js      # the three pre-publish checks: key scan, no email sent, clear is owner-only
 node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
@@ -552,8 +552,12 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (133 in total)
+## The other tests (175 in total)
 
+- **GRANTS (11)**: two real processes on one grants file: a grant with capacity 1 is spent once, five processes racing for one use produce one spend, capacity 3 and five processes produce three, a lock left by a dead process is broken, a lock held by a live process fails closed and the refusal is in the ledger, a throw inside the critical section still releases the lock, a lock whose pid was reused is broken at the absolute bound, two processes breaking the same stale lock at once still produce one spend, a pid owned by another user counts as alive, the browser port says its lock is single-context, and a failed rename leaves the grants file as it was.
+- **QUEUE-SCHEDULE (6)**: two processes cannot both approve and run the same queued item; five adds at once keep five entries; an entry is taken once and the second take gets nothing; five daemons cannot both claim the same due task; a holder whose lock was replaced sees it and does not release the new lock; five registrations at once keep all five.
+- **CHECKPOINT (5)**: one is written after exactly N appends; a clean close writes one; 0 turns it off; a failed write does not block the append and is reported and recorded; a failed write does not reset the counter, so the next append retries.
+- **DOCS (3)**: no README carries a claim that is no longer true; both READMEs say what tamper-evident detects and what it does not; the uncovered list names the checkpoint beside the chain, not only its existence.
 - **PERSIST (4)**: a grant created in one process still holds in the next one, with its scope, conditions, budget, spent uses and expiry, and still covers the step it names; the ledger is one chain across two runs and the second run's export carries the first; an edit in an earlier run is caught at its sequence number and the next start refuses to append; two processes appending 20 events each produce 40 events in one contiguous chain.
 - **SCHEDULE (5)**: a task fires at its time with nobody at the keyboard and the console says what ran; a scheduled run queues the step outside its grant instead of blocking, and never asks a person a question; a task whose time passed while the daemon was down runs exactly once on the next start; a run interrupted by a dead daemon is reported and never silently repeated; register, list and remove survive the process, and a time is parsed rather than guessed.
 - **AGENT (14)**: a full scripted task from plan to verified ledger; a `no` that stops the task and leaves no message; Arabic output in Arabic and English in English with the identical machine structure; a refusal in the request's language with an English code; no tool outside the gateway; the model used only with a key and the key never in the ledger or the output; a model proposing an unknown action refused by the kernel; the registry as the extension point; an unattended run under a grant; a breached condition refusing (ceiling, target, expiry); a grant that an agent cannot create, cannot cover R4, and cannot be written without an expiry; a request with no recipient; the schedule time computed; an edited export failing its own check.
