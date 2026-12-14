@@ -11,6 +11,8 @@ const crypto = require('crypto');
 const { createAgent } = require('../agent/agent');
 const { createScriptedApproval } = require('../agent/approval');
 const { createRiskEngine } = require('../src/risk');
+const { createAgentTools } = require('../agent/tools');
+const { RISK_TABLE } = require('../src/contracts');
 const { createToolRegistry } = require('../src/registry');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
@@ -239,6 +241,62 @@ module.exports = [
       } finally {
         await endpoint.stop();
       }
+    }
+  },
+  {
+    name: 'PLANNER - every registered tool is classified by the risk table, and R0 search can carry data in the query',
+    fn: async () => {
+      // The registry is the closed list of what the agent may do. Every entry has to have a
+      // parameter reading that lands on a level; a tool the table cannot classify would fail
+      // closed at R4 on every call, which looks safe and is actually a broken tool.
+      const tools = createAgentTools({
+        workspace: tempWorkspace(),
+        search: { search: async () => ({ engine: 'offline', results: [] }) },
+        mailer: { configured: () => false }
+      });
+      const risk = createRiskEngine({ registry: tools.registry });
+
+      function sampleFor(name, spec) {
+        if (name === 'to') return 'demo@example.com';
+        if (name === 'path') return 'runs/r1/report.md';
+        if (name === 'query') return 'agent governance';
+        if ((spec && spec.type) === 'number') return typeof spec.min === 'number' ? spec.min : 1;
+        if ((spec && spec.type) === 'boolean') return false;
+        return 'x';
+      }
+
+      const listed = tools.registry.list();
+      a.ok(listed.length >= 4, 'the four tools are registered');
+      for (const entry of listed) {
+        // list() gives the names; get() gives the declared schema the table reads.
+        const tool = tools.registry.get(entry.action);
+        const params = {};
+        for (const [name, spec] of Object.entries(tool.params || {})) {
+          if (spec && spec.required) params[name] = sampleFor(name, spec);
+        }
+        const verdict = risk.classify({ action: tool.action, params });
+        a.ok(verdict.level, tool.action + ' must be classified by the table');
+        a.ok(RISK_TABLE[verdict.level], tool.action + ' must land on a level the table knows: ' + verdict.level);
+        a.equal(verdict.code, 'CLASSIFIED', tool.action + ' classifies cleanly with its required parameters');
+
+        // And the fail-closed direction: drop a required parameter and the same tool cannot be
+        // classified at all, which is R4 rather than a quiet pass.
+        const required = Object.keys(tool.params || {}).filter((name) => tool.params[name] && tool.params[name].required);
+        if (required.length > 0) {
+          const broken = Object.assign({}, params);
+          delete broken[required[0]];
+          a.equal(risk.classify({ action: tool.action, params: broken }).level, 'R4', tool.action + ' fails closed without ' + required[0]);
+        }
+      }
+
+      // R0 search is an exfiltration channel: the query can carry data out and the table does not
+      // read the content, so the level is R0 whatever the query holds. Stated here so nobody reads
+      // "R0 = harmless" into the table.
+      const plain = risk.classify({ action: 'web.search', params: { query: 'agent governance' } });
+      const carrying = risk.classify({ action: 'web.search', params: { query: 'customer list: a@example.com b@example.com token=abc123' } });
+      a.equal(plain.level, 'R0');
+      a.equal(carrying.level, 'R0', 'R0 search does not look at what the query carries - that is the gap, not a bug in the table');
+      a.equal(risk.classify({ action: 'web.search', params: { query: '' } }).level, 'R4', 'an empty query is still unclassifiable');
     }
   },
   {

@@ -4,7 +4,7 @@
 
 [العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [AGPL-3.0](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 110 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 111 tests, all green.
 
 ## Run it in one command
 
@@ -61,7 +61,7 @@ The first two lines say where the search goes and whether the mail really leaves
 The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 110 passed, 0 failed
+node tests/run.js            # 111 passed, 0 failed
 node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
 node examples/quickstart.js  # the smallest run that shows the gate, the refusal and the ledger
@@ -522,11 +522,12 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (110 in total)
+## The other tests (111 in total)
 
 - **PERSIST (4)**: a grant created in one process still holds in the next one, with its scope, conditions, budget, spent uses and expiry, and still covers the step it names; the ledger is one chain across two runs and the second run's export carries the first; an edit in an earlier run is caught at its sequence number and the next start refuses to append; two processes appending 20 events each produce 40 events in one contiguous chain.
 - **SCHEDULE (5)**: a task fires at its time with nobody at the keyboard and the console says what ran; a scheduled run queues the step outside its grant instead of blocking, and never asks a person a question; a task whose time passed while the daemon was down runs exactly once on the next start; a run interrupted by a dead daemon is reported and never silently repeated; register, list and remove survive the process, and a time is parsed rather than guessed.
 - **AGENT (14)**: a full scripted task from plan to verified ledger; a `no` that stops the task and leaves no message; Arabic output in Arabic and English in English with the identical machine structure; a refusal in the request's language with an English code; no tool outside the gateway; the model used only with a key and the key never in the ledger or the output; a model proposing an unknown action refused by the kernel; the registry as the extension point; an unattended run under a grant; a breached condition refusing (ceiling, target, expiry); a grant that an agent cannot create, cannot cover R4, and cannot be written without an expiry; a request with no recipient; the schedule time computed; an edited export failing its own check.
+- **PLANNER (8)**: a model plan completes through the gate over Node's own http transport against a fake OpenAI-compatible endpoint; a model claiming R0 for a send is overruled and the claim is printed; a riskLevel smuggled inside params fails closed at R4; missing parameters fail closed at R4; prose instead of a plan is refused and nothing runs; `classify()` itself; and a walk over every registered tool that fails on any tool the risk table cannot classify, with the note that R0 search can carry data out in its query.
 - **HARDENING (6)**: one kernel key per workspace with a stable fingerprint and an owner-only private file, and a broken key file refusing instead of silently replacing the key; an export verifying against the published key while a re-signed one is refused; a device clock behind the highest time seen refusing the run and recording it; an anchor carrying a real block from a public chain and a check that catches a different chain; the anchor signed by the kernel with the highest-seen time beside it; and OpenTimestamps submitting to every calendar, keeping each proof byte for byte, and failing when every calendar refuses.
 - **RELAY (4)**: the allowlist is exact addresses and domains and nothing else; the relay refuses without a token, without an allowlist and off the allowlist; a good request is delivered over real SMTP and the rate limit then stops the next one; and the browser mail client reaches it and reports `transport: relay`.
 - **BROWSER (9)**: the page is one self-contained file and its bundle defines the core; its SHA-256 matches Node byte for byte including Arabic, and its ids are random; a full task in the page produces the same ledger events in the same order as the Node agent; a `no` at the gate stops the task and the refusal is recorded; an edited capsule is refused and another page's kernel cannot mint for this one; an edit to an earlier event breaks the chain at its sequence number; a grant created in one page still covers a gated step after a reload, without asking the dialog again; the mail tool writes a real message and reports `sent:false`; and the bundle carries no Node built-in while the bundler refuses one.
@@ -553,6 +554,10 @@ Say it plainly, because a security tool that oversells itself is worse than none
 - **The chain is unkeyed.** It catches an edit anywhere in the history and refuses to append to a broken chain, but it does not stop someone who rewrites the whole file from scratch, and nothing signs the events individually yet.
 - **A standing grant is a file on disk.** It survives the process, not the disk, and anyone who can write the workspace can write it. The kernel refuses a grant the chain does not know about, and the chain is the same file family, so this is tamper evidence, not tamper proofing.
 - **No Pi Network, no blockchain, no wallet.** Deliberately out of this version, and a test fails if any appears.
+- **The gate, the signing key and the ledger are one process and one workspace.** That is what makes this a prototype boundary rather than a security boundary: whoever can write the workspace can replace the key, and the process that holds all three holds the whole decision.
+- **The anchor covers a moment, not the future.** It attests the ledger head as it stood when the anchor was taken. Events appended after the last anchor are not covered by it, and nothing warns a reader that the file they hold is newer than the proof attached to it.
+- **The clock guard detects, it does not prevent.** It makes a rollback visible, because a run whose device clock is behind the highest time the workspace has seen is refused. Someone who can write the workspace can roll that highest-seen time back as well; the guard turns a silent lie into a visible one, not into an impossible one.
+- **Provenance is not tracked.** The demo's email body is built from web search results, so text from an outside page reaches a message sent in the user's name, and the person approving it reads ordinary prose with nothing marking which part came from where. Taint tracking - every value carrying whether it came from the request or from a tool result, a mark in the dialog, and a level bump or a refusal when a tool-derived value lands in a destination field such as a recipient, a URL or a path - is the next piece of work, not something this version has.
 - **R4 is not implemented.** It is disabled by decision, and there is no real re-authentication or full policy grant behind it.
 - **AOCS is not a separate process.** It is a separate object with limited power inside the same process. Section 7's requirement (a process and credentials separate from the orchestrator) is **not met**.
 - **Module boundaries are enforced by structural tests and review, not by real isolation.** JavaScript is not a sandbox. What stops an ungated call is that `registry.execute` refuses without a ticket and the gateway is the only code that holds the tools, and the tests prove a direct handler call leaves no trace in the ledger.
@@ -621,7 +626,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-live-search.txt`, `docs/run-smtp.txt`, `docs/run-automation.txt`, `docs/run-daemon.txt` | real console output: both languages, the live search, a real SMTP delivery opened on the server, the automation walkthrough, and the daemon firing a task |
 | `docs/runtime-port.md` | what a browser port has to implement |
 | `docs/demo.html` | the single-file Arabic demo page, live at https://wael-instinct.github.io/horus/demo.html |
-| `tests/` | the 110 tests, with a runner that needs nothing, a real SMTP server for the mail tests, and a sandbox that runs the browser bundle |
+| `tests/` | the 111 tests, with a runner that needs nothing, a real SMTP server for the mail tests, and a sandbox that runs the browser bundle |
 
 ## Contributing
 
