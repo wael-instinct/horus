@@ -289,6 +289,25 @@ module.exports = [
         }
       }
 
+      // No orphan rows that nobody declared. Every level in the table is either carried by a tool
+      // this agent actually registers, or named in the list below with the reason. The shipped agent
+      // registers no R2 tool and no R4 tool, and R4 is refused outright by policy, so those two are
+      // the only honest gaps; anything else appearing here fails.
+      const registeredLevels = new Set(listed.map((entry) => entry.riskLevel));
+      const levelsWithNoShippedTool = ['R2', 'R4'];
+      for (const level of Object.keys(RISK_TABLE)) {
+        if (registeredLevels.has(level)) continue;
+        a.ok(levelsWithNoShippedTool.includes(level), 'the table level ' + level + ' has a registered tool behind it, or is declared as not shipped');
+      }
+      a.equal(levelsWithNoShippedTool.join(','), 'R2,R4', 'the declared gaps are exactly the levels this build ships no tool for');
+      a.ok(registeredLevels.has('R0') && registeredLevels.has('R1') && registeredLevels.has('R3'), 'the levels that are shipped really are: ' + Array.from(registeredLevels).join(','));
+
+      // And a tool that is not registered is denied, not given a default level.
+      const unknown = risk.classify({ action: 'payments.transfer', params: { amount: 1, to: 'x' } });
+      a.equal(unknown.level, null, 'an unregistered action has no level at all');
+      a.ok(!unknown.code || unknown.code !== 'CLASSIFIED', 'nothing classified an unregistered action');
+      a.equal(risk.classify({ action: 'web.search.typo', params: { query: 'q' } }).level, null, 'a misspelled action is not defaulted to R0');
+
       // R0 search is an exfiltration channel: the query can carry data out and the table does not
       // read the content, so the level is R0 whatever the query holds. Stated here so nobody reads
       // "R0 = harmless" into the table.
