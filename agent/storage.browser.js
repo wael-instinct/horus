@@ -161,6 +161,29 @@ module.exports = {
   mtimeMs() {
     return Date.now();
   },
+
+  // The page store has no cross-process lock: one page is one context, and a second tab is a
+  // different context this code cannot see. The lock below is therefore an in-memory claim that
+  // only serialises this context, and the store reports 'single-context' so the record says so.
+  exclusiveLockSupport: 'single-context',
+  createExclusive(p, contents) {
+    const target = normalize(p);
+    if (readRaw(target) !== undefined) return { ok: false, code: 'EEXIST', path: target };
+    writeRaw(target, String(contents));
+    return { ok: true, path: target };
+  },
+  rename(from, to) {
+    const source = normalize(from);
+    const target = normalize(to);
+    const value = readRaw(source);
+    if (value === undefined) throw new Error('ENOENT: no such key to rename: ' + source);
+    writeRaw(target, value);
+    deleteRaw(source);
+    return target;
+  },
+  pidAlive() {
+    return { alive: false, known: false, note: 'a page has no process ids' };
+  },
   size(path) {
     const value = readRaw(normalize(path));
     return value === undefined ? null : value.length;

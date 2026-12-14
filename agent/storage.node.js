@@ -97,6 +97,45 @@ module.exports = {
     try { return fs.statSync(p).mtimeMs; } catch (err) { return null; }
   },
 
+  // How strong the lock is on this runtime: a real file shared by every process, or one context.
+  exclusiveLockSupport: 'process',
+
+  // The lock is a FILE created with O_EXCL, which either creates it or fails: two processes cannot
+  // both create it. It carries who holds it and when, so a lock left by a dead process can be told
+  // apart from a lock a live one is working inside.
+  createExclusive(p, contents) {
+    ensureDirFor(p);
+    try {
+      fs.writeFileSync(p, String(contents), { encoding: 'utf8', flag: 'wx' });
+      return { ok: true, path: p };
+    } catch (err) {
+      if (err.code === 'EEXIST') return { ok: false, code: 'EEXIST', path: p };
+      return { ok: false, code: err.code || 'LOCK_UNAVAILABLE', path: p, reason: String(err && err.message ? err.message : err) };
+    }
+  },
+
+  rename(from, to) {
+    fs.renameSync(from, to);
+    return to;
+  },
+
+  // Is a process id alive? process.kill(pid, 0) sends no signal and only reports reachability.
+  // EPERM means the process exists and belongs to somebody else: that is ALIVE, and treating it as
+  // dead would break a lock a live process is holding. ESRCH means it is gone. Anything else is
+  // unknown, and unknown is reported as unknown rather than guessed.
+  pidAlive(pid) {
+    const id = Number(pid);
+    if (!Number.isInteger(id) || id <= 0) return { alive: false, known: true };
+    try {
+      process.kill(id, 0);
+      return { alive: true, known: true };
+    } catch (err) {
+      if (err.code === 'EPERM') return { alive: true, known: true, note: 'EPERM: exists, owned by another user' };
+      if (err.code === 'ESRCH') return { alive: false, known: true };
+      return { alive: false, known: false, code: err.code || 'UNKNOWN' };
+    }
+  },
+
   size(p) {
     try { return fs.statSync(p).size; } catch (err) { return null; }
   },

@@ -8,6 +8,7 @@
 //   node tests/fixtures/worker.js grant  <workspace> '<json spec>'
 //   node tests/fixtures/worker.js grants <workspace>
 //   node tests/fixtures/worker.js run    <workspace> '<json spec>'
+//   node tests/fixtures/worker.js spend  <workspace> '<json spec>'   (waits for "go" on stdin)
 //   node tests/fixtures/worker.js append <workspace> <count>
 //   node tests/fixtures/worker.js verify <workspace>
 const { createAgent } = require('../../agent/agent');
@@ -74,6 +75,37 @@ async function main() {
       executed: result.executed,
       persisted: agent.horus.ledger.verify()
     });
+    return;
+  }
+
+  // One spend, at the moment the parent says go. The agent is built first and only then does the
+  // worker wait, so every child has loaded the same grants file before any of them spends: that is
+  // the race the test is about, and it is the race a person hits with two daemons.
+  if (command === 'spend') {
+    const spec = JSON.parse(payload);
+    const agent = buildAgent();
+    print({ ready: true, pid: process.pid });
+    await new Promise((resolve) => {
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', (chunk) => {
+        if (String(chunk).indexOf('go') >= 0) resolve();
+      });
+      process.stdin.resume();
+    });
+    try {
+      const capsule = agent.horus.kernel.authorize({
+        taskId: spec.taskId || ('task-' + process.pid),
+        agentId: 'agent-1',
+        steps: [{ action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } }],
+        authority: AUTHORITY,
+        capability: spec.capability
+      });
+      print({ ok: true, capsuleId: capsule.id });
+    } catch (err) {
+      print({ ok: false, code: err.code || 'ERROR', message: String(err.message) });
+    }
+    // The wait above resumed stdin; close it so the process can end after the answer is written.
+    process.stdin.destroy();
     return;
   }
 

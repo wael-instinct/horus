@@ -166,15 +166,24 @@ function createAuthorityKernel(opts) {
       }
     }
     if (!capability) return null;
-    const grant = standingFor(capability, action, riskLevel, params);
-    if (!grant) return null;
     const key = taskId + ':' + action;
     if (standingUses.has(key)) return standingUses.get(key);
     const usedAt = new Date(now()).toISOString();
-    grant.uses.push(usedAt);
-    // Spend is recorded before the tool runs and before the ledger line: if the process dies in
-    // between, the use is still counted and the budget errs on the side of refusing.
-    persistGrants();
+    // Check, spend and write are one critical section. The check runs on the grants file as it is
+    // right now, inside the lock, so two processes cannot both find the same use free.
+    const spent = spendOne(capability, action, riskLevel, params, usedAt, taskId);
+    if (!spent.ok) {
+      // Not covering the step is the ordinary answer: it needs the human. Anything else means the
+      // capacity could not be spent safely, so it was not spent, and that is recorded.
+      if (spent.code !== 'NOT_COVERED') {
+        incident('GRANT_SPEND_REFUSED', {
+          taskId, action, capability, code: spent.code || 'SPEND_FAILED',
+          reason: spent.reason || null, lockMode: spent.lockMode || null, lockFile: spent.lockFile || null
+        });
+      }
+      return null;
+    }
+    const grant = spent.grant;
     const record = {
       id: 'apr-standing-' + port.randomHex(6),
       taskId,
@@ -195,10 +204,67 @@ function createAuthorityKernel(opts) {
       type: 'approval.standing_used', taskId, actor: 'authority-kernel',
       data: {
         grantId: grant.id, capability: grant.capability, action, riskLevel,
-        uses: grant.uses.length, maxUses: grant.budget.maxUses, expiresAt: grant.expiresAt
+        uses: grant.uses.length, maxUses: grant.budget.maxUses, expiresAt: grant.expiresAt,
+        // How the capacity was spent: 'process' means a lock file every process shares,
+        // 'single-context' means this runtime cannot see another context, 'none' means no file.
+        lockMode: spent.lockMode || 'none'
       }
     });
     return record;
+  }
+
+  // Does this grant cover this step, right now? One function, used both for the read-only view and
+  // for the re-check inside the spend lock, so the two can never drift apart.
+  function grantCovers(grant, capability, action, riskLevel, params, nowMs, today) {
+    if (!grant || !capability) return false;
+    if (riskLevel === 'R4') return false;
+    if (grant.capability !== capability) return false;
+    if (grant.revokedAt) return false;
+    if (!(new Date(grant.expiresAt).getTime() > nowMs)) return false;
+    if (!Array.isArray(grant.actions) || !grant.actions.includes(action)) return false;
+    const uses = Array.isArray(grant.uses) ? grant.uses : [];
+    if (!grant.budget || uses.length >= grant.budget.maxUses) return false;
+    if (grant.budget.perDay) {
+      const usedToday = uses.filter((at) => dayKey(at) === today).length;
+      if (usedToday >= grant.budget.perDay) return false;
+    }
+    const rules = grant.params ? grant.params[action] : null;
+    if (rules) {
+      const scopeCheck = checkParamScope(rules, params);
+      if (!scopeCheck.ok) return false;
+    }
+    return true;
+  }
+
+  // One spend. With a grants file this is the store's critical section; without one the grant set
+  // belongs to this process alone and the check below is the whole story.
+  function spendOne(capability, action, riskLevel, params, usedAt, taskId) {
+    const nowMs = new Date(now()).getTime();
+    const today = dayKey(now());
+    const covers = (grant) => grantCovers(grant, capability, action, riskLevel, params, nowMs, today);
+
+    if (!grantsStore || typeof grantsStore.spend !== 'function') {
+      const grant = Array.from(standingGrants.values()).find(covers);
+      if (!grant) return { ok: false, code: 'NOT_COVERED' };
+      grant.uses.push(usedAt);
+      // Spend is recorded before the tool runs and before the ledger line: if the process dies in
+      // between, the use is still counted and the budget errs on the side of refusing.
+      persistGrants();
+      return { ok: true, grant, lockMode: 'none' };
+    }
+
+    const outcome = grantsStore.spend((onFile) => {
+      const fresh = (Array.isArray(onFile) ? onFile : []).find((grant) => covers(grant));
+      if (!fresh) return { ok: false, code: 'NOT_COVERED', reason: 'no live grant covers this step on the file' };
+      fresh.uses = Array.isArray(fresh.uses) ? fresh.uses : [];
+      fresh.uses.push(usedAt);
+      return { ok: true, grants: onFile, grant: fresh };
+    });
+    if (!outcome || outcome.ok !== true) return outcome || { ok: false, code: 'SPEND_FAILED' };
+    // Keep this process's view in step with the file, so the read-only views do not lag behind.
+    const memory = standingGrants.get(outcome.grant.id);
+    if (memory && Array.isArray(outcome.grant.uses)) memory.uses = outcome.grant.uses.slice();
+    return { ok: true, grant: outcome.grant, lockMode: outcome.lockMode, lockFile: outcome.lockFile };
   }
 
   // ---- standing grants (v0.2) ----------------------------------------------
@@ -409,26 +475,10 @@ function createAuthorityKernel(opts) {
   // Does a live grant cover this step, right now? Used by the agent to decide what may run
   // unattended, and by findApproval to turn a covered step into an approval reference.
   function standingFor(capability, action, riskLevel, params) {
-    if (!capability) return null;
-    if (riskLevel === 'R4') return null;
     const nowMs = new Date(now()).getTime();
     const today = dayKey(now());
     for (const grant of standingGrants.values()) {
-      if (grant.capability !== capability) continue;
-      if (grant.revokedAt) continue;
-      if (new Date(grant.expiresAt).getTime() <= nowMs) continue;
-      if (!grant.actions.includes(action)) continue;
-      if (grant.uses.length >= grant.budget.maxUses) continue;
-      if (grant.budget.perDay) {
-        const usedToday = grant.uses.filter((at) => dayKey(at) === today).length;
-        if (usedToday >= grant.budget.perDay) continue;
-      }
-      const rules = grant.params ? grant.params[action] : null;
-      if (rules) {
-        const scopeCheck = checkParamScope(rules, params);
-        if (!scopeCheck.ok) continue;   // a breached condition means not covered, never a partial allow
-      }
-      return grant;
+      if (grantCovers(grant, capability, action, riskLevel, params, nowMs, today)) return grant;
     }
     return null;
   }

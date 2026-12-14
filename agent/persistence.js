@@ -260,6 +260,86 @@ function createGrantStore(opts) {
     empty: () => ({ version: 1, grants: [] })
   });
 
+  // ---- the spend lock ------------------------------------------------------
+  // Spending a grant is one critical section: lock, re-read the file, re-check capacity, spend,
+  // write through a temp file and a rename, release. Without it two processes each pass the check
+  // against their own copy and each spend the same use.
+  const lockFile = options.exclusiveLock || (state.file + '.lock');
+  const lockSupport = storage.exclusiveLockSupport || 'none';
+  const staleMs = Number.isFinite(options.staleMs) ? options.staleMs : 30000;
+  const hardMaxMs = Number.isFinite(options.hardMaxMs) ? options.hardMaxMs : 10 * 60 * 1000;
+  const maxWaitMs = Number.isFinite(options.maxWaitMs) ? options.maxWaitMs : 5000;
+
+  function readLockHolder() {
+    try {
+      const parsed = JSON.parse(storage.readText(lockFile));
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  // A lock is abandoned when it is old AND the process that wrote it is not running.
+  // Age alone is not enough: a live holder that is slow is not dead.
+  // The pid alone is not enough either: pids are reused, so an old lock whose pid now belongs to an
+  // unrelated process would look alive for ever. Hence the absolute bound, which wins over both.
+  function abandonment(holder, ageMs) {
+    if (ageMs === null) return { abandoned: false, reason: 'the lock is already gone' };
+    if (ageMs >= hardMaxMs) return { abandoned: true, reason: 'older than the absolute bound of ' + hardMaxMs + 'ms' };
+    if (ageMs < staleMs) return { abandoned: false, reason: 'younger than ' + staleMs + 'ms' };
+    if (!holder || !holder.pid) return { abandoned: true, reason: 'old and the holder cannot be read' };
+    if (typeof storage.pidAlive !== 'function') return { abandoned: false, reason: 'this runtime cannot tell whether a pid is alive' };
+    const alive = storage.pidAlive(holder.pid);
+    if (!alive || alive.known === false) return { abandoned: false, reason: 'cannot tell whether pid ' + holder.pid + ' is alive' };
+    if (alive.alive) return { abandoned: false, reason: 'pid ' + holder.pid + ' is alive' };
+    return { abandoned: true, reason: 'old and pid ' + holder.pid + ' is gone' };
+  }
+
+  // Breaking a lock is a rename to a unique name, never an unlink: two processes can decide at the
+  // same moment that the same lock is abandoned, and rename is atomic, so exactly one of them wins
+  // the move. The loser gets ENOENT and simply tries for the lock again.
+  function breakLock() {
+    const unique = lockFile + '.broken-' + storage.pid() + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    try {
+      storage.rename(lockFile, unique);
+    } catch (err) {
+      return { ok: false, reason: 'another process moved it first (' + String(err && err.code ? err.code : err) + ')' };
+    }
+    try { storage.remove(unique); } catch (err) { /* the rename already took it out of the way */ }
+    return { ok: true };
+  }
+
+  function withExclusive(fn) {
+    const startedAt = Date.now();
+    const token = JSON.stringify({ pid: storage.pid(), at: new Date().toISOString(), what: 'grants' });
+    for (;;) {
+      const attempt = storage.createExclusive(lockFile, token);
+      if (attempt.ok) {
+        try {
+          return fn();
+        } finally {
+          // Released in a finally: a throw inside the section cannot leave the lock behind.
+          try { storage.remove(lockFile); } catch (err) { /* already gone */ }
+        }
+      }
+      if (attempt.code !== 'EEXIST') {
+        return { ok: false, code: 'LOCK_UNAVAILABLE', reason: attempt.reason || attempt.code, lockFile };
+      }
+      // mtimeMs is an absolute stamp, so the age is now minus it. Comparing the stamp itself to
+      // staleMs would make every lock look ancient.
+      const stamp = storage.mtimeMs(lockFile);
+      const verdict = abandonment(readLockHolder(), stamp === null ? null : Date.now() - stamp);
+      if (verdict.abandoned) {
+        breakLock();
+        continue;
+      }
+      if (Date.now() - startedAt > maxWaitMs) {
+        return { ok: false, code: 'LOCK_TIMEOUT', reason: 'could not take ' + lockFile + ' within ' + maxWaitMs + 'ms (' + verdict.reason + ')', lockFile };
+      }
+      storage.sleepSync(2 + Math.floor(Math.random() * 6));
+    }
+  }
+
   function load() {
     const parsed = state.read();
     if (!parsed || !Array.isArray(parsed.grants)) {
@@ -268,11 +348,47 @@ function createGrantStore(opts) {
     return parsed.grants;
   }
 
+  // The whole set, written under the same lock the spend uses, and merged with what is already on
+  // disk: a use another process recorded must not be lost because this process wrote an older copy
+  // of the same grant.
   function saveAll(grants) {
-    return state.write({ version: 1, savedAt: new Date().toISOString(), grants: grants });
+    if (lockSupport === 'none') return state.write({ version: 1, savedAt: new Date().toISOString(), grants: grants });
+    const held = withExclusive(() => {
+      const onFile = load();
+      const known = new Map(onFile.map((g) => [g && g.id, g]));
+      const merged = grants.map((g) => {
+        const disk = g ? known.get(g.id) : null;
+        if (!disk) return g;
+        const diskUses = Array.isArray(disk.uses) ? disk.uses : [];
+        const mine = Array.isArray(g.uses) ? g.uses : [];
+        return Object.assign({}, g, { uses: diskUses.length > mine.length ? diskUses.slice() : mine });
+      });
+      state.write({ version: 1, savedAt: new Date().toISOString(), grants: merged });
+      return { ok: true, grants: merged };
+    });
+    return Object.assign({ lockMode: lockSupport, lockFile: lockFile }, held);
   }
 
-  return { file: state.file, load, saveAll };
+  // The one place capacity is spent. The mutator gets the grants as they are on disk right now and
+  // returns { ok: true, grants, grant } to write, or { ok: false, code } to leave the file alone.
+  function spend(mutator) {
+    if (lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock', lockMode: 'none' };
+    let result;
+    try {
+      result = withExclusive(() => {
+        const onFile = load();
+        const decision = mutator(onFile);
+        if (!decision || decision.ok !== true) return decision || { ok: false, code: 'SPEND_FAILED' };
+        state.write({ version: 1, savedAt: new Date().toISOString(), grants: decision.grants });
+        return decision;
+      });
+    } catch (err) {
+      return { ok: false, code: 'GRANTS_UNREADABLE', reason: String(err && err.message ? err.message : err), lockMode: lockSupport, lockFile: lockFile };
+    }
+    return Object.assign({ lockMode: lockSupport, lockFile: lockFile }, result);
+  }
+
+  return { file: state.file, load, saveAll, spend, lockFile, lockSupport };
 }
 
 module.exports = {
