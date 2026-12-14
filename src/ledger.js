@@ -92,7 +92,33 @@ function createLedger(opts) {
       const check = verifyEvents(events);
       if (!check.ok) {
         loadFailure = check;
-      } else if (events.length > 0) {
+      } else if (typeof journal.readCheckpoint === 'function') {
+        // A checkpoint records how far the chain had got. A file that is shorter than that was
+        // truncated, even when what is left verifies perfectly on its own.
+        let recorded = null;
+        try {
+          recorded = journal.readCheckpoint();
+        } catch (err) {
+          recorded = null;
+        }
+        if (recorded && Number(recorded.length) > events.length) {
+          loadFailure = {
+            ok: false, brokenAt: events.length, seq: events.length, reason: 'ledger_truncated',
+            detail: 'the checkpoint records ' + recorded.length + ' events, the file has ' + events.length
+          };
+        } else if (recorded && Number(recorded.length) > 0) {
+          // Same length but a different head: the chain was rebuilt rather than truncated. The
+          // events still hash to each other, so only the checkpoint can see it.
+          const at = events[Number(recorded.length) - 1];
+          if (!at || at.hash !== recorded.head) {
+            loadFailure = {
+              ok: false, brokenAt: Number(recorded.length) - 1, seq: at ? at.seq : null, reason: 'ledger_rewritten',
+              detail: 'the event at the checkpointed length does not hash to the checkpointed head'
+            };
+          }
+        }
+      }
+      if (!loadFailure && events.length > 0) {
         const last = events[events.length - 1];
         seq = last.seq;
         lastHash = last.hash;
@@ -262,12 +288,73 @@ function createLedger(opts) {
 
   // The whole chain as it stands, including whatever other processes appended since this one
   // started. This is the check a person should read, because it is the one that covers every run.
+  // With a checkpoint the answer also covers the two things a chain cannot see about itself: a
+  // deleted tail (the file is shorter than the checkpoint) and a rewritten prefix (the event at the
+  // checkpointed length no longer hashes to the checkpointed head). With no checkpoint the result
+  // says anchored: false, because a chain that verifies is not a chain that is intact.
   function verify() {
-    if (!journal) return verifyEvents(events);
+    let result;
+    if (!journal) {
+      result = verifyEvents(events);
+    } else {
+      try {
+        result = verifyEvents(journal.readAll());
+      } catch (err) {
+        result = { ok: false, brokenAt: -1, seq: 0, reason: 'unreadable', detail: String(err && err.message ? err.message : err) };
+      }
+    }
+    if (!journal || typeof journal.readCheckpoint !== 'function') return Object.assign({}, result, { anchored: false });
+
+    let recorded = null;
     try {
-      return verifyEvents(journal.readAll());
+      recorded = journal.readCheckpoint();
     } catch (err) {
-      return { ok: false, brokenAt: -1, seq: 0, reason: 'unreadable', detail: String(err && err.message ? err.message : err) };
+      return Object.assign({}, result, { anchored: false, checkpointError: String(err && err.message ? err.message : err) });
+    }
+    if (!recorded) return Object.assign({}, result, { anchored: false });
+
+    const withCheckpoint = Object.assign({}, result, {
+      anchored: true,
+      checkpoint: { length: Number(recorded.length || 0), head: recorded.head || null, at: recorded.at || null }
+    });
+    if (!result.ok) return withCheckpoint;
+
+    const expectedLength = Number(recorded.length || 0);
+    if (expectedLength > result.length) {
+      return Object.assign(withCheckpoint, {
+        ok: false, reason: 'truncated', brokenAt: result.length, seq: result.length,
+        detail: 'the checkpoint records ' + expectedLength + ' events, the chain has ' + result.length
+      });
+    }
+    if (expectedLength > 0) {
+      let rows;
+      try {
+        rows = journal.readAll();
+      } catch (err) {
+        return Object.assign(withCheckpoint, { ok: false, reason: 'unreadable' });
+      }
+      const anchoredEvent = rows[expectedLength - 1];
+      if (!anchoredEvent || anchoredEvent.hash !== recorded.head) {
+        return Object.assign(withCheckpoint, {
+          ok: false, reason: 'rewritten', brokenAt: expectedLength - 1, seq: anchoredEvent ? anchoredEvent.seq : null,
+          detail: 'the event at the checkpointed length does not hash to the checkpointed head'
+        });
+      }
+    }
+    return withCheckpoint;
+  }
+
+  // Write the checkpoint: the length and the head of a chain that verifies right now.
+  function checkpoint() {
+    if (!journal || typeof journal.writeCheckpoint !== 'function') return { ok: false, reason: 'this ledger has no file to checkpoint' };
+    const check = verify();
+    if (!check.ok) return { ok: false, reason: 'the chain does not verify, so it was not checkpointed', check };
+    const value = { version: 1, what: 'horus-ledger-checkpoint', length: check.length, head: check.head, at: new Date(now()).toISOString() };
+    try {
+      const written = journal.writeCheckpoint(value);
+      return { ok: true, length: value.length, head: value.head, at: value.at, file: written.file };
+    } catch (err) {
+      return { ok: false, reason: String(err && err.message ? err.message : err) };
     }
   }
 
@@ -278,9 +365,10 @@ function createLedger(opts) {
   const reconciled = reconcile();
 
   return {
-    append, list, head, verifyChain, verify, allEvents, spill, reconcile: () => reconciled,
+    append, list, head, verifyChain, verify, allEvents, spill, checkpoint, reconcile: () => reconciled,
     get reconciled() { return reconciled; },
     get pendingFile() { return journal && typeof journal.pendingFile === 'function' ? journal.pendingFile() : null; },
+    get checkpointFile() { return journal && typeof journal.checkpointFile === 'function' ? journal.checkpointFile() : null; },
     get length() { return events.length; },
     get persisted() { return Boolean(journal); },
     get file() { return journal ? journal.file : null; },

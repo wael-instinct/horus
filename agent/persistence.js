@@ -222,7 +222,30 @@ function createJournal(opts) {
     if (storage.exists(target)) storage.writeText(target, '');
   }
 
-  return { file, readAll, head, tail, append, pendingFile, spill, readPending, clearPending };
+  // The checkpoint: how far the chain had got, written by the owner when they say so. It is the
+  // only thing that can tell a deleted tail from a chain that simply ends there, because a shorter
+  // chain still verifies perfectly on its own.
+  function checkpointFile() {
+    return file + '.checkpoint.json';
+  }
+
+  function writeCheckpoint(value) {
+    storage.writeTextAtomic(checkpointFile(), JSON.stringify(value, null, 2) + '\n');
+    return { ok: true, file: checkpointFile() };
+  }
+
+  function readCheckpoint() {
+    const target = checkpointFile();
+    if (!storage.exists(target)) return null;
+    const text = storage.readText(target);
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw new Error('STATE_CORRUPT: the checkpoint ' + target + ' is not JSON');
+    }
+  }
+
+  return { file, readAll, head, tail, append, pendingFile, spill, readPending, clearPending, checkpointFile, writeCheckpoint, readCheckpoint };
 }
 
 // The standing grants, as the kernel's own records. The kernel loads them at construction and

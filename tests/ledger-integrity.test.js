@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { createLedger, verifyChain } = require('../src/ledger');
+const { createLedger, verifyChain, computeHash } = require('../src/ledger');
 const { createJournal } = require('../agent/persistence');
 
 function tempWorkspace() {
@@ -32,6 +32,19 @@ function readLines(file) {
 
 function writeLines(file, lines) {
   fs.writeFileSync(file, lines.join('\n') + '\n');
+}
+
+// Someone with the source can rewrite every hash after editing an event, and the result verifies
+// perfectly on its own. Only a checkpoint can tell that it is not the chain that was written.
+function rebuildHashes(rows) {
+  let prev = 'GENESIS';
+  return rows.map((row) => {
+    const copy = JSON.parse(JSON.stringify(row));
+    copy.prev_hash = prev;
+    copy.hash = computeHash(copy, prev);
+    prev = copy.hash;
+    return copy;
+  });
 }
 
 function forge(line, patch) {
@@ -162,6 +175,117 @@ module.exports = [
       a.equal(second.ledger.locked, null, 'nothing is locked');
       a.ok(second.ledger.verify().ok, 'the chain verifies');
       a.equal(verifyChain(second.ledger.list()).ok, true);
+    }
+  },
+  {
+    // Gap a: a shorter chain verifies perfectly on its own, so only a checkpoint can say the tail
+    // was deleted.
+    name: 'LEDGER - a checkpoint catches a deleted tail, one event or three',
+    fn: async () => {
+      const ws = tempWorkspace();
+      const { ledger, file } = openLedger(ws);
+      for (let i = 1; i <= 5; i += 1) ledger.append({ type: 'event-' + i, data: { i } });
+      const marked = ledger.checkpoint();
+      a.equal(marked.ok, true, 'the checkpoint was written');
+      a.equal(marked.length, 5);
+      a.equal(marked.head, ledger.list()[4].hash);
+      a.ok(fs.existsSync(ledger.checkpointFile), 'it is a file beside the ledger');
+
+      const lines = readLines(file);
+      writeLines(file, lines.slice(0, 4));
+      const one = openLedger(ws);
+      a.equal(one.ledger.corruption.reason, 'ledger_truncated', 'one deleted event is caught when the ledger opens');
+      const oneCheck = one.ledger.verify();
+      a.equal(oneCheck.ok, false, 'and verify() refuses the shorter chain');
+      a.equal(oneCheck.reason, 'truncated');
+      a.equal(oneCheck.anchored, true, 'the answer says it had a checkpoint to compare against');
+      a.equal(oneCheck.checkpoint.length, 5);
+
+      writeLines(file, lines.slice(0, 2));
+      const three = openLedger(ws);
+      a.equal(three.ledger.corruption.reason, 'ledger_truncated', 'three deleted events are caught too');
+      a.equal(three.ledger.verify().reason, 'truncated');
+    }
+  },
+  {
+    // Gap b: wiping the file used to look like a brand-new healthy ledger.
+    name: 'LEDGER - a checkpoint catches a wiped ledger file, and appends stay refused',
+    fn: async () => {
+      const ws = tempWorkspace();
+      const { ledger, file } = openLedger(ws);
+      ledger.append({ type: 'one', data: {} });
+      ledger.append({ type: 'two', data: {} });
+      ledger.append({ type: 'three', data: {} });
+      a.equal(ledger.checkpoint().ok, true);
+
+      fs.writeFileSync(file, '');
+      const reopened = openLedger(ws);
+      a.equal(reopened.ledger.length, 0, 'the file really is empty');
+      a.equal(reopened.ledger.corruption.reason, 'ledger_truncated', 'and the empty chain is reported as truncation');
+      a.equal(reopened.ledger.verify().ok, false);
+      a.equal(reopened.ledger.verify().reason, 'truncated');
+      a.throws(() => reopened.ledger.append({ type: 'after-wipe', data: {} }), 'LEDGER_CORRUPT');
+    }
+  },
+  {
+    name: 'LEDGER - a chain rebuilt from scratch is caught by the checkpoint, not by its own hashes',
+    fn: async () => {
+      const ws = tempWorkspace();
+      const { ledger, file } = openLedger(ws);
+      for (let i = 1; i <= 4; i += 1) ledger.append({ type: 'event-' + i, data: { i } });
+      const marked = ledger.checkpoint();
+      a.equal(marked.ok, true);
+
+      const rows = JSON.parse('[' + readLines(file).join(',') + ']');
+      rows[0].data = { i: 'rewritten' };
+      const rebuilt = rebuildHashes(rows);
+      writeLines(file, rebuilt.map((row) => JSON.stringify(row)));
+
+      a.ok(verifyChain(rebuilt).ok, 'the rewritten chain verifies against itself: that is the whole problem');
+      const reopened = openLedger(ws);
+      a.equal(reopened.ledger.corruption.reason, 'ledger_rewritten', 'the checkpoint is what notices');
+      const check = reopened.ledger.verify();
+      a.equal(check.ok, false);
+      a.equal(check.reason, 'rewritten');
+    }
+  },
+  {
+    name: 'LEDGER - without a checkpoint the result says it is not anchored',
+    fn: async () => {
+      const ws = tempWorkspace();
+      const { ledger } = openLedger(ws);
+      ledger.append({ type: 'one', data: {} });
+      ledger.append({ type: 'two', data: {} });
+
+      const plain = ledger.verify();
+      a.equal(plain.ok, true, 'the chain verifies');
+      a.equal(plain.anchored, false, 'and says plainly that it has nothing to compare against');
+
+      const marked = ledger.checkpoint();
+      a.equal(marked.ok, true);
+      a.equal(marked.length, 2);
+      const after = ledger.verify();
+      a.equal(after.ok, true);
+      a.equal(after.anchored, true, 'now it is anchored');
+      a.equal(after.checkpoint.length, 2);
+      a.equal(after.checkpoint.head, ledger.list()[1].hash);
+    }
+  },
+  {
+    name: 'LEDGER - a checkpoint is refused on a chain that does not verify',
+    fn: async () => {
+      const ws = tempWorkspace();
+      const { ledger, file } = openLedger(ws);
+      ledger.append({ type: 'one', data: {} });
+      ledger.append({ type: 'two', data: {} });
+      const lines = readLines(file);
+      lines[0] = forge(lines[0], { forged: true });
+      writeLines(file, lines);
+
+      const refused = ledger.checkpoint();
+      a.equal(refused.ok, false, 'no checkpoint is written over a broken chain');
+      a.ok(/does not verify/.test(refused.reason), 'and it says why: ' + refused.reason);
+      a.equal(fs.existsSync(ledger.checkpointFile), false, 'no checkpoint file was created');
     }
   }
 ];
