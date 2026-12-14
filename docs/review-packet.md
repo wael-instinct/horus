@@ -4,10 +4,16 @@ This packet is written for a reviewer who has never seen this project and cannot
 
 - Repository: https://github.com/wael-instinct/horus (public)
 - Branch under review: `t7-followup`
-- Commit: `c5a075f`
+- Commit under review: `c5a075f` (the last commit that changes code or tests)
+- Branch: `t7-followup`. Its tip is the commit that contains this file. Every commit after `c5a075f` changes documentation only, which you can check rather than trust:
+
+```
+git log --oneline --name-only c5a075f..t7-followup
+```
+
+Every path that prints must end in `.md`. If one does not, this packet is wrong about its own branch.
 - Base: `main` at `8d5c611`
-- Tests: 175, all passing. 40 consecutive full-suite runs on this commit, 175 passed and 0 failed in every one.
-- Language/runtime: plain CommonJS Node, zero dependencies, no build step for the Node build. The browser build is one generated file.
+- Tests: 175, all passing.
 
 ## 1. How to run it from a clean clone (four commands, plus one check)
 
@@ -556,7 +562,7 @@ No hedging. If it is not on this list, it is either built and tested or it is no
 
 ### 6.1 The 40-run loop on the final commit
 
-Forty consecutive runs of the full suite on `c5a075f`, each written to its own file (`/tmp/flaky/run-NN.txt` in the build environment; the counts are reproduced below). No run skipped, none explained away.
+Forty consecutive runs of the full suite on `c5a075f`, the parent of the branch tip, each written to its own file (`/tmp/flaky/run-NN.txt` in the build environment; the counts are reproduced below). No run skipped, none explained away. The commits after it change documentation only, and the suite was run five more times on the branch tip: 175 passed, 0 failed each. If you clone the tip and see a different count, that is a finding, not a rounding.
 
 ```
 run 1: exit=0 passed: 175   failed: 0   in 7718ms
@@ -635,8 +641,10 @@ Two mutations did **not** kill a test, and both are reported rather than hidden:
 
 ## 7. The diff and the commits
 
-- The complete diff of the branch against `main`: `horus-t7-full.diff` (5110 lines), produced by `git diff main..t7-followup`.
-- The lock-only diff requested for review: `horus-t7-lock.diff` (1051 lines), produced by `git diff main -- src/kernel.js agent/persistence.js agent/storage.node.js agent/storage.browser.js tests/grants-concurrency.test.js`.
+- The complete diff of the branch against `main`: `horus-t7-full.diff`, produced by `git diff main..t7-followup`.
+- The lock-only diff requested for review: `horus-t7-lock.diff`, produced by `git diff main -- src/kernel.js agent/persistence.js agent/storage.node.js agent/storage.browser.js tests/grants-concurrency.test.js`.
+
+Both files were generated against the tip at the time this packet was committed. Regenerate them from your own clone rather than trusting a line count written here: a diff that does not match the branch you cloned is worth less than no diff.
 
 Commits on `t7-followup` (oldest first), one line each:
 
@@ -653,6 +661,8 @@ Commits on `t7-followup` (oldest first), one line each:
 | `0333fb6` | close the five-simultaneous-break window in the lock |
 | `ac5c0ff` | checkpoint the chain on its own, every N appends and on a clean close |
 | `c5a075f` | make the claims honest, and keep them that way with a test |
+| `4592725` | the test counts in both READMEs were stale (133, now 175) and the four new test groups are listed; this packet is added as `docs/review-packet.md` |
+| the branch tip | this packet's own commit: it names the code commit above and stops printing diff line counts that can go stale. Documentation only, like the one before it |
 
 `main` is `8d5c611` and has not been touched.
 
