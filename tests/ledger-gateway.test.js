@@ -44,6 +44,44 @@ module.exports = [
     }
   },
   {
+    // T3: "policy returns ALLOW, DENY or NEEDS_APPROVAL with a reason". The decisions and the codes
+    // were asserted all over the suite; the reason itself was produced and never asserted, so a
+    // policy that answered with an empty reason would have passed every test.
+    name: 'POLICY - each of the three decisions carries a code and a non-empty reason, and the reason reaches the ledger',
+    fn: async () => {
+      const h = createHarness();
+      const { createPolicyEngine } = require('../src/policy');
+      const policy = createPolicyEngine({ registry: h.registry });
+
+      const allow = policy.evaluate({ action: 'web.search', params: { query: 'q' }, riskLevel: 'R0' });
+      a.equal(allow.decision, 'ALLOW');
+      a.equal(allow.code, 'POLICY_ALLOW');
+      a.ok(typeof allow.reason === 'string' && allow.reason.length > 10, 'ALLOW carries a reason: ' + allow.reason);
+
+      const needs = policy.evaluate({ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' }, riskLevel: 'R3' });
+      a.equal(needs.decision, 'NEEDS_APPROVAL');
+      a.equal(needs.code, 'R3_GATE');
+      a.ok(needs.reason.length > 10, 'NEEDS_APPROVAL carries a reason: ' + needs.reason);
+      a.equal(needs.approvalKind, 'EXPLICIT');
+
+      const denied = policy.evaluate({ action: 'not.a.tool', params: {}, riskLevel: 'R0' });
+      a.equal(denied.decision, 'DENY');
+      a.equal(denied.code, 'UNKNOWN_ACTION');
+      a.ok(denied.reason.length > 10, 'DENY carries a reason: ' + denied.reason);
+
+      const r4 = policy.evaluate({ action: 'payments.transfer', params: { amount: 1, to: 'x' }, riskLevel: 'R4' });
+      a.equal(r4.decision, 'DENY', 'R4 is disabled in v1 and always denies');
+      a.ok(r4.reason.length > 10, 'the R4 denial carries a reason: ' + r4.reason);
+
+      // and the reason the policy gave is the one the kernel records
+      await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن سوق الوكلاء', query: 'سوق الوكلاء' });
+      const assessed = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
+      const row = assessed.data.steps[0];
+      a.ok(row.reason && row.reason.length > 10, 'the ledger keeps the reason, not only the code');
+      a.equal(row.code, 'POLICY_ALLOW');
+    }
+  },
+  {
     name: 'GATEWAY - every failure code denies the call and writes a security incident naming that code',
     fn: async () => {
       const cases = [];
