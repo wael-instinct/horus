@@ -187,7 +187,42 @@ function createJournal(opts) {
     });
   }
 
-  return { file, readAll, head, tail, append };
+  // The spill file: events that happened but could not be appended, written beside the ledger so
+  // the next open can put them in the chain instead of losing them. One JSON line each, no hash -
+  // an event that is not in the chain yet has no position to hash.
+  function pendingFile() {
+    return file + '.pending.jsonl';
+  }
+
+  function spill(payload) {
+    storage.appendLine(pendingFile(), JSON.stringify(payload));
+    return { ok: true, file: pendingFile() };
+  }
+
+  function readPending() {
+    const target = pendingFile();
+    if (!storage.exists(target)) return [];
+    const text = storage.readText(target);
+    const rows = [];
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      try {
+        rows.push(JSON.parse(line));
+      } catch (err) {
+        throw new Error('STATE_CORRUPT: the spill file ' + target + ' line ' + (i + 1) + ' is not JSON');
+      }
+    }
+    return rows;
+  }
+
+  function clearPending() {
+    const target = pendingFile();
+    if (storage.exists(target)) storage.writeText(target, '');
+  }
+
+  return { file, readAll, head, tail, append, pendingFile, spill, readPending, clearPending };
 }
 
 // The standing grants, as the kernel's own records. The kernel loads them at construction and

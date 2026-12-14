@@ -7,6 +7,12 @@
 //   4. the action and its parameters are inside allowedActions and scope
 //   5. an idempotency key prevents double execution
 //   6. any failure refuses the call and records a security incident
+//
+// v0.5 - the ledger is part of the call, not a side effect after it. The intent to run is recorded
+// before the tool runs: if that line cannot be written, nothing runs (LEDGER_UNAVAILABLE). If the
+// tool runs and the result cannot be recorded, the effect is real and unrecorded, and the gateway
+// says so (EFFECT_UNRECORDED) instead of returning a clean success, spilling the event beside the
+// ledger for the next open to append.
 const port = require('./crypto-port');
 const { TICKET } = require('./_gateway-token');
 const { validateCapsuleShape, RISK_TABLE } = require('./contracts');
@@ -26,8 +32,27 @@ function createExecutionGateway(opts) {
   const uses = new Map();          // capsuleId -> count
   const nonces = new Map();        // nonce -> capsuleId
 
+  // A ledger write that can fail is not allowed to throw out of the gateway: a caller has to get a
+  // decision it can act on, and a refusal has to stay a refusal even when it cannot be recorded.
+  function safeAppend(input) {
+    try {
+      return { ok: true, event: ledger.append(input) };
+    } catch (err) {
+      return {
+        ok: false,
+        code: err && err.code ? err.code : 'LEDGER_UNAVAILABLE',
+        error: String(err && err.message ? err.message : err)
+      };
+    }
+  }
+
+  function spillEvent(input) {
+    if (typeof ledger.spill !== 'function') return { ok: false, reason: 'this ledger has no spill path' };
+    return ledger.spill(input);
+  }
+
   function refuse(code, detail, ctx) {
-    const incident = ledger.append({
+    const incident = safeAppend({
       type: 'security.incident',
       taskId: ctx && ctx.taskId ? ctx.taskId : null,
       actor: 'execution-gateway',
@@ -39,7 +64,19 @@ function createExecutionGateway(opts) {
         detail: detail || null
       }
     });
-    ledger.append({
+    if (!incident.ok) {
+      // The refusal is still a refusal; what failed is the record of it. Say both, and never throw.
+      return {
+        ok: false,
+        code: 'LEDGER_UNAVAILABLE',
+        refusedCode: code,
+        reason: 'refused (' + code + ': ' + (detail || '') + ') and the incident could not be recorded: ' + incident.error,
+        incidentSeq: null,
+        recorded: false,
+        replayed: false
+      };
+    }
+    const refused = safeAppend({
       type: 'gateway.refused',
       taskId: ctx && ctx.taskId ? ctx.taskId : null,
       actor: 'execution-gateway',
@@ -48,10 +85,13 @@ function createExecutionGateway(opts) {
         action: ctx && ctx.action ? ctx.action : null,
         capsuleId: ctx && ctx.capsuleId ? ctx.capsuleId : null,
         detail: detail || null,
-        incidentSeq: incident.seq
+        incidentSeq: incident.event.seq
       }
     });
-    return { ok: false, code, reason: detail, incidentSeq: incident.seq, replayed: false };
+    // The incident is the record that matters; if the second line fails, the refusal still stands.
+    return {
+      ok: false, code, reason: detail, incidentSeq: incident.event.seq, recorded: refused.ok, replayed: false
+    };
   }
 
   function checkSignature(capsule) {
@@ -142,6 +182,24 @@ function createExecutionGateway(opts) {
     const paramCheck = registry.validateParams(action, params);
     if (!paramCheck.ok) return refuse(paramCheck.code, paramCheck.reason, ctx);
 
+    // Write-ahead: the intent to run is in the ledger before the tool runs. If that line cannot be
+    // written, nothing runs, because an effect that cannot be recorded is not allowed to happen.
+    const paramsHash = sha256(canonical(params));
+    const intent = safeAppend({
+      type: 'tool.started', taskId: ctx.taskId, actor: 'execution-gateway',
+      data: { action, capsuleId: capsule.id, idempotencyKey: key, paramsHash }
+    });
+    if (!intent.ok) {
+      return {
+        ok: false,
+        code: 'LEDGER_UNAVAILABLE',
+        reason: 'the ledger could not record the intent to run ' + action + ', so nothing ran: ' + intent.error,
+        ledgerError: intent.error,
+        recorded: false,
+        replayed: false
+      };
+    }
+
     // execute - the registry will only run with the ticket minted here
     uses.set(capsule.id, used + 1);
     const tool = registry.get(action);
@@ -151,20 +209,30 @@ function createExecutionGateway(opts) {
     } catch (err) {
       const failure = { ok: false, code: 'TOOL_ERROR', reason: String(err && err.message ? err.message : err), replayed: false };
       idempotency.set(key, { outcome: failure, at: new Date(now()).toISOString() });
-      ledger.append({ type: 'tool.failed', taskId: ctx.taskId, actor: 'execution-gateway', data: { action, error: failure.reason } });
+      const failed = safeAppend({
+        type: 'tool.failed', taskId: ctx.taskId, actor: 'execution-gateway',
+        data: { action, error: failure.reason, startedSeq: intent.event.seq }
+      });
+      if (!failed.ok) {
+        return Object.assign({}, failure, { recorded: false, ledgerError: failed.error });
+      }
       return failure;
     }
-    ledger.append({
-      type: 'tool.executed', taskId: ctx.taskId, actor: 'execution-gateway',
-      data: {
-        action, capsuleId: capsule.id, idempotencyKey: key,
-        uses: used + 1, maxUses: capsule.maxUses,
-        // The exact parameters that ran, hashed. The approval prompt shows the same hash, so
-        // "what I approved" and "what executed" can be compared without trusting either display.
-        paramsHash: sha256(canonical(params)),
-        resultHash: sha256(JSON.stringify(result === undefined ? null : result))
-      }
-    });
+
+    // Everything below this line happens after the effect. Each write is allowed to fail, and any
+    // failure turns the outcome into EFFECT_UNRECORDED rather than a clean success.
+    const executedData = {
+      action, capsuleId: capsule.id, idempotencyKey: key,
+      uses: used + 1, maxUses: capsule.maxUses,
+      // The exact parameters that ran, hashed. The approval prompt shows the same hash, so
+      // "what I approved" and "what executed" can be compared without trusting either display.
+      paramsHash,
+      resultHash: sha256(JSON.stringify(result === undefined ? null : result)),
+      startedSeq: intent.event.seq
+    };
+    const done = safeAppend({ type: 'tool.executed', taskId: ctx.taskId, actor: 'execution-gateway', data: executedData });
+    const unrecorded = [];
+    if (!done.ok) unrecorded.push({ what: 'tool.executed', error: done.error, event: { type: 'tool.executed', taskId: ctx.taskId, actor: 'execution-gateway', data: executedData } });
 
     // verification at the level the risk table assigns. Fail Closed: a verifier that
     // throws is a failed verification, never a pass.
@@ -189,10 +257,16 @@ function createExecutionGateway(opts) {
         checks: [{ name: 'verification_threw', passed: false, detail: String(err && err.message ? err.message : err) }]
       };
     }
-    ledger.append({
+    const verified = safeAppend({
       type: 'verification.result', taskId: ctx.taskId, actor: 'verification-engine',
       data: { action, level: verdict.level, passed: verdict.passed, checks: verdict.checks }
     });
+    if (!verified.ok) {
+      unrecorded.push({
+        what: 'verification.result', error: verified.error,
+        event: { type: 'verification.result', taskId: ctx.taskId, actor: 'verification-engine', data: { action, level: verdict.level, passed: verdict.passed, checks: verdict.checks } }
+      });
+    }
 
     const outcome = {
       ok: verdict.passed === true,
@@ -206,6 +280,25 @@ function createExecutionGateway(opts) {
       maxUses: capsule.maxUses,
       replayed: false
     };
+    if (unrecorded.length > 0) {
+      // The effect happened. The record of it did not. Both are true, so both are in the result,
+      // and the events go beside the ledger for the next open to append.
+      const spilled = unrecorded.map((row) => {
+        const one = spillEvent(row.event);
+        return { what: row.what, error: row.error, spilled: one.ok === true, file: one.file || null };
+      });
+      const honest = Object.assign({}, outcome, {
+        code: 'EFFECT_UNRECORDED',
+        recorded: false,
+        executedCode: outcome.code,
+        ledgerError: unrecorded.map((row) => row.what + ': ' + row.error).join(' | '),
+        spilled,
+        reason: 'the tool ran and the ledger could not record it: ' + unrecorded.map((row) => row.what).join(', ')
+      });
+      idempotency.set(key, { outcome: honest, at: new Date(now()).toISOString() });
+      return honest;
+    }
+
     idempotency.set(key, { outcome, at: new Date(now()).toISOString() });
     return outcome;
   }

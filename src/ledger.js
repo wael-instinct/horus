@@ -164,7 +164,8 @@ function createLedger(opts) {
         ' at #' + loadFailure.seq + '), so nothing is appended to it'
       );
     }
-    const ts = new Date(now()).toISOString();
+    // A spilled event keeps the time the effect happened, not the time it was finally written.
+    const ts = input.ts ? new Date(input.ts).toISOString() : new Date(now()).toISOString();
     const build = (seqNo, prevHash) => {
       const event = {
         seq: seqNo,
@@ -202,6 +203,51 @@ function createLedger(opts) {
     return event;
   }
 
+  // An effect that happened but could not be appended. With a journal this writes one line beside
+  // the ledger, and the next open puts it in the chain; with no file there is nowhere to put it and
+  // the caller is told so.
+  function spill(input) {
+    if (!journal || typeof journal.spill !== 'function') return { ok: false, reason: 'this ledger has no file to spill to' };
+    const at = new Date(now()).toISOString();
+    try {
+      return journal.spill({
+        type: input.type,
+        taskId: input.taskId == null ? null : input.taskId,
+        actor: input.actor == null ? 'system' : input.actor,
+        data: input.data === undefined ? {} : input.data,
+        ts: input.ts ? new Date(input.ts).toISOString() : at,
+        spilledAt: at
+      });
+    } catch (err) {
+      return { ok: false, reason: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  // Put the spilled events back in the chain, in the order they happened. Runs once, at
+  // construction, and only on a chain that verifies: appending to a broken chain is how a healthy
+  // tail hides a broken middle.
+  function reconcile() {
+    if (!journal || typeof journal.readPending !== 'function') return { ok: true, appended: 0, events: [] };
+    if (loadFailure) return { ok: false, appended: 0, events: [], error: 'the chain does not verify, so nothing was reconciled' };
+    let pending;
+    try {
+      pending = journal.readPending();
+    } catch (err) {
+      return { ok: false, appended: 0, events: [], error: String(err && err.message ? err.message : err) };
+    }
+    if (!pending || pending.length === 0) return { ok: true, appended: 0, events: [] };
+    const appended = [];
+    try {
+      for (const item of pending) {
+        appended.push(append({ type: item.type, taskId: item.taskId, actor: item.actor, data: item.data, ts: item.ts }));
+      }
+    } catch (err) {
+      return { ok: false, appended: appended.length, events: appended, error: String(err && err.message ? err.message : err) };
+    }
+    journal.clearPending();
+    return { ok: true, appended: appended.length, events: appended };
+  }
+
   function list() {
     return events.slice();
   }
@@ -229,8 +275,12 @@ function createLedger(opts) {
     return journal ? journal.readAll() : events.slice();
   }
 
+  const reconciled = reconcile();
+
   return {
-    append, list, head, verifyChain, verify, allEvents,
+    append, list, head, verifyChain, verify, allEvents, spill, reconcile: () => reconciled,
+    get reconciled() { return reconciled; },
+    get pendingFile() { return journal && typeof journal.pendingFile === 'function' ? journal.pendingFile() : null; },
     get length() { return events.length; },
     get persisted() { return Boolean(journal); },
     get file() { return journal ? journal.file : null; },
