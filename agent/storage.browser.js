@@ -113,6 +113,14 @@ module.exports = {
     if (value === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
     return value;
   },
+  // The page store is one string per key, so the last line is a split. Same contract as the node
+  // adapter: null when there is nothing there.
+  readLastLine(path) {
+    const value = readRaw(normalize(path));
+    if (value === undefined) return null;
+    const lines = String(value).split('\n').filter((line) => line.trim() !== '');
+    return lines.length === 0 ? null : lines[lines.length - 1];
+  },
   writeText(path, text) {
     writeRaw(normalize(path), String(text));
   },

@@ -2,7 +2,7 @@
 // Minimal test runner: no dependencies, works in Termux, exit code 1 on any failure.
 const path = require('path');
 
-const FILES = ['core.test.js', 'invariants.test.js', 'acceptance.test.js', 'intent.test.js', 'agent.test.js', 'persistence.test.js', 'schedule.test.js', 'tools.test.js', 'browser.test.js', 'hardening.test.js', 'relay.test.js', 'planner.test.js', 'defects.test.js', 'taint.test.js', 'pricing.test.js', 'ledger-gateway.test.js', 'demo-engine.test.js', 'structure.test.js', 'runtime.test.js'];
+const FILES = ['core.test.js', 'invariants.test.js', 'acceptance.test.js', 'intent.test.js', 'agent.test.js', 'persistence.test.js', 'schedule.test.js', 'tools.test.js', 'browser.test.js', 'hardening.test.js', 'relay.test.js', 'planner.test.js', 'defects.test.js', 'taint.test.js', 'pricing.test.js', 'ledger-gateway.test.js', 'ledger-integrity.test.js', 'demo-engine.test.js', 'structure.test.js', 'runtime.test.js'];
 
 async function main() {
   let pass = 0;

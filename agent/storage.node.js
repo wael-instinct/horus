@@ -37,6 +37,23 @@ module.exports = {
   cwd() { return process.cwd(); },
   exists(p) { return fs.existsSync(p); },
   readText(p) { return fs.readFileSync(p, 'utf8'); },
+  // The last non-empty line, read from the end of the file: one open, one small read, so an
+  // append-time check does not have to parse the whole journal. A line longer than the window
+  // comes back truncated, so the caller must be ready to fall back to a full read.
+  readLastLine(p) {
+    const fd = fs.openSync(p, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      if (size === 0) return null;
+      const window = Math.min(4096, size);
+      const buffer = Buffer.alloc(window);
+      fs.readSync(fd, buffer, 0, window, size - window);
+      const lines = buffer.toString('utf8').split('\n').filter((line) => line.trim() !== '');
+      return lines.length === 0 ? null : lines[lines.length - 1];
+    } finally {
+      fs.closeSync(fd);
+    }
+  },
   writeText(p, text) {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, text, 'utf8');

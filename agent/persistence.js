@@ -152,6 +152,30 @@ function createJournal(opts) {
     return { seq: last.seq, hash: last.hash };
   }
 
+  // The last line as it is on disk right now, without reading the rest of the file. The ledger
+  // recomputes that line's hash from its own fields, which is what catches an edit to the newest
+  // event while the process is running. A line too long for the tail window falls back to a full
+  // read, so a big event is never mistaken for corruption; a damaged line still throws.
+  function tail() {
+    if (!storage.exists(file)) return { seq: 0, hash: GENESIS, event: null };
+    let line = null;
+    try {
+      line = storage.readLastLine(file);
+    } catch (err) {
+      line = null;
+    }
+    if (!line) return { seq: 0, hash: GENESIS, event: null };
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch (err) {
+      const rows = readAll();
+      event = rows.length > 0 ? rows[rows.length - 1] : null;
+      if (!event) return { seq: 0, hash: GENESIS, event: null };
+    }
+    return { seq: event.seq, hash: event.hash, event };
+  }
+
   // makeEvent(seq, prevHash) -> the event to store. The head is read inside the lock, so the
   // sequence number and the previous hash always belong to the line that was actually last.
   function append(makeEvent) {
@@ -163,7 +187,7 @@ function createJournal(opts) {
     });
   }
 
-  return { file, readAll, head, append };
+  return { file, readAll, head, tail, append };
 }
 
 // The standing grants, as the kernel's own records. The kernel loads them at construction and
