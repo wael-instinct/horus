@@ -8,6 +8,10 @@
 //   5. an idempotency key prevents double execution
 //   6. any failure refuses the call and records a security incident
 //
+// Not every ok: false is a refusal, and only a refusal writes a security incident. TOOL_ERROR (the
+// tool threw) is recorded as tool.failed, and VERIFICATION_FAILED (the result did not verify) as
+// verification.result; both happened after the gate opened, so neither is a security event.
+//
 // v0.5 - the ledger is part of the call, not a side effect after it. The intent to run is recorded
 // before the tool runs: if that line cannot be written, nothing runs (LEDGER_UNAVAILABLE). If the
 // tool runs and the result cannot be recorded, the effect is real and unrecorded, and the gateway

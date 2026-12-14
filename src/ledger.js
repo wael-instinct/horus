@@ -47,6 +47,14 @@ function computeHash(event, prevHash) {
 
 // Pure: every row is recomputed from its own fields and the previous hash, so an edit anywhere in
 // the history - this run or an earlier one - fails at the sequence number it was made at.
+//
+// The two numbers in a failure are different things and are easy to confuse:
+//   brokenAt  a 0-based array index: where in the list the problem is
+//   seq       the 1-based sequence number of the event sitting at that index
+// Example: five events, the second one deleted. The list is now four long, index 1 holds the event
+// that used to be third, and the answer is { ok: false, brokenAt: 1, seq: 3, reason: 'sequence_gap' }.
+// A caller that wants "which event" wants seq; a caller that wants "which row of the export" wants
+// brokenAt.
 function verifyEvents(rows) {
   let prev = GENESIS;
   for (let i = 0; i < rows.length; i++) {
@@ -282,6 +290,9 @@ function createLedger(opts) {
     return lastHash;
   }
 
+  // Check an exported copy of the chain (or this one). Purely the links: it cannot see a deletion
+  // at the end, because a shorter chain is still a chain. Use verify() for the answer that includes
+  // the checkpoint, and compare against an anchor for a chain someone else may have rewritten.
   function verifyChain(input) {
     return verifyEvents(input || events);
   }

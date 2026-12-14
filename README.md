@@ -81,7 +81,7 @@ The first line of the output says which mode is running. With no key, the script
 
 ## The honest limit, next to the claim
 
-**The gate, the signing key and the idempotency store are one in-memory process, so this is a prototype and not a production security boundary.** Nothing in this repository is production ready, and it should not be described as if it were.
+**The gate and the signing key are one in-process object, so this is a prototype and not a production security boundary.** The counters the gate uses (uses, nonces, idempotency keys) are rebuilt from the ledger at startup, so a restart no longer forgets them; the key itself is still in memory. Nothing in this repository is production ready, and it should not be described as if it were.
 
 That is not the only limit. Also true today, and stated here rather than discovered later:
 
@@ -578,17 +578,17 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 
 Say it plainly, because a security tool that oversells itself is worse than none:
 
-- **The gate, the key and the idempotency store are one in-memory process.** This is a prototype, not a production security boundary.
+- **The gate and the key are one in-process object.** This is a prototype, not a production security boundary. The three counters that make a capsule single-use are read back from the chain, so a restart does not hand them back.
 - **The scripted planner is rules, not understanding.** It matches Arabic and English keywords; wording outside the closed vocabulary maps to no steps and the task fails with `NO_STEPS`. Set `HORUS_MODEL_KEY` for the model planner. Either way the planner is only a planner: it returns steps and the kernel decides, so a bad plan stops at the gate rather than running.
 - **No database.** The state is files in `state/`, and it is the only copy: no Postgres, no Redis, no replication, no backup.
 - **The mail is SMTP, not a mail provider API.** A username and password in the environment, one recipient per message, no attachments, no DKIM, no retry and no bounce handling. No OAuth, so a two-factor Gmail account needs an app password.
 - **The live search depends on someone else's page.** DuckDuckGo's HTML today, and a change there is a thrown error rather than a quiet empty result. Brave with a key is the stable path.
 - **The library default search is a bundled sample index.** Not a search engine, and its URLs are not real pages; the command line uses the live web and says so on its first line.
 - **The daemon is one process on one machine.** No service file, no supervision, no cron integration, no second daemon: if it is down, a task runs late on the next start and not before.
-- **The chain is unkeyed.** It catches an edit anywhere in the history and refuses to append to a broken chain, but it does not stop someone who rewrites the whole file from scratch, and nothing signs the events individually yet.
+- **The chain is unkeyed, and "tamper-evident" here means something precise.** An edit to any event, and a deletion in the middle, is always caught. Since v0.5 an edit to the *newest* event is caught before the next append, and the ledger locks instead of growing on top of it. A deletion at the *end* of the file, or a file rewritten from scratch with every hash recomputed, is caught only against a checkpoint (`ledger.checkpoint()`) or an anchor; with neither, a shorter chain verifies perfectly on its own and `verify()` answers `anchored: false` to say so. Nothing signs the events individually.
 - **A standing grant is a file on disk.** It survives the process, not the disk, and anyone who can write the workspace can write it. The kernel refuses a grant the chain does not know about, and the chain is the same file family, so this is tamper evidence, not tamper proofing.
 - **No Pi Network, no blockchain, no wallet.** Deliberately out of this version, and a test fails if any appears.
-- **The gate, the signing key and the idempotency store live in one process.** This is tamper evidence, not a security boundary.
+- **The gate and the signing key live in one process.** This is tamper evidence, not a security boundary.
 - **The OpenTimestamps proof shows the ledger head existed by a given time.** It says nothing about events appended after the last anchor, and a proof stays pending until a Bitcoin block confirms it.
 - **The workspace stores the highest time it has seen and refuses to run if the device clock is behind it.** Anyone who can write the workspace can lower that value, so this catches a rolled-back clock, not a hostile writer.
 - **Provenance is traced by string comparison, not by a dataflow graph.** A value copied out of a tool result is marked in the dialog, and a tool-derived destination is refused, but a value the model reworded between the page and the parameter is not caught, and a value that appears in both the request and a tool result counts as the request's. It narrows the hole the demo had - a page writing into a message sent in the user's name - it does not close it.
@@ -598,7 +598,9 @@ Say it plainly, because a security tool that oversells itself is worse than none
 - **AOCS is not a separate process.** It is a separate object with limited power inside the same process. Section 7's requirement (a process and credentials separate from the orchestrator) is **not met**.
 - **Module boundaries are enforced by structural tests and review, not by real isolation.** JavaScript is not a sandbox. What stops an ungated call is that `registry.execute` refuses without a ticket and the gateway is the only code that holds the tools, and the tests prove a direct handler call leaves no trace in the ledger.
 - **V3 is not always real.** If a tool registers no `independentVerify`, verification fails (fail closed) instead of pretending it verified.
-- **Idempotency is in memory.** It stops duplicates inside one process; a restart forgets.
+- **The rebuilt counters are only as good as the chain.** Uses, nonces and idempotency keys are read back from the ledger at startup, so a restart no longer forgets them; but a replay recovered that way returns `ALREADY_EXECUTED` rather than the original result, because the result itself is not kept anywhere.
+- **A failure that is not a refusal writes no security incident, on purpose.** `TOOL_ERROR` (the tool threw) and `VERIFICATION_FAILED` (the result did not verify) return `ok: false` and are recorded as `tool.failed` and `verification.result`. Only a refusal made before execution writes `security.incident`.
+- **What happens when the ledger itself cannot be written is now defined.** If the intent to run cannot be recorded, nothing runs (`LEDGER_UNAVAILABLE`, the tool is not called). If the effect happened and the record did not, the call returns `ok: true` with `code: EFFECT_UNRECORDED`, `recorded: false`, and the event is spilled to `<ledger>.pending.jsonl` for the next open to append. A full disk cannot be closed by software; what changed is that the behaviour is defined, tested, and said out loud.
 - **The key is in memory.** No vault, no rotation, no hardware-backed signing.
 - **One private key is committed in the tree on purpose.** `tests/fixtures/tls-key.pem` is a throwaway self-signed key, generated once so the local STARTTLS test server has a certificate to serve. It protects nothing, it authenticates nothing, it is not a credential for any service, and it is the only private key in this repository. A secret scanner will flag it, and that flag is all it is; the file says the same thing in its own first lines.
 - **The browser build is a prototype of the same prototype.** Its signature is a MAC rather than Ed25519, its mail writes a file instead of sending, its search is the bundled index until a CORS endpoint is configured, and its state is one browser's `localStorage`. It proves the core ports without a rewrite; it is not a hardened build.
