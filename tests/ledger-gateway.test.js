@@ -7,7 +7,12 @@
 //
 // T4: "any failure denies and writes an incident event". The gateway has one refuse() helper that
 // does both, and the suite spot-checks one code (ACTION_NOT_ALLOWED). A spot check cannot catch a
-// path that returns a denial without going through refuse(), so this walks every code.
+// path that returns a denial without going through refuse(), so this walks every code the gateway
+// can actually be made to reach: signature, binding, expiry, uses, revocation, agent state, action,
+// scope, and parameters. NONCE_REUSED and UNKNOWN_TOOL are not walked, because reaching either one
+// needs a capsule the kernel would never sign (a duplicate nonce, or an action outside the
+// registry); they stay defensive branches. Removing the incident write for a code that is not in
+// the walk leaves this test green, which is why the list is spelled out here.
 const a = require('./assert');
 const { createHarness, issueCapsule, countIncidents } = require('./harness');
 
@@ -82,7 +87,7 @@ module.exports = [
     }
   },
   {
-    name: 'GATEWAY - every failure code denies the call and writes a security incident naming that code',
+    name: 'GATEWAY - every reachable failure code denies the call and writes a security incident naming that code',
     fn: async () => {
       const cases = [];
 
@@ -131,6 +136,20 @@ module.exports = [
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'files.write', params: { path: 'runs/a/x.txt', content: 'x' } }]);
         cases.push({ name: 'SCOPE_VIOLATION', h, run: () => h.horus.gateway.execute({ capsule, action: 'files.write', params: { path: 'runs/b/x.txt', content: 'x' }, idempotencyKey: 'k' }) });
+      }
+
+      // agent state: a quarantined agent is refused even while its capsule is valid
+      {
+        const h = createHarness();
+        const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
+        h.horus.kernel.setAgentState('agent-1', 'QUARANTINED', { by: 'test' });
+        cases.push({ name: 'AGENT_QUARANTINED', h, run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
+      }
+      // parameters that do not match the tool's own shape (scope passes, the registry does not)
+      {
+        const h = createHarness();
+        const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
+        cases.push({ name: 'PARAM_INVALID', h, run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: {}, idempotencyKey: 'k' }) });
       }
 
       for (const one of cases) {
