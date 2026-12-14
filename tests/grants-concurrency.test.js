@@ -88,10 +88,16 @@ async function race(workspace, capability, count) {
   const workers = [];
   for (let i = 0; i < count; i += 1) workers.push(spender(workspace, capability));
   // A child that never reports ready would hang the whole suite, so every wait has a deadline.
-  const deadline = (promise, what) => Promise.race([
-    promise,
-    new Promise((resolve, reject) => setTimeout(() => reject(new Error('timeout waiting for ' + what)), 20000).unref())
-  ]);
+  // The timer stays referenced while the wait is open, so a child that dies without a result fails
+  // the test instead of letting node exit quietly; and it is cleared as soon as the wait settles, so
+  // a finished test does not sit on an open timer.
+  const deadline = (promise, what) => {
+    let timer = null;
+    const guard = new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout waiting for ' + what)), 20000);
+    });
+    return Promise.race([promise, guard]).finally(() => { if (timer) clearTimeout(timer); });
+  };
   await Promise.all(workers.map((w) => deadline(w.ready(), 'ready')));
   workers.forEach((w) => w.go());
   const results = await Promise.all(workers.map((w) => deadline(w.result(), 'result')));

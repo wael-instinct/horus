@@ -312,7 +312,11 @@ function createAgent(opts) {
   // against a public key that already existed.
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
   const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, keys: kernelKeys });
-  const queue = options.queue || createQueue({ file: storage.resolve(workspace, 'queue.json'), now: options.now });
+  const queue = options.queue || createQueue({
+    file: storage.resolve(workspace, 'queue.json'),
+    lock: storage.resolve(workspace, 'queue.lock'),
+    now: options.now
+  });
   const schedule = options.schedule || (state
     ? createSchedule({ file: state.schedule, lock: state.stateLock, now: options.now })
     : null);
@@ -816,47 +820,67 @@ function createAgent(opts) {
 
   async function approveQueued(id, input) {
     const req = input || {};
-    const item = queue.get(id);
-    if (!item) throw new Error('QUEUE_UNKNOWN: ' + id);
-    const lang = req.lang || item.lang || 'en';
-    const steps = item.steps || [];
-    out(t(lang, 'queue_item', { id: item.id, capability: item.capability || '-', at: item.createdAt, n: steps.length }));
-    for (const line of planLines(lang, steps)) out(line);
-    const run = await horus.runTask({
-      authority: req.authority,
-      agentId,
-      steps,
-      text: item.request || '',
-      capability: null
-    });
-    if (run.status !== 'PENDING_APPROVAL') {
-      for (const line of resultLines(lang, run)) out(line);
-      queue.resolve(id, { status: 'approved', taskId: run.taskId });
-      return run;
+    // Taking the entry is the decision, and it happens once, under the queue's lock, before any
+    // work runs. A second process that approves the same entry at the same moment gets null here
+    // and stops, instead of running the same queued task twice.
+    const item = queue.take(id, { status: 'approving' }, { expect: ['pending'] });
+    if (!item) {
+      const existing = queue.get(id);
+      if (!existing) throw new Error('QUEUE_UNKNOWN: ' + id);
+      throw new Error('QUEUE_TAKEN: ' + id + ' is ' + existing.status + ', not pending; another process has it');
     }
-    for (const gate of (run.gate || run.missing || [])) {
-      const record = horus.kernel.grantApproval({
-        taskId: run.taskId,
-        action: gate.action,
-        riskLevel: gate.riskLevel,
+    try {
+      const lang = req.lang || item.lang || 'en';
+      const steps = item.steps || [];
+      out(t(lang, 'queue_item', { id: item.id, capability: item.capability || '-', at: item.createdAt, n: steps.length }));
+      for (const line of planLines(lang, steps)) out(line);
+      const run = await horus.runTask({
         authority: req.authority,
-        channel: 'queue'
+        agentId,
+        steps,
+        text: item.request || '',
+        capability: null
       });
-      out(t(lang, 'approved', { id: record.id, channel: 'queue' }));
+      if (run.status !== 'PENDING_APPROVAL') {
+        for (const line of resultLines(lang, run)) out(line);
+        queue.resolve(id, { status: 'approved', taskId: run.taskId });
+        return run;
+      }
+      for (const gate of (run.gate || run.missing || [])) {
+        const record = horus.kernel.grantApproval({
+          taskId: run.taskId,
+          action: gate.action,
+          riskLevel: gate.riskLevel,
+          authority: req.authority,
+          channel: 'queue'
+        });
+        out(t(lang, 'approved', { id: record.id, channel: 'queue' }));
+      }
+      const resumed = await horus.resumeTask({ taskId: run.taskId, authority: req.authority });
+      for (const line of resultLines(lang, resumed)) out(line);
+      queue.resolve(id, { status: 'approved', taskId: run.taskId });
+      out(t(lang, 'queue_approved', { id }));
+      return resumed;
+    } catch (err) {
+      // The entry is not put back as pending: a run that threw may already have had an effect,
+      // and repeating it to be tidy is how a duplicate email happens. It is recorded as failed,
+      // with the reason, so it is visible and never silently re-run.
+      queue.resolve(id, { status: 'failed', reason: String(err && err.message ? err.message : err) });
+      throw err;
     }
-    const resumed = await horus.resumeTask({ taskId: run.taskId, authority: req.authority });
-    for (const line of resultLines(lang, resumed)) out(line);
-    queue.resolve(id, { status: 'approved', taskId: run.taskId });
-    out(t(lang, 'queue_approved', { id }));
-    return resumed;
   }
 
   function denyQueued(id, input) {
     const req = input || {};
-    const item = queue.get(id);
-    if (!item) throw new Error('QUEUE_UNKNOWN: ' + id);
+    // A denial is a decision too: taken once, under the lock, and never over an entry another
+    // process is already approving.
+    const item = queue.take(id, { status: 'denied', reason: req.reason || 'denied by the owner' }, { expect: ['pending'] });
+    if (!item) {
+      const existing = queue.get(id);
+      if (!existing) throw new Error('QUEUE_UNKNOWN: ' + id);
+      throw new Error('QUEUE_TAKEN: ' + id + ' is ' + existing.status + ', not pending; it cannot be denied now');
+    }
     const lang = req.lang || item.lang || 'en';
-    queue.resolve(id, { status: 'denied', reason: req.reason || 'denied by the owner' });
     horus.ledger.append({
       type: 'approval.queue_denied',
       taskId: null,
@@ -2809,42 +2833,81 @@ module.exports = { createModelClient, DEFAULT_BASE_URL, DEFAULT_MODEL };
 // rule it enforces is the one the request asked for: silence is never approval. A queued step runs
 // only when the human approves that exact entry, in front of the screen, and every approval or
 // denial is recorded in both the queue file and the ledger.
+//
+// Every write is a read-modify-write under a lock, because two processes can hold this file at the
+// same time: the daemon that fills the queue and the process where the person approves an entry.
+// Without the lock, two adds each write a list that is missing the other's entry, and two approvals
+// each see the same entry as pending and both run it. The decision is `take`, not `get` then
+// `resolve`: the entry is re-read under the lock and only becomes 'approving' if it is still
+// pending, so exactly one caller gets the work.
 const storage = require('agent/storage.js');
 const port = require('src/crypto-port.js');
+const { createJsonState } = require('agent/persistence.js');
 
 function createQueue(opts) {
   const options = opts || {};
   const file = options.file;
   if (!file) throw new Error('createQueue: file required');
   const now = options.now || (() => new Date());
+  const lock = options.lock || (file + '.lock');
+  const state = createJsonState({
+    file,
+    lock,
+    what: 'the queue file',
+    empty: () => ({ items: [] })
+  });
 
+  function shape(parsed) {
+    if (!parsed || !Array.isArray(parsed.items)) return { items: [] };
+    return parsed;
+  }
+
+  function corruptState() {
+    return { items: [], note: 'the previous queue file did not parse; it was replaced at ' + new Date(now()).toISOString() };
+  }
+
+  // Reading is not a decision, so it takes no lock. A file that does not parse is reported the same
+  // way it always was: an empty queue with the reason written into it.
   function load() {
     if (!storage.exists(file)) return { items: [] };
     try {
-      const parsed = JSON.parse(storage.readText(file));
-      if (!parsed || !Array.isArray(parsed.items)) return { items: [] };
-      return parsed;
+      return shape(JSON.parse(storage.readText(file)));
     } catch (err) {
-      // A corrupt queue file must not silently become an empty queue with side effects later.
-      // Keep the broken file and start clean, saying so in the file itself.
-      return { items: [], note: 'the previous queue file did not parse; it was replaced at ' + new Date(now()).toISOString() };
+      return corruptState();
     }
   }
 
-  function save(state) {
-    storage.writeText(file, JSON.stringify(state, null, 2));
+  // One read-modify-write under the lock. The mutator gets the current state and returns
+  // { state, value }; the value is what the caller asked for (the new item, the patched item, null).
+  function update(mutator) {
+    let value = null;
+    const run = () => state.update((current) => {
+      const next = mutator(shape(current));
+      value = next.value;
+      return next.state;
+    });
+    try {
+      run();
+    } catch (err) {
+      if (!/STATE_CORRUPT/.test(String(err && err.message ? err.message : err))) throw err;
+      // A corrupt queue file is replaced once, with the note, and the operation runs on the empty
+      // queue: the same behaviour the unlocked version had, now under the lock for the retry.
+      state.write(corruptState());
+      run();
+    }
+    return value;
   }
 
   function add(entry) {
-    const state = load();
     const item = Object.assign({}, entry, {
       id: 'q-' + port.randomHex(4),
       status: 'pending',
       createdAt: new Date(now()).toISOString()
     });
-    state.items.push(item);
-    save(state);
-    return item;
+    return update((current) => {
+      current.items.push(item);
+      return { state: current, value: item };
+    });
   }
 
   function list(status) {
@@ -2855,18 +2918,37 @@ function createQueue(opts) {
     return load().items.find((item) => item.id === id) || null;
   }
 
+  // An unconditional patch, kept for the ordinary single-process paths (recording a reason, a
+  // failure). It is not a decision: it does not check the current status.
   function resolve(id, patch) {
-    const state = load();
-    const index = state.items.findIndex((item) => item.id === id);
-    if (index < 0) return null;
-    state.items[index] = Object.assign({}, state.items[index], patch, {
-      resolvedAt: new Date(now()).toISOString()
+    return update((current) => {
+      const index = current.items.findIndex((item) => item.id === id);
+      if (index < 0) return { state: current, value: null };
+      current.items[index] = Object.assign({}, current.items[index], patch, {
+        resolvedAt: new Date(now()).toISOString()
+      });
+      return { state: current, value: current.items[index] };
     });
-    save(state);
-    return state.items[index];
   }
 
-  return { add, list, get, resolve, file };
+  // The decision. Under the lock, re-read the entry and take it only if it is still in one of the
+  // states a decision may act on. A second caller that read the same entry a moment earlier gets
+  // null here, which is what stops the same queued task running twice.
+  function take(id, patch, opts) {
+    const expect = (opts && opts.expect) || ['pending'];
+    return update((current) => {
+      const index = current.items.findIndex((item) => item.id === id);
+      if (index < 0) return { state: current, value: null };
+      const item = current.items[index];
+      if (expect.indexOf(item.status) < 0) return { state: current, value: null };
+      current.items[index] = Object.assign({}, item, patch, {
+        takenAt: new Date(now()).toISOString()
+      });
+      return { state: current, value: current.items[index] };
+    });
+  }
+
+  return { add, list, get, resolve, take, file, lockFile: lock };
 }
 
 module.exports = { createQueue };
@@ -2979,10 +3061,15 @@ function createJsonState(opts) {
     return value;
   }
 
-  // read-modify-write, serialised across processes
+  // read-modify-write, serialised across processes. The held lock is checked once more before the
+  // write: if another process broke it and took the file, this caller is no longer the one inside
+  // and it must not write on top of a decision it never saw.
   function update(mutator) {
-    return storage.withLock(lockPath, () => {
+    return storage.withLock(lockPath, (held) => {
       const next = mutator(read());
+      if (held && typeof held.stillHeld === 'function' && !held.stillHeld()) {
+        throw new Error('LOCK_LOST: ' + lockPath + ' was taken by another process before the write');
+      }
       write(next);
       return next;
     });
@@ -3054,9 +3141,12 @@ function createJournal(opts) {
   // makeEvent(seq, prevHash) -> the event to store. The head is read inside the lock, so the
   // sequence number and the previous hash always belong to the line that was actually last.
   function append(makeEvent) {
-    return storage.withLock(lockPath, () => {
+    return storage.withLock(lockPath, (held) => {
       const current = head();
       const event = makeEvent(current.seq + 1, current.hash);
+      if (held && typeof held.stillHeld === 'function' && !held.stillHeld()) {
+        throw new Error('LOCK_LOST: ' + lockPath + ' was taken by another process before the append');
+      }
       storage.appendLine(file, JSON.stringify(event));
       return event;
     });
@@ -3135,6 +3225,116 @@ function createGrantStore(opts) {
     empty: () => ({ version: 1, grants: [] })
   });
 
+  // ---- the spend lock ------------------------------------------------------
+  // Spending a grant is one critical section: lock, re-read the file, re-check capacity, spend,
+  // write through a temp file and a rename, release. Without it two processes each pass the check
+  // against their own copy and each spend the same use.
+  const lockFile = options.exclusiveLock || (state.file + '.lock');
+  const lockSupport = storage.exclusiveLockSupport || 'none';
+  const staleMs = Number.isFinite(options.staleMs) ? options.staleMs : 30000;
+  const hardMaxMs = Number.isFinite(options.hardMaxMs) ? options.hardMaxMs : 10 * 60 * 1000;
+  const maxWaitMs = Number.isFinite(options.maxWaitMs) ? options.maxWaitMs : 5000;
+
+  function readLockText() {
+    try {
+      return storage.readText(lockFile);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function readLockHolder() {
+    const text = readLockText();
+    if (!text) return null;
+    try {
+      const parsed = JSON.parse(text);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  // A lock is abandoned when it is old AND the process that wrote it is not running.
+  // Age alone is not enough: a live holder that is slow is not dead.
+  // The pid alone is not enough either: pids are reused, so an old lock whose pid now belongs to an
+  // unrelated process would look alive for ever. Hence the absolute bound, which wins over both.
+  function abandonment(holder, ageMs) {
+    if (ageMs === null) return { abandoned: false, reason: 'the lock is already gone' };
+    if (ageMs >= hardMaxMs) return { abandoned: true, reason: 'older than the absolute bound of ' + hardMaxMs + 'ms' };
+    if (ageMs < staleMs) return { abandoned: false, reason: 'younger than ' + staleMs + 'ms' };
+    if (!holder || !holder.pid) return { abandoned: true, reason: 'old and the holder cannot be read' };
+    if (typeof storage.pidAlive !== 'function') return { abandoned: false, reason: 'this runtime cannot tell whether a pid is alive' };
+    const alive = storage.pidAlive(holder.pid);
+    if (!alive || alive.known === false) return { abandoned: false, reason: 'cannot tell whether pid ' + holder.pid + ' is alive' };
+    if (alive.alive) return { abandoned: false, reason: 'pid ' + holder.pid + ' is alive' };
+    return { abandoned: true, reason: 'old and pid ' + holder.pid + ' is gone' };
+  }
+
+  // Breaking a lock is a rename to a unique name, never an unlink: two processes can decide at the
+  // same moment that the same lock is abandoned, and rename is atomic, so exactly one of them wins
+  // the move. The loser gets ENOENT and simply tries for the lock again.
+  //
+  // The move proves we took *a* lock, not that we took the one we judged abandoned. A lock created
+  // after that judgement belongs to a live holder, and running beside it is the double spend this
+  // section exists to prevent, so what moved is compared with what was judged: if they differ, the
+  // live lock goes back and this caller retries.
+  function breakLock(expectedText) {
+    const unique = lockFile + '.broken-' + storage.pid() + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    try {
+      storage.rename(lockFile, unique);
+    } catch (err) {
+      return { ok: false, reason: 'another process moved it first (' + String(err && err.code ? err.code : err) + ')' };
+    }
+    let movedText = null;
+    try { movedText = storage.readText(unique); } catch (err) { movedText = null; }
+    if (expectedText !== null && movedText !== null && movedText !== expectedText) {
+      try {
+        storage.rename(unique, lockFile);
+        return { ok: false, reason: 'the lock changed between the judgement and the break; it was put back' };
+      } catch (err) {
+        return { ok: false, reason: 'the lock changed under the break and could not be put back (' + String(err && err.code ? err.code : err) + ')' };
+      }
+    }
+    try { storage.remove(unique); } catch (err) { /* the rename already took it out of the way */ }
+    return { ok: true };
+  }
+
+  function withExclusive(fn) {
+    const startedAt = Date.now();
+    const token = JSON.stringify({ pid: storage.pid(), at: new Date().toISOString(), what: 'grants' });
+    for (;;) {
+      const attempt = storage.createExclusive(lockFile, token);
+      if (attempt.ok) {
+        // The fence. Between taking the lock and writing the file, another process may have judged
+        // this lock abandoned and broken it. If the lock is no longer ours, this caller is not the
+        // one inside any more, and it must neither write nor release somebody else's lock.
+        const guard = () => readLockText() === token;
+        try {
+          return fn(guard);
+        } finally {
+          // Released in a finally: a throw inside the section cannot leave the lock behind.
+          try { if (guard()) storage.remove(lockFile); } catch (err) { /* already gone */ }
+        }
+      }
+      if (attempt.code !== 'EEXIST') {
+        return { ok: false, code: 'LOCK_UNAVAILABLE', reason: attempt.reason || attempt.code, lockFile };
+      }
+      // mtimeMs is an absolute stamp, so the age is now minus it. Comparing the stamp itself to
+      // staleMs would make every lock look ancient.
+      const holderText = readLockText();
+      const stamp = storage.mtimeMs(lockFile);
+      const verdict = abandonment(readLockHolder(), stamp === null ? null : Date.now() - stamp);
+      if (verdict.abandoned) {
+        breakLock(holderText);
+        continue;
+      }
+      if (Date.now() - startedAt > maxWaitMs) {
+        return { ok: false, code: 'LOCK_TIMEOUT', reason: 'could not take ' + lockFile + ' within ' + maxWaitMs + 'ms (' + verdict.reason + ')', lockFile };
+      }
+      storage.sleepSync(2 + Math.floor(Math.random() * 6));
+    }
+  }
+
   function load() {
     const parsed = state.read();
     if (!parsed || !Array.isArray(parsed.grants)) {
@@ -3143,11 +3343,53 @@ function createGrantStore(opts) {
     return parsed.grants;
   }
 
+  // The whole set, written under the same lock the spend uses, and merged with what is already on
+  // disk: a use another process recorded must not be lost because this process wrote an older copy
+  // of the same grant.
   function saveAll(grants) {
-    return state.write({ version: 1, savedAt: new Date().toISOString(), grants: grants });
+    if (lockSupport === 'none') return state.write({ version: 1, savedAt: new Date().toISOString(), grants: grants });
+    const held = withExclusive((guard) => {
+      const onFile = load();
+      const known = new Map(onFile.map((g) => [g && g.id, g]));
+      const merged = grants.map((g) => {
+        const disk = g ? known.get(g.id) : null;
+        if (!disk) return g;
+        const diskUses = Array.isArray(disk.uses) ? disk.uses : [];
+        const mine = Array.isArray(g.uses) ? g.uses : [];
+        return Object.assign({}, g, { uses: diskUses.length > mine.length ? diskUses.slice() : mine });
+      });
+      if (typeof guard === 'function' && !guard()) {
+        return { ok: false, code: 'LOCK_LOST', reason: 'the grants lock was taken by another process before the write; nothing was saved', lockFile };
+      }
+      state.write({ version: 1, savedAt: new Date().toISOString(), grants: merged });
+      return { ok: true, grants: merged };
+    });
+    return Object.assign({ lockMode: lockSupport, lockFile: lockFile }, held);
   }
 
-  return { file: state.file, load, saveAll };
+  // The one place capacity is spent. The mutator gets the grants as they are on disk right now and
+  // returns { ok: true, grants, grant } to write, or { ok: false, code } to leave the file alone.
+  function spend(mutator) {
+    if (lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock', lockMode: 'none' };
+    let result;
+    try {
+      result = withExclusive((guard) => {
+        const onFile = load();
+        const decision = mutator(onFile);
+        if (!decision || decision.ok !== true) return decision || { ok: false, code: 'SPEND_FAILED' };
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the grants lock was taken by another process before the write; nothing was spent', lockFile };
+        }
+        state.write({ version: 1, savedAt: new Date().toISOString(), grants: decision.grants });
+        return decision;
+      });
+    } catch (err) {
+      return { ok: false, code: 'GRANTS_UNREADABLE', reason: String(err && err.message ? err.message : err), lockMode: lockSupport, lockFile: lockFile };
+    }
+    return Object.assign({ lockMode: lockSupport, lockFile: lockFile }, result);
+  }
+
+  return { file: state.file, load, saveAll, spend, lockFile, lockSupport };
 }
 
 module.exports = {
@@ -4948,6 +5190,29 @@ module.exports = {
   mtimeMs() {
     return Date.now();
   },
+
+  // The page store has no cross-process lock: one page is one context, and a second tab is a
+  // different context this code cannot see. The lock below is therefore an in-memory claim that
+  // only serialises this context, and the store reports 'single-context' so the record says so.
+  exclusiveLockSupport: 'single-context',
+  createExclusive(p, contents) {
+    const target = normalize(p);
+    if (readRaw(target) !== undefined) return { ok: false, code: 'EEXIST', path: target };
+    writeRaw(target, String(contents));
+    return { ok: true, path: target };
+  },
+  rename(from, to) {
+    const source = normalize(from);
+    const target = normalize(to);
+    const value = readRaw(source);
+    if (value === undefined) throw new Error('ENOENT: no such key to rename: ' + source);
+    writeRaw(target, value);
+    deleteRaw(source);
+    return target;
+  },
+  pidAlive() {
+    return { alive: false, known: false, note: 'a page has no process ids' };
+  },
   size(path) {
     const value = readRaw(normalize(path));
     return value === undefined ? null : value.length;
@@ -5421,15 +5686,24 @@ function createAuthorityKernel(opts) {
       }
     }
     if (!capability) return null;
-    const grant = standingFor(capability, action, riskLevel, params);
-    if (!grant) return null;
     const key = taskId + ':' + action;
     if (standingUses.has(key)) return standingUses.get(key);
     const usedAt = new Date(now()).toISOString();
-    grant.uses.push(usedAt);
-    // Spend is recorded before the tool runs and before the ledger line: if the process dies in
-    // between, the use is still counted and the budget errs on the side of refusing.
-    persistGrants();
+    // Check, spend and write are one critical section. The check runs on the grants file as it is
+    // right now, inside the lock, so two processes cannot both find the same use free.
+    const spent = spendOne(capability, action, riskLevel, params, usedAt, taskId);
+    if (!spent.ok) {
+      // Not covering the step is the ordinary answer: it needs the human. Anything else means the
+      // capacity could not be spent safely, so it was not spent, and that is recorded.
+      if (spent.code !== 'NOT_COVERED') {
+        incident('GRANT_SPEND_REFUSED', {
+          taskId, action, capability, code: spent.code || 'SPEND_FAILED',
+          reason: spent.reason || null, lockMode: spent.lockMode || null, lockFile: spent.lockFile || null
+        });
+      }
+      return null;
+    }
+    const grant = spent.grant;
     const record = {
       id: 'apr-standing-' + port.randomHex(6),
       taskId,
@@ -5450,10 +5724,67 @@ function createAuthorityKernel(opts) {
       type: 'approval.standing_used', taskId, actor: 'authority-kernel',
       data: {
         grantId: grant.id, capability: grant.capability, action, riskLevel,
-        uses: grant.uses.length, maxUses: grant.budget.maxUses, expiresAt: grant.expiresAt
+        uses: grant.uses.length, maxUses: grant.budget.maxUses, expiresAt: grant.expiresAt,
+        // How the capacity was spent: 'process' means a lock file every process shares,
+        // 'single-context' means this runtime cannot see another context, 'none' means no file.
+        lockMode: spent.lockMode || 'none'
       }
     });
     return record;
+  }
+
+  // Does this grant cover this step, right now? One function, used both for the read-only view and
+  // for the re-check inside the spend lock, so the two can never drift apart.
+  function grantCovers(grant, capability, action, riskLevel, params, nowMs, today) {
+    if (!grant || !capability) return false;
+    if (riskLevel === 'R4') return false;
+    if (grant.capability !== capability) return false;
+    if (grant.revokedAt) return false;
+    if (!(new Date(grant.expiresAt).getTime() > nowMs)) return false;
+    if (!Array.isArray(grant.actions) || !grant.actions.includes(action)) return false;
+    const uses = Array.isArray(grant.uses) ? grant.uses : [];
+    if (!grant.budget || uses.length >= grant.budget.maxUses) return false;
+    if (grant.budget.perDay) {
+      const usedToday = uses.filter((at) => dayKey(at) === today).length;
+      if (usedToday >= grant.budget.perDay) return false;
+    }
+    const rules = grant.params ? grant.params[action] : null;
+    if (rules) {
+      const scopeCheck = checkParamScope(rules, params);
+      if (!scopeCheck.ok) return false;
+    }
+    return true;
+  }
+
+  // One spend. With a grants file this is the store's critical section; without one the grant set
+  // belongs to this process alone and the check below is the whole story.
+  function spendOne(capability, action, riskLevel, params, usedAt, taskId) {
+    const nowMs = new Date(now()).getTime();
+    const today = dayKey(now());
+    const covers = (grant) => grantCovers(grant, capability, action, riskLevel, params, nowMs, today);
+
+    if (!grantsStore || typeof grantsStore.spend !== 'function') {
+      const grant = Array.from(standingGrants.values()).find(covers);
+      if (!grant) return { ok: false, code: 'NOT_COVERED' };
+      grant.uses.push(usedAt);
+      // Spend is recorded before the tool runs and before the ledger line: if the process dies in
+      // between, the use is still counted and the budget errs on the side of refusing.
+      persistGrants();
+      return { ok: true, grant, lockMode: 'none' };
+    }
+
+    const outcome = grantsStore.spend((onFile) => {
+      const fresh = (Array.isArray(onFile) ? onFile : []).find((grant) => covers(grant));
+      if (!fresh) return { ok: false, code: 'NOT_COVERED', reason: 'no live grant covers this step on the file' };
+      fresh.uses = Array.isArray(fresh.uses) ? fresh.uses : [];
+      fresh.uses.push(usedAt);
+      return { ok: true, grants: onFile, grant: fresh };
+    });
+    if (!outcome || outcome.ok !== true) return outcome || { ok: false, code: 'SPEND_FAILED' };
+    // Keep this process's view in step with the file, so the read-only views do not lag behind.
+    const memory = standingGrants.get(outcome.grant.id);
+    if (memory && Array.isArray(outcome.grant.uses)) memory.uses = outcome.grant.uses.slice();
+    return { ok: true, grant: outcome.grant, lockMode: outcome.lockMode, lockFile: outcome.lockFile };
   }
 
   // ---- standing grants (v0.2) ----------------------------------------------
@@ -5664,26 +5995,10 @@ function createAuthorityKernel(opts) {
   // Does a live grant cover this step, right now? Used by the agent to decide what may run
   // unattended, and by findApproval to turn a covered step into an approval reference.
   function standingFor(capability, action, riskLevel, params) {
-    if (!capability) return null;
-    if (riskLevel === 'R4') return null;
     const nowMs = new Date(now()).getTime();
     const today = dayKey(now());
     for (const grant of standingGrants.values()) {
-      if (grant.capability !== capability) continue;
-      if (grant.revokedAt) continue;
-      if (new Date(grant.expiresAt).getTime() <= nowMs) continue;
-      if (!grant.actions.includes(action)) continue;
-      if (grant.uses.length >= grant.budget.maxUses) continue;
-      if (grant.budget.perDay) {
-        const usedToday = grant.uses.filter((at) => dayKey(at) === today).length;
-        if (usedToday >= grant.budget.perDay) continue;
-      }
-      const rules = grant.params ? grant.params[action] : null;
-      if (rules) {
-        const scopeCheck = checkParamScope(rules, params);
-        if (!scopeCheck.ok) continue;   // a breached condition means not covered, never a partial allow
-      }
-      return grant;
+      if (grantCovers(grant, capability, action, riskLevel, params, nowMs, today)) return grant;
     }
     return null;
   }

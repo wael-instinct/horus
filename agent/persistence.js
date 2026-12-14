@@ -104,10 +104,15 @@ function createJsonState(opts) {
     return value;
   }
 
-  // read-modify-write, serialised across processes
+  // read-modify-write, serialised across processes. The held lock is checked once more before the
+  // write: if another process broke it and took the file, this caller is no longer the one inside
+  // and it must not write on top of a decision it never saw.
   function update(mutator) {
-    return storage.withLock(lockPath, () => {
+    return storage.withLock(lockPath, (held) => {
       const next = mutator(read());
+      if (held && typeof held.stillHeld === 'function' && !held.stillHeld()) {
+        throw new Error('LOCK_LOST: ' + lockPath + ' was taken by another process before the write');
+      }
       write(next);
       return next;
     });
@@ -179,9 +184,12 @@ function createJournal(opts) {
   // makeEvent(seq, prevHash) -> the event to store. The head is read inside the lock, so the
   // sequence number and the previous hash always belong to the line that was actually last.
   function append(makeEvent) {
-    return storage.withLock(lockPath, () => {
+    return storage.withLock(lockPath, (held) => {
       const current = head();
       const event = makeEvent(current.seq + 1, current.hash);
+      if (held && typeof held.stillHeld === 'function' && !held.stillHeld()) {
+        throw new Error('LOCK_LOST: ' + lockPath + ' was taken by another process before the append');
+      }
       storage.appendLine(file, JSON.stringify(event));
       return event;
     });
@@ -270,9 +278,19 @@ function createGrantStore(opts) {
   const hardMaxMs = Number.isFinite(options.hardMaxMs) ? options.hardMaxMs : 10 * 60 * 1000;
   const maxWaitMs = Number.isFinite(options.maxWaitMs) ? options.maxWaitMs : 5000;
 
-  function readLockHolder() {
+  function readLockText() {
     try {
-      const parsed = JSON.parse(storage.readText(lockFile));
+      return storage.readText(lockFile);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function readLockHolder() {
+    const text = readLockText();
+    if (!text) return null;
+    try {
+      const parsed = JSON.parse(text);
       return parsed && typeof parsed === 'object' ? parsed : null;
     } catch (err) {
       return null;
@@ -298,12 +316,27 @@ function createGrantStore(opts) {
   // Breaking a lock is a rename to a unique name, never an unlink: two processes can decide at the
   // same moment that the same lock is abandoned, and rename is atomic, so exactly one of them wins
   // the move. The loser gets ENOENT and simply tries for the lock again.
-  function breakLock() {
+  //
+  // The move proves we took *a* lock, not that we took the one we judged abandoned. A lock created
+  // after that judgement belongs to a live holder, and running beside it is the double spend this
+  // section exists to prevent, so what moved is compared with what was judged: if they differ, the
+  // live lock goes back and this caller retries.
+  function breakLock(expectedText) {
     const unique = lockFile + '.broken-' + storage.pid() + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
     try {
       storage.rename(lockFile, unique);
     } catch (err) {
       return { ok: false, reason: 'another process moved it first (' + String(err && err.code ? err.code : err) + ')' };
+    }
+    let movedText = null;
+    try { movedText = storage.readText(unique); } catch (err) { movedText = null; }
+    if (expectedText !== null && movedText !== null && movedText !== expectedText) {
+      try {
+        storage.rename(unique, lockFile);
+        return { ok: false, reason: 'the lock changed between the judgement and the break; it was put back' };
+      } catch (err) {
+        return { ok: false, reason: 'the lock changed under the break and could not be put back (' + String(err && err.code ? err.code : err) + ')' };
+      }
     }
     try { storage.remove(unique); } catch (err) { /* the rename already took it out of the way */ }
     return { ok: true };
@@ -315,11 +348,15 @@ function createGrantStore(opts) {
     for (;;) {
       const attempt = storage.createExclusive(lockFile, token);
       if (attempt.ok) {
+        // The fence. Between taking the lock and writing the file, another process may have judged
+        // this lock abandoned and broken it. If the lock is no longer ours, this caller is not the
+        // one inside any more, and it must neither write nor release somebody else's lock.
+        const guard = () => readLockText() === token;
         try {
-          return fn();
+          return fn(guard);
         } finally {
           // Released in a finally: a throw inside the section cannot leave the lock behind.
-          try { storage.remove(lockFile); } catch (err) { /* already gone */ }
+          try { if (guard()) storage.remove(lockFile); } catch (err) { /* already gone */ }
         }
       }
       if (attempt.code !== 'EEXIST') {
@@ -327,10 +364,11 @@ function createGrantStore(opts) {
       }
       // mtimeMs is an absolute stamp, so the age is now minus it. Comparing the stamp itself to
       // staleMs would make every lock look ancient.
+      const holderText = readLockText();
       const stamp = storage.mtimeMs(lockFile);
       const verdict = abandonment(readLockHolder(), stamp === null ? null : Date.now() - stamp);
       if (verdict.abandoned) {
-        breakLock();
+        breakLock(holderText);
         continue;
       }
       if (Date.now() - startedAt > maxWaitMs) {
@@ -353,7 +391,7 @@ function createGrantStore(opts) {
   // of the same grant.
   function saveAll(grants) {
     if (lockSupport === 'none') return state.write({ version: 1, savedAt: new Date().toISOString(), grants: grants });
-    const held = withExclusive(() => {
+    const held = withExclusive((guard) => {
       const onFile = load();
       const known = new Map(onFile.map((g) => [g && g.id, g]));
       const merged = grants.map((g) => {
@@ -363,6 +401,9 @@ function createGrantStore(opts) {
         const mine = Array.isArray(g.uses) ? g.uses : [];
         return Object.assign({}, g, { uses: diskUses.length > mine.length ? diskUses.slice() : mine });
       });
+      if (typeof guard === 'function' && !guard()) {
+        return { ok: false, code: 'LOCK_LOST', reason: 'the grants lock was taken by another process before the write; nothing was saved', lockFile };
+      }
       state.write({ version: 1, savedAt: new Date().toISOString(), grants: merged });
       return { ok: true, grants: merged };
     });
@@ -375,10 +416,13 @@ function createGrantStore(opts) {
     if (lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock', lockMode: 'none' };
     let result;
     try {
-      result = withExclusive(() => {
+      result = withExclusive((guard) => {
         const onFile = load();
         const decision = mutator(onFile);
         if (!decision || decision.ok !== true) return decision || { ok: false, code: 'SPEND_FAILED' };
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the grants lock was taken by another process before the write; nothing was spent', lockFile };
+        }
         state.write({ version: 1, savedAt: new Date().toISOString(), grants: decision.grants });
         return decision;
       });

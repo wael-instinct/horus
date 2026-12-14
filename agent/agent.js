@@ -67,7 +67,11 @@ function createAgent(opts) {
   // against a public key that already existed.
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
   const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, keys: kernelKeys });
-  const queue = options.queue || createQueue({ file: storage.resolve(workspace, 'queue.json'), now: options.now });
+  const queue = options.queue || createQueue({
+    file: storage.resolve(workspace, 'queue.json'),
+    lock: storage.resolve(workspace, 'queue.lock'),
+    now: options.now
+  });
   const schedule = options.schedule || (state
     ? createSchedule({ file: state.schedule, lock: state.stateLock, now: options.now })
     : null);
@@ -571,47 +575,67 @@ function createAgent(opts) {
 
   async function approveQueued(id, input) {
     const req = input || {};
-    const item = queue.get(id);
-    if (!item) throw new Error('QUEUE_UNKNOWN: ' + id);
-    const lang = req.lang || item.lang || 'en';
-    const steps = item.steps || [];
-    out(t(lang, 'queue_item', { id: item.id, capability: item.capability || '-', at: item.createdAt, n: steps.length }));
-    for (const line of planLines(lang, steps)) out(line);
-    const run = await horus.runTask({
-      authority: req.authority,
-      agentId,
-      steps,
-      text: item.request || '',
-      capability: null
-    });
-    if (run.status !== 'PENDING_APPROVAL') {
-      for (const line of resultLines(lang, run)) out(line);
-      queue.resolve(id, { status: 'approved', taskId: run.taskId });
-      return run;
+    // Taking the entry is the decision, and it happens once, under the queue's lock, before any
+    // work runs. A second process that approves the same entry at the same moment gets null here
+    // and stops, instead of running the same queued task twice.
+    const item = queue.take(id, { status: 'approving' }, { expect: ['pending'] });
+    if (!item) {
+      const existing = queue.get(id);
+      if (!existing) throw new Error('QUEUE_UNKNOWN: ' + id);
+      throw new Error('QUEUE_TAKEN: ' + id + ' is ' + existing.status + ', not pending; another process has it');
     }
-    for (const gate of (run.gate || run.missing || [])) {
-      const record = horus.kernel.grantApproval({
-        taskId: run.taskId,
-        action: gate.action,
-        riskLevel: gate.riskLevel,
+    try {
+      const lang = req.lang || item.lang || 'en';
+      const steps = item.steps || [];
+      out(t(lang, 'queue_item', { id: item.id, capability: item.capability || '-', at: item.createdAt, n: steps.length }));
+      for (const line of planLines(lang, steps)) out(line);
+      const run = await horus.runTask({
         authority: req.authority,
-        channel: 'queue'
+        agentId,
+        steps,
+        text: item.request || '',
+        capability: null
       });
-      out(t(lang, 'approved', { id: record.id, channel: 'queue' }));
+      if (run.status !== 'PENDING_APPROVAL') {
+        for (const line of resultLines(lang, run)) out(line);
+        queue.resolve(id, { status: 'approved', taskId: run.taskId });
+        return run;
+      }
+      for (const gate of (run.gate || run.missing || [])) {
+        const record = horus.kernel.grantApproval({
+          taskId: run.taskId,
+          action: gate.action,
+          riskLevel: gate.riskLevel,
+          authority: req.authority,
+          channel: 'queue'
+        });
+        out(t(lang, 'approved', { id: record.id, channel: 'queue' }));
+      }
+      const resumed = await horus.resumeTask({ taskId: run.taskId, authority: req.authority });
+      for (const line of resultLines(lang, resumed)) out(line);
+      queue.resolve(id, { status: 'approved', taskId: run.taskId });
+      out(t(lang, 'queue_approved', { id }));
+      return resumed;
+    } catch (err) {
+      // The entry is not put back as pending: a run that threw may already have had an effect,
+      // and repeating it to be tidy is how a duplicate email happens. It is recorded as failed,
+      // with the reason, so it is visible and never silently re-run.
+      queue.resolve(id, { status: 'failed', reason: String(err && err.message ? err.message : err) });
+      throw err;
     }
-    const resumed = await horus.resumeTask({ taskId: run.taskId, authority: req.authority });
-    for (const line of resultLines(lang, resumed)) out(line);
-    queue.resolve(id, { status: 'approved', taskId: run.taskId });
-    out(t(lang, 'queue_approved', { id }));
-    return resumed;
   }
 
   function denyQueued(id, input) {
     const req = input || {};
-    const item = queue.get(id);
-    if (!item) throw new Error('QUEUE_UNKNOWN: ' + id);
+    // A denial is a decision too: taken once, under the lock, and never over an entry another
+    // process is already approving.
+    const item = queue.take(id, { status: 'denied', reason: req.reason || 'denied by the owner' }, { expect: ['pending'] });
+    if (!item) {
+      const existing = queue.get(id);
+      if (!existing) throw new Error('QUEUE_UNKNOWN: ' + id);
+      throw new Error('QUEUE_TAKEN: ' + id + ' is ' + existing.status + ', not pending; it cannot be denied now');
+    }
     const lang = req.lang || item.lang || 'en';
-    queue.resolve(id, { status: 'denied', reason: req.reason || 'denied by the owner' });
     horus.ledger.append({
       type: 'approval.queue_denied',
       taskId: null,

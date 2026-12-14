@@ -11,10 +11,17 @@
 //   node tests/fixtures/worker.js spend  <workspace> '<json spec>'   (waits for "go" on stdin)
 //   node tests/fixtures/worker.js append <workspace> <count>
 //   node tests/fixtures/worker.js verify <workspace>
+//   node tests/fixtures/worker.js queue-add   <workspace> '<json entry>'  (waits for "go" on stdin)
+//   node tests/fixtures/worker.js approve     <workspace> <queue id>     (waits for "go" on stdin)
+//   node tests/fixtures/worker.js sched-add   <workspace> '<json spec>'  (waits for "go" on stdin)
+//   node tests/fixtures/worker.js sched-claim <workspace> <task id>      (waits for "go" on stdin)
 const { createAgent } = require('../../agent/agent');
 const { createScriptedApproval } = require('../../agent/approval');
 const { createLedger } = require('../../src/ledger');
 const { createJournal, statePaths } = require('../../agent/persistence');
+const { createQueue } = require('../../agent/queue');
+const { createSchedule } = require('../../agent/schedule');
+const path = require('path');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const command = process.argv[2];
@@ -23,6 +30,26 @@ const payload = process.argv[4];
 
 function print(value) {
   process.stdout.write(JSON.stringify(value) + '\n');
+}
+
+function codeOf(err) {
+  const message = String(err && err.message ? err.message : err);
+  const match = message.match(/\b([A-Z][A-Z0-9_]{3,})\b/);
+  return match ? match[1] : 'ERROR';
+}
+
+// Every child that races another one loads its file first and then waits here, so all of them have
+// the same picture of the file before any of them writes. That is the race, not an artefact of one
+// process starting later than the other.
+function waitForGo() {
+  print({ ready: true, pid: process.pid });
+  return new Promise((resolve) => {
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk) => {
+      if (String(chunk).indexOf('go') >= 0) resolve();
+    });
+    process.stdin.resume();
+  });
 }
 
 function buildAgent(extra) {
@@ -124,6 +151,66 @@ async function main() {
   if (command === 'verify') {
     const agent = buildAgent();
     print({ chain: agent.horus.ledger.verify() });
+    return;
+  }
+
+  // The queue, without building an agent: five of these start at once and each must keep its own
+  // entry, so the child only needs the file and its lock.
+  if (command === 'queue-add') {
+    const entry = JSON.parse(payload);
+    const queue = createQueue({ file: path.join(workspace, 'queue.json'), lock: path.join(workspace, 'queue.lock') });
+    await waitForGo();
+    try {
+      const item = queue.add(entry);
+      print({ ok: true, id: item.id });
+    } catch (err) {
+      print({ ok: false, code: codeOf(err), message: String(err && err.message ? err.message : err) });
+    }
+    process.stdin.destroy();
+    return;
+  }
+
+  // The production approval path: the whole agent, the real queue file, and whatever the run does.
+  if (command === 'approve') {
+    const agent = buildAgent({ approval: createScriptedApproval({ answers: ['y', 'y', 'y', 'y'] }) });
+    await waitForGo();
+    try {
+      const run = await agent.approveQueued(payload, { authority: AUTHORITY });
+      print({ ok: true, status: run && run.status });
+    } catch (err) {
+      print({ ok: false, code: codeOf(err), message: String(err && err.message ? err.message : err) });
+    }
+    process.stdin.destroy();
+    return;
+  }
+
+  if (command === 'sched-add') {
+    const spec = JSON.parse(payload);
+    const paths = statePaths(workspace);
+    const schedule = createSchedule({ file: paths.schedule, lock: paths.stateLock });
+    await waitForGo();
+    try {
+      const task = schedule.add(spec);
+      print({ ok: true, id: task.id });
+    } catch (err) {
+      print({ ok: false, code: codeOf(err), message: String(err && err.message ? err.message : err) });
+    }
+    process.stdin.destroy();
+    return;
+  }
+
+  if (command === 'sched-claim') {
+    const paths = statePaths(workspace);
+    const schedule = createSchedule({ file: paths.schedule, lock: paths.stateLock });
+    await waitForGo();
+    try {
+      const task = schedule.claim(payload, { at: new Date().toISOString() });
+      print({ ok: true, claimed: Boolean(task) });
+    } catch (err) {
+      // A refusal is a result, not a crash: the test can then say what happened instead of waiting.
+      print({ ok: false, code: codeOf(err), message: String(err && err.message ? err.message : err) });
+    }
+    process.stdin.destroy();
     return;
   }
 

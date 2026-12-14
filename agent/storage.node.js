@@ -141,37 +141,99 @@ module.exports = {
   },
 
   // A cross-process lock: mkdir either creates the directory or fails with EEXIST, atomically.
-  // The lock is removed in a finally, so an exception inside the critical section cannot leave it
-  // held. A lock older than staleMs is treated as abandoned (a process that died inside it) and
-  // stolen, which is the honest trade for a prototype: a stuck lock must not stop every future run.
+  // The directory carries an owner token, because a name alone cannot tell "the lock I took" from
+  // "a lock another process took after mine was broken". Breaking an old lock is a rename to a
+  // unique name and then a check that what moved is the one that was judged abandoned: an unlink
+  // deletes whatever is at the path at that moment, including a live holder's lock, and two
+  // processes inside the same critical section is the bug this lock exists to prevent. The lock is
+  // removed in a finally, and only while it is still ours.
   withLock(lockPath, fn, opts) {
     const options = opts || {};
     const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 15000;
     const staleMs = Number.isFinite(options.staleMs) ? options.staleMs : 30000;
     const startedAt = Date.now();
+    const token = process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    const ownerFile = (dir) => path.join(dir, 'owner');
+    const readOwner = (dir) => {
+      try { return fs.readFileSync(ownerFile(dir), 'utf8'); } catch (err) { return null; }
+    };
+    // A lock directory's identity is its inode, not its timestamp: a rename keeps the inode, a new
+    // directory gets a new one, and two directories created in the same millisecond still differ.
+    // The owner file is written a moment after the mkdir, so there is a short window in which the
+    // lock has no owner to read; the inode closes that window instead of guessing from the clock.
+    const statOf = (dir) => {
+      try {
+        const info = fs.statSync(dir);
+        return { ino: info.ino, mtimeMs: info.mtimeMs };
+      } catch (err) {
+        return null;
+      }
+    };
     let held = false;
+    let attempts = 0;
     while (!held) {
+      // Checked on every pass, before anything can `continue`: a lock that keeps looking abandoned
+      // and cannot be broken must end in a loud timeout, never in a loop that never returns.
+      attempts += 1;
+      if (attempts > 1 && Date.now() - startedAt > timeoutMs) {
+        throw new Error('LOCK_TIMEOUT: could not take ' + lockPath + ' within ' + timeoutMs + 'ms after ' + attempts + ' attempts');
+      }
+      let took = false;
       try {
         fs.mkdirSync(lockPath);
-        held = true;
-        break;
+        took = true;
       } catch (err) {
         if (err.code !== 'EEXIST') throw err;
-        const age = this.mtimeMs(lockPath);
-        if (age !== null && Date.now() - age > staleMs) {
-          try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch (ignored) { /* another holder won the race */ }
-          continue;
-        }
-        if (Date.now() - startedAt > timeoutMs) {
-          throw new Error('LOCK_TIMEOUT: could not take ' + lockPath + ' within ' + timeoutMs + 'ms');
-        }
-        sleepSync(2 + Math.floor(Math.random() * 6));
       }
+      if (took) {
+        try {
+          fs.writeFileSync(ownerFile(lockPath), token, 'utf8');
+        } catch (err) {
+          try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch (ignored) { /* it is not ours */ }
+          throw err;
+        }
+        held = true;
+        break;
+      }
+      const seen = statOf(lockPath);
+      if (seen !== null && Date.now() - seen.mtimeMs > staleMs) {
+        const seenOwner = readOwner(lockPath);
+        const unique = lockPath + '.stale-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+        let moved = false;
+        try {
+          fs.renameSync(lockPath, unique);
+          moved = true;
+        } catch (err) {
+          // Another process moved it first; the retry loop will find out what is there now.
+        }
+        if (moved) {
+          const movedNow = statOf(unique);
+          const sameLock = movedNow !== null
+            && movedNow.ino === seen.ino
+            && (seenOwner === null || readOwner(unique) === seenOwner);
+          if (sameLock) {
+            try { fs.rmSync(unique, { recursive: true, force: true }); } catch (ignored) { /* already gone */ }
+          } else {
+            // What moved was created after the judgement: a live holder's lock. Put it back. If the
+            // path has been taken again in the meantime the move fails, and the directory stays where
+            // it is: deleting it would destroy a live holder's lock, which is the one thing this
+            // function must never do. The displaced holder fails closed on its own guard.
+            try { fs.renameSync(unique, lockPath); } catch (err) { /* left as a leftover */ }
+          }
+        }
+        continue;
+      }
+      sleepSync(2 + Math.floor(Math.random() * 6));
     }
+    // The fence the critical section can check before it writes: the lock at the path is still the
+    // one this call took, not one another process put there after breaking ours.
+    const stillHeld = () => readOwner(lockPath) === token;
     try {
-      return fn();
+      return fn({ stillHeld, lockPath, token });
     } finally {
-      try { fs.rmSync(lockPath, { recursive: true, force: true }); } catch (ignored) { /* already gone */ }
+      try {
+        if (stillHeld()) fs.rmSync(lockPath, { recursive: true, force: true });
+      } catch (ignored) { /* already gone */ }
     }
   },
 
