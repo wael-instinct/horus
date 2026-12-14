@@ -13,6 +13,11 @@
 // tool runs and the result cannot be recorded, the effect is real and unrecorded, and the gateway
 // says so (EFFECT_UNRECORDED) instead of returning a clean success, spilling the event beside the
 // ledger for the next open to append.
+//
+// v0.6 - the counters survive a restart. Uses, consumed nonces and idempotency keys used to be
+// three Maps that a fresh gateway emptied, so a capsule could be used maxUses times again and a
+// replayed key could execute twice. They are rebuilt from the ledger at construction: capsule.issued carries
+// the nonce, tool.executed carries the capsule id, the use count and the idempotency key.
 const port = require('./crypto-port');
 const { TICKET } = require('./_gateway-token');
 const { validateCapsuleShape, RISK_TABLE } = require('./contracts');
@@ -31,6 +36,40 @@ function createExecutionGateway(opts) {
   const idempotency = new Map();   // key -> { outcome, at }
   const uses = new Map();          // capsuleId -> count
   const nonces = new Map();        // nonce -> capsuleId
+
+  // Read the three counters back out of the chain. Only the fields the gateway itself wrote are
+  // trusted, and a missing field is skipped rather than guessed.
+  function rebuildFromLedger() {
+    let rows = [];
+    try {
+      rows = typeof ledger.allEvents === 'function' ? ledger.allEvents() : ledger.list();
+    } catch (err) {
+      return { capsules: 0, executed: 0, error: String(err && err.message ? err.message : err) };
+    }
+    let capsules = 0;
+    let executed = 0;
+    for (const event of rows) {
+      const data = event && event.data ? event.data : null;
+      if (!data) continue;
+      if (event.type === 'capsule.issued' && data.capsule && data.capsule.id && data.capsule.nonce) {
+        nonces.set(data.capsule.nonce, data.capsule.id);
+        capsules += 1;
+      }
+      if (event.type === 'tool.executed' || event.type === 'tool.failed') {
+        if (data.capsuleId && Number.isInteger(data.uses)) {
+          const seen = uses.get(data.capsuleId) || 0;
+          if (data.uses > seen) uses.set(data.capsuleId, data.uses);
+        }
+        if (data.idempotencyKey && !idempotency.has(data.idempotencyKey)) {
+          idempotency.set(data.idempotencyKey, { outcome: null, at: event.ts, action: data.action || null, recovered: true });
+          executed += 1;
+        }
+      }
+    }
+    return { capsules, executed, error: null };
+  }
+
+  const recovered = rebuildFromLedger();
 
   // A ledger write that can fail is not allowed to throw out of the gateway: a caller has to get a
   // decision it can act on, and a refusal has to stay a refusal even when it cannot be recorded.
@@ -171,10 +210,20 @@ function createExecutionGateway(opts) {
     const key = req.idempotencyKey || (capsule.id + ':' + action);
     if (idempotency.has(key)) {
       const prior = idempotency.get(key);
-      ledger.append({
+      const recorded = safeAppend({
         type: 'gateway.idempotent_replay', taskId: ctx.taskId, actor: 'execution-gateway',
         data: { key, action, capsuleId: capsule.id, firstExecutedAt: prior.at }
       });
+      if (!prior.outcome) {
+        // Recovered from the ledger: this key ran, in this process or an earlier one, and the result
+        // it produced is in the chain rather than in this process's memory. Say that plainly instead
+        // of inventing a result.
+        return {
+          ok: true, code: 'ALREADY_EXECUTED', replayed: true, recovered: true, recorded: recorded.ok,
+          idempotencyKey: key, firstExecutedAt: prior.at,
+          reason: 'this key already executed; the effect is in the ledger, its result is not kept in memory'
+        };
+      }
       return Object.assign({}, prior.outcome, { replayed: true, idempotencyKey: key });
     }
 
@@ -305,7 +354,10 @@ function createExecutionGateway(opts) {
 
   return {
     execute,
+    recoveredFromLedger: recovered,
     idempotencyKeys: () => Array.from(idempotency.keys()),
+    // Read-only view, for tests and for the UI: how many capsule nonces this gateway remembers.
+    noncesKnown: () => nonces.size,
     usesFor: (capsuleId) => uses.get(capsuleId) || 0
   };
 }
