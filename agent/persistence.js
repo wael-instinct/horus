@@ -331,10 +331,15 @@ function createGrantStore(opts) {
     let movedText = null;
     try { movedText = storage.readText(unique); } catch (err) { movedText = null; }
     if (expectedText !== null && movedText !== null && movedText !== expectedText) {
+      // Putting it back is a link, not a rename: a rename would replace whatever is at the path now,
+      // including a lock another process has taken since the move. If the link fails the path is
+      // taken, and the displaced holder's own guard is what stops it writing.
       try {
-        storage.rename(unique, lockFile);
+        storage.link(unique, lockFile);
+        try { storage.remove(unique); } catch (err) { /* the link carried the content */ }
         return { ok: false, reason: 'the lock changed between the judgement and the break; it was put back' };
       } catch (err) {
+        try { storage.remove(unique); } catch (ignored) { /* already gone */ }
         return { ok: false, reason: 'the lock changed under the break and could not be put back (' + String(err && err.code ? err.code : err) + ')' };
       }
     }

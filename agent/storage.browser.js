@@ -181,6 +181,19 @@ module.exports = {
     deleteRaw(source);
     return target;
   },
+  link(from, to) {
+    const source = normalize(from);
+    const target = normalize(to);
+    const value = readRaw(source);
+    if (value === undefined) throw new Error('ENOENT: no key to link: ' + source);
+    if (readRaw(target) !== undefined) {
+      const err = new Error('EEXIST: the link target already exists: ' + target);
+      err.code = 'EEXIST';
+      throw err;
+    }
+    writeRaw(target, value);
+    return target;
+  },
   pidAlive() {
     return { alive: false, known: false, note: 'a page has no process ids' };
   },

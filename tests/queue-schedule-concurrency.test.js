@@ -128,10 +128,9 @@ function writeSchedule(ws, tasks) {
 // only situation in which either of them decides to break it.
 function staleLock(ws) {
   const lockPath = path.join(ws, 'state', 'state.lock');
-  fs.mkdirSync(lockPath, { recursive: true });
-  // A real abandoned lock carries its holder, written right after the mkdir: the process that died
-  // is named in it, and its pid is not running any more.
-  fs.writeFileSync(path.join(lockPath, 'owner'), '999999-dead-holder');
+  // A real abandoned lock is a file whose content names the holder that died: its pid is not
+  // running any more, and its age is past the window.
+  fs.writeFileSync(lockPath, '999999-dead-holder');
   const when = new Date(Date.now() - 60000);
   fs.utimesSync(lockPath, when, when);
 }
@@ -224,6 +223,52 @@ module.exports = [
       const after = onFile.find((task) => task.id === target.id);
       a.equal(after.status, 'running', 'the file says one run started');
       a.equal(after.attempts, 1, 'and it was attempted once, not once per daemon');
+    }
+  },
+  {
+    // The fence under the lock, deterministically. A holder is inside the critical section; the lock
+    // is replaced underneath it (which is what a break by another process amounts to); the holder must
+    // see that the lock is no longer its own, and must not delete the lock that replaced it when it
+    // leaves. Both halves matter: the first is what stops it writing, the second is what stops it
+    // releasing somebody else's lock and letting a third process in beside them.
+    name: 'LOCK - a holder whose lock was replaced sees it and does not release the new lock',
+    fn: async () => {
+      const ws = tempWorkspace('fence');
+      const lockPath = path.join(ws, 'state', 'state.lock');
+      const child = spawn(process.execPath, [WORKER, 'lock-fence', ws], { cwd: ROOT });
+      const lines = [];
+      const waiters = [];
+      let buffer = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        buffer += chunk;
+        let cut = buffer.indexOf('\n');
+        while (cut >= 0) {
+          const line = buffer.slice(0, cut).trim();
+          buffer = buffer.slice(cut + 1);
+          cut = buffer.indexOf('\n');
+          if (!line.startsWith('{')) continue;
+          lines.push(JSON.parse(line));
+          waiters.splice(0).forEach((fn) => fn());
+        }
+      });
+      const until = (predicate, what) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('timeout waiting for ' + what + '; lines: ' + JSON.stringify(lines))), 15000);
+        const check = () => {
+          const found = lines.find(predicate);
+          if (found) { clearTimeout(timer); return resolve(found); }
+          waiters.push(check);
+        };
+        check();
+      });
+      child.stdin.end('go\n');
+      const inside = await until((line) => line.inside === true, 'the holder to enter');
+      a.equal(inside.before, true, 'the holder starts out holding the lock: ' + JSON.stringify(inside));
+      fs.writeFileSync(lockPath, 'intruder-token');
+      const left = await until((line) => line.inside === false, 'the holder to leave');
+      a.equal(left.after, false, 'the holder sees that the lock is no longer its own: ' + JSON.stringify(left));
+      await new Promise((resolve) => child.on('close', resolve));
+      a.equal(fs.readFileSync(lockPath, 'utf8'), 'intruder-token', 'and it did not delete the lock that replaced its own');
     }
   },
   {

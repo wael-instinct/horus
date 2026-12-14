@@ -15,6 +15,7 @@
 //   node tests/fixtures/worker.js approve     <workspace> <queue id>     (waits for "go" on stdin)
 //   node tests/fixtures/worker.js sched-add   <workspace> '<json spec>'  (waits for "go" on stdin)
 //   node tests/fixtures/worker.js sched-claim <workspace> <task id>      (waits for "go" on stdin)
+//   node tests/fixtures/worker.js lock-fence <workspace>                 (waits for "go" on stdin)
 const { createAgent } = require('../../agent/agent');
 const { createScriptedApproval } = require('../../agent/approval');
 const { createLedger } = require('../../src/ledger');
@@ -180,6 +181,25 @@ async function main() {
     } catch (err) {
       print({ ok: false, code: codeOf(err), message: String(err && err.message ? err.message : err) });
     }
+    process.stdin.destroy();
+    return;
+  }
+
+  // Hold the workspace lock and report whether it is still ours, before and after a pause the parent
+  // uses to replace it underneath us. That is the fence the critical section relies on.
+  if (command === 'lock-fence') {
+    const storage = require('../../agent/storage.node.js');
+    const lockPath = path.join(workspace, 'state', 'state.lock');
+    await waitForGo();
+    let before = null;
+    let after = null;
+    storage.withLock(lockPath, (held) => {
+      before = held && typeof held.stillHeld === 'function' ? held.stillHeld() : null;
+      print({ inside: true, before });
+      storage.sleepSync(600);
+      after = held && typeof held.stillHeld === 'function' ? held.stillHeld() : null;
+      print({ inside: false, after });
+    });
     process.stdin.destroy();
     return;
   }
