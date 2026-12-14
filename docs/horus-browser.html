@@ -42,6 +42,9 @@
   pre.log { background: #0b0f18; border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono); font-size: 12px; min-height: 60px; max-height: 420px; overflow: auto; direction: ltr; text-align: left; }
   pre.log.ar { direction: rtl; text-align: right; }
   .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); }
+  /* The status badge sizes to its content instead of being stretched to a third of the row, so the
+     hash inside it stays on one line at phone width and the buttons wrap instead. */
+  #chain-status { flex: 0 0 auto; white-space: nowrap; }
   .status.ok { color: var(--ok); border-color: #1e4636; background: #10251d; }
   .status.bad { color: var(--bad); border-color: #4a2a2f; background: #241416; }
   .status.warn { color: var(--warn); border-color: #4a3d1a; background: #241f10; }
