@@ -59,7 +59,8 @@ y
 الخرج الكامل بالعربي في [docs/run-ar.txt](docs/run-ar.txt)، وبالإنجليزي في [docs/run-en.txt](docs/run-en.txt)، ومشهد الأتمتة في [docs/run-automation.txt](docs/run-automation.txt)، وكلهم ينفع تعيد تشغيلهم (`bash docs/run-automation.sh`).
 
 ```bash
-node tests/run.js            # 72 ناجح، 0 فاشل
+node tests/run.js            # 113 ناجح، 0 فاشل
+node tools/preflight.js      # الفحوصات التلاتة قبل النشر: مفيش مفتاح في الصفحتين، البريد ما بيبعتش، والمسح للمالك بس
 node src/cli-demo.js         # النواة لوحدها، من غير وكيل
 node examples/quickstart.js  # أصغر مثال: البوابة، الرفض، والسجل
 ```
@@ -578,6 +579,7 @@ R4 مرفوض في 0.2 بالتصميم: `R4_DISABLED`، والتفويض الق
 | `docs/run-en.txt`, `docs/run-ar.txt`, `docs/run-automation.txt`, `docs/run-daemon.txt` | خرج طرفية حقيقي: باللغتين، ومشهد الأتمتة، والديمون وهو بيشغّل مهمة |
 | `docs/runtime-port.md` | اللي بناء المتصفح لازم ينفذه |
 | `docs/demo.html` | صفحة العرض العربية في ملف واحد، حية على https://wael-instinct.github.io/horus/demo.html |
+| `tools/preflight.js` | الفحوصات التلاتة قبل النشر بأمر واحد: مسح المفاتيح في المستودع والصفحتين، وإثبات إن البريد ما بيبعتش، والمسح بيتنادى عليه مباشرة من غير واجهة |
 | `tests/` | الـ 113 اختبار، مع مشغّل مش محتاج حاجة، وخادم SMTP حقيقي لاختبارات البريد، وsandbox بيشغّل حزمة المتصفح |
 
 ## المساهمة

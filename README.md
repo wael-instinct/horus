@@ -62,6 +62,7 @@ The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation
 
 ```bash
 node tests/run.js            # 113 passed, 0 failed
+node tools/preflight.js      # the three pre-publish checks: key scan, no email sent, clear is owner-only
 node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
 node examples/quickstart.js  # the smallest run that shows the gate, the refusal and the ledger
@@ -603,6 +604,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `agent/keys-store.js` | the kernel key kept in the workspace, so a published public key means something |
 | `agent/mailer.relay.js` | the browser's mail transport: the composed message, handed to a relay |
 | `tools/relay.js` | the relay: token, allowlist, parameter match, rate limit, then SMTP |
+| `tools/preflight.js` | the three pre-publish checks as one command: key scan, proof the mail path sends nothing, clear called directly with no UI |
 | `docs/horus-browser.html` | the browser build itself: the generated page, served by GitHub Pages |
 | `agent/report.js` | the report and the email body, in the request's language |
 | `agent/approval.js` | the terminal prompt, and a scripted channel for the tests |
