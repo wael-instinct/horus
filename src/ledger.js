@@ -80,6 +80,15 @@ function createLedger(opts) {
   const journal = options.journal || null;
   // 'tail' (default) checks the last event only; 'full' re-runs verifyEvents on every append.
   const verifyOnAppend = options.verifyOnAppend === 'full' ? 'full' : 'tail';
+  // How often the chain checkpoints itself. A checkpoint is what makes a deleted tail or a rebuilt
+  // prefix visible at all, and it can only see what it recorded: a chain that never checkpoints has
+  // no answer to either. 0 turns it off, and then nothing here is written automatically.
+  const requestedEvery = Number(options.checkpointEvery);
+  const checkpointEvery = options.checkpointEvery === undefined ? 50
+    : (Number.isFinite(requestedEvery) ? Math.max(0, Math.floor(requestedEvery)) : 50);
+  let sinceCheckpoint = 0;
+  const checkpointFailures = [];
+  let lastCheckpoint = null;
   let locked = null;          // { code, reason, detail, at } once an append-time check has failed
   let events = [];
   let lastHash = GENESIS;
@@ -188,6 +197,13 @@ function createLedger(opts) {
     throw new LedgerError('TAIL_MISMATCH', verdict.reason + ' - ' + (verdict.detail || ''));
   }
 
+  // One append counted, and the checkpoint written when the count reaches the interval. The count is
+  // left alone when the write fails, so the next append tries again.
+  function countAppend() {
+    sinceCheckpoint += 1;
+    if (checkpointEvery > 0 && sinceCheckpoint >= checkpointEvery) autoCheckpoint();
+  }
+
   function append(input) {
     if (!input || typeof input.type !== 'string' || !input.type) {
       throw new Error('ledger.append: type is required');
@@ -225,6 +241,7 @@ function createLedger(opts) {
       events.push(event);
       seq = event.seq;
       lastHash = event.hash;
+      countAppend();
       return event;
     }
 
@@ -234,6 +251,7 @@ function createLedger(opts) {
     Object.freeze(event);
     events.push(event);
     lastHash = event.hash;
+    countAppend();
     return event;
   }
 
@@ -355,18 +373,57 @@ function createLedger(opts) {
     return withCheckpoint;
   }
 
-  // Write the checkpoint: the length and the head of a chain that verifies right now.
+  // Record what a checkpoint attempt did. A failure is kept, with its reason, so a caller can see
+  // that the chain has gone longer than the interval without a checkpoint instead of finding out
+  // from a file that was never written.
+  function noteCheckpoint(result) {
+    const at = new Date(now()).toISOString();
+    lastCheckpoint = Object.assign({ at }, result);
+    if (!result.ok) {
+      checkpointFailures.push({ at, reason: result.reason || 'unknown' });
+      if (checkpointFailures.length > 20) checkpointFailures.shift();
+    }
+    return result;
+  }
+
+  // Write the checkpoint: the length and the head of a chain that verifies right now. The counter
+  // resets only when the write succeeded: a failed checkpoint that reset it would push the next
+  // attempt N appends away, and the gap it was supposed to bound would grow with every failure.
   function checkpoint() {
-    if (!journal || typeof journal.writeCheckpoint !== 'function') return { ok: false, reason: 'this ledger has no file to checkpoint' };
+    if (!journal || typeof journal.writeCheckpoint !== 'function') return noteCheckpoint({ ok: false, reason: 'this ledger has no file to checkpoint' });
     const check = verify();
-    if (!check.ok) return { ok: false, reason: 'the chain does not verify, so it was not checkpointed', check };
+    if (!check.ok) return noteCheckpoint({ ok: false, reason: 'the chain does not verify, so it was not checkpointed', check });
     const value = { version: 1, what: 'horus-ledger-checkpoint', length: check.length, head: check.head, at: new Date(now()).toISOString() };
+    let result;
     try {
       const written = journal.writeCheckpoint(value);
-      return { ok: true, length: value.length, head: value.head, at: value.at, file: written.file };
+      result = { ok: true, length: value.length, head: value.head, at: value.at, file: written.file };
+      sinceCheckpoint = 0;
     } catch (err) {
-      return { ok: false, reason: String(err && err.message ? err.message : err) };
+      result = { ok: false, reason: String(err && err.message ? err.message : err) };
     }
+    return noteCheckpoint(result);
+  }
+
+  // The automatic one. It never throws and never stops the append that triggered it: the event is
+  // already in the chain, and a checkpoint that could not be written is a fact to report, not a
+  // reason to fail the write that succeeded.
+  function autoCheckpoint() {
+    if (checkpointEvery === 0) return null;
+    try {
+      return checkpoint();
+    } catch (err) {
+      return noteCheckpoint({ ok: false, reason: String(err && err.message ? err.message : err) });
+    }
+  }
+
+  // A clean close: the last state of the chain is recorded once, whatever the counter says, so a
+  // process that is shutting down does not leave its last appends outside any checkpoint.
+  function close() {
+    // Turned off is a setting, not a failure: it is reported as such and it is not counted against
+    // the chain in the failure list.
+    if (checkpointEvery === 0) return { ok: false, off: true, reason: 'checkpointing is turned off for this ledger' };
+    return autoCheckpoint();
   }
 
   function allEvents() {
@@ -376,7 +433,10 @@ function createLedger(opts) {
   const reconciled = reconcile();
 
   return {
-    append, list, head, verifyChain, verify, allEvents, spill, checkpoint, reconcile: () => reconciled,
+    append, list, head, verifyChain, verify, allEvents, spill, checkpoint, close, reconcile: () => reconciled,
+    checkpointStatus: () => ({ every: checkpointEvery, since: sinceCheckpoint, last: lastCheckpoint, failures: checkpointFailures.slice() }),
+    get lastCheckpoint() { return lastCheckpoint; },
+    get checkpointEvery() { return checkpointEvery; },
     get reconciled() { return reconciled; },
     get pendingFile() { return journal && typeof journal.pendingFile === 'function' ? journal.pendingFile() : null; },
     get checkpointFile() { return journal && typeof journal.checkpointFile === 'function' ? journal.checkpointFile() : null; },
