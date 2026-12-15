@@ -900,5 +900,38 @@ module.exports = [
       a.equal(types.filter((t) => t === 'test.third').length, 1, 'and the one that arrived during the work once');
       a.equal(journal.readPendingRaw().length, 0, 'nothing is left pending');
     }
+  },
+  {
+    // Finding 18, medium (the reviewer called it inference; it reproduces): clearing the state after
+    // a checkpoint emptied the chain but left the checkpoint behind, so the fresh ledger read as
+    // shorter than its own checkpoint and refused to append state.cleared at all.
+    name: 'STATE - clearing_the_state_after_a_checkpoint_leaves_an_appendable_chain',
+    fn: async () => {
+      const { createAgent } = require('../agent/agent');
+      const dir = tempWorkspace('g18');
+      const make = () => createAgent({
+        userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
+        approval: { ask: async () => true }
+      });
+      const agent = make();
+      await agent.run({ request: 'ابحث عن سوق الوكلاء', lang: 'en', authority: HUMAN });
+      const checkpoint = agent.horus.ledger.checkpoint();
+      a.equal(checkpoint.ok, true, 'the chain was checkpointed');
+      a.ok(fs.existsSync(path.join(dir, 'state', 'ledger.jsonl.checkpoint.json')), 'the checkpoint file is there');
+
+      const cleared = await agent.clearState({ authority: HUMAN, lang: 'en' });
+      a.equal(cleared.ok, true, 'the clear went through: ' + JSON.stringify(cleared).slice(0, 160));
+      a.equal(cleared.status, 'CLEARED');
+
+      const archiveDir = path.join(dir, 'state', 'archive');
+      const archived = fs.readdirSync(archiveDir);
+      a.ok(archived.some((name) => name.endsWith('.checkpoint.json')), 'the checkpoint was archived with its chain: ' + JSON.stringify(archived));
+      a.equal(fs.existsSync(path.join(dir, 'state', 'ledger.jsonl.checkpoint.json')), false, 'and it is not left beside the new chain');
+
+      const fresh = make();
+      const verdict = fresh.horus.ledger.verify();
+      a.equal(verdict.ok, true, 'the new chain verifies: ' + JSON.stringify({ ok: verdict.ok, reason: verdict.reason }));
+      a.ok(fresh.horus.ledger.list().some((e) => e.type === 'state.cleared'), 'and it holds the state.cleared event');
+    }
   }
 ];

@@ -80,6 +80,16 @@ function rotateLedger(workspace) {
   // Copy, then empty the live file. The archive is written first so a crash between the two
   // leaves the chain duplicated rather than lost.
   storage.writeText(archivePath, text);
+  // The checkpoint belongs to the chain it counted, so it goes with it. Left behind, it tells the
+  // new chain it is shorter than the checkpoint and the fresh ledger refuses to append anything -
+  // which is how clearing the state after a checkpoint used to leave a workspace that could not
+  // record its own state.cleared event.
+  const checkpointPath = paths.ledger + '.checkpoint.json';
+  if (storage.exists(checkpointPath)) {
+    storage.writeText(archivePath + '.checkpoint.json', storage.readText(checkpointPath));
+    storage.remove(checkpointPath);
+    result.archivedCheckpoint = storage.relative(workspace, archivePath + '.checkpoint.json');
+  }
   storage.writeText(paths.ledger, '');
   result.archivedTo = storage.relative(workspace, archivePath);
   return result;
