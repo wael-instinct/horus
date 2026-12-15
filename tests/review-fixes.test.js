@@ -933,5 +933,30 @@ module.exports = [
       a.equal(verdict.ok, true, 'the new chain verifies: ' + JSON.stringify({ ok: verdict.ok, reason: verdict.reason }));
       a.ok(fresh.horus.ledger.list().some((e) => e.type === 'state.cleared'), 'and it holds the state.cleared event');
     }
+  },
+  {
+    // Finding 21, the cross-process half: AOCS scanned ledger.list(), which is this process's view,
+    // so an incident another process recorded was invisible to the monitor.
+    name: 'AOCS - an_incident_recorded_by_another_process_is_seen',
+    fn: async () => {
+      const { createAocs } = require('../src/aocs');
+      const ws = tempWorkspace('g21b');
+      const journalA = journalFor(ws);
+      const ledgerA = createLedger({ journal: journalA });
+      const aocs = createAocs({ ledger: ledgerA, kernel: { agentState: () => 'ACTIVE', setAgentState: () => ({}) } });
+      a.equal(aocs.scan().length, 0, 'nothing yet');
+
+      // A second ledger over the same journal is what another process looks like from here: it
+      // writes to the file, and this process's list() does not know about it.
+      const ledgerB = createLedger({ journal: createJournal({ file: path.join(ws, 'ledger.jsonl'), lock: path.join(ws, 'ledger.lock') }) });
+      ledgerB.append({
+        type: 'security.incident', taskId: 't', actor: 'execution-gateway',
+        data: { incidentType: 'SCOPE_VIOLATION', action: 'web.search', agentId: 'agent-1' }
+      });
+      a.equal(ledgerA.list().filter((e) => e.type === 'security.incident').length, 0, 'this process has not seen it');
+      const signals = aocs.scan();
+      a.equal(signals.length, 1, 'the monitor reads it from the file: ' + JSON.stringify(signals.map((s) => s.rule)));
+      a.equal(signals[0].agentId, 'agent-1');
+    }
   }
 ];

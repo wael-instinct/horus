@@ -22,7 +22,10 @@ function createAocs(opts) {
     // Every event, every time. A cursor made each review count only what arrived since the last
     // one, so two incidents seen in two reviews counted as one, and a signal that belonged to
     // another agent was dropped by the review that happened to see it first.
-    const events = ledger.list();
+    // The whole chain as it is on disk, including what other processes appended. ledger.list() is
+    // this process's view, so an incident another process recorded was invisible to the monitor
+    // whose job is to see it.
+    const events = typeof ledger.allEvents === 'function' ? ledger.allEvents() : ledger.list();
     const signals = [];
     for (const event of events) {
       for (const rule of SIGNAL_RULES) {
