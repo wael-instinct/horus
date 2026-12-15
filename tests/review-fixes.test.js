@@ -697,6 +697,15 @@ module.exports = [
       a.equal(fingerprints.length, 1, 'and every process ended up with the same key: ' + JSON.stringify(fingerprints));
       const onDisk = loadOrCreateKernelKeys({ dir });
       a.equal(onDisk.fingerprint, fingerprints[0], 'the pair on disk is the one they all reported');
+
+      // The same rule, without a race to win: a private half that is already there is never
+      // overwritten, even when its public half is missing. Overwriting it would silently change the
+      // identity of the workspace under the signature that was published for it.
+      fs.unlinkSync(path.join(dir, 'kernel-public.pem'));
+      let half = null;
+      try { loadOrCreateKernelKeys({ dir }); } catch (e) { half = e; }
+      a.ok(half && /KEY_PAIR_RACE|KEY_HALF_MISSING/.test(String(half.message)),
+        'an existing private half is not replaced: ' + String(half && half.message));
     }
   },
   {
