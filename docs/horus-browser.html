@@ -942,6 +942,12 @@ function createAgent(opts) {
     if (!assessment || !assessment.level) {
       return { ok: false, code: 'UNKNOWN_RISK', reason: 'the risk table has no level for state.clear' };
     }
+    // state.clear is R3: with no channel to ask, there is nobody to say yes, and clearing the
+    // state is not something to do on the strength of a risk table row alone.
+    if (!approval || typeof approval.ask !== 'function') {
+      horus.ledger.append({ type: 'state.clear_denied', actor: 'authority-kernel', data: { reason: 'no approval channel is configured', riskLevel: assessment.level } });
+      return { ok: false, code: 'APPROVAL_UNAVAILABLE', reason: 'clearing the state is R3 and needs an approval channel; none is configured' };
+    }
     if (approval && typeof approval.ask === 'function') {
       const lang = req.lang === 'ar' ? 'ar' : 'en';
       const view = {
@@ -6752,8 +6758,15 @@ function createVerificationEngine(opts) {
   }
 
   function v1Formal(result) {
-    const ok = result && typeof result === 'object' && typeof result.ok === 'boolean';
-    return { name: 'V1_formal', passed: ok, detail: ok ? 'result has the expected shape' : 'result is not a well formed tool result' };
+    // Shape and outcome: a tool that reports failure is not a passed step. Checking only that
+    // ok is a boolean let an R0 tool that returned ok:false be reported as ok:true.
+    const shaped = result && typeof result === 'object' && typeof result.ok === 'boolean';
+    const ok = shaped && result.ok === true;
+    return {
+      name: 'V1_formal',
+      passed: ok,
+      detail: ok ? 'result has the expected shape' : (shaped ? 'the tool reported failure' : 'result is not a well formed tool result')
+    };
   }
 
   function v2DataValidity(result, tool) {
@@ -7025,7 +7038,9 @@ function createExecutionGateway(opts) {
     if (scope.params && !rules) {
       return { ok: false, reason: 'action ' + action + ' has no scope rules in the capsule' };
     }
-    if (!rules) return { ok: true };
+    // No per-parameter rules at all is not "everything is allowed": a capsule that names no scope
+    // for an action has not said where that action may reach.
+    if (!rules) return { ok: false, reason: 'the capsule has no scope rules for ' + action };
     // The per-parameter rules live in src/scope.js, shared with the kernel's standing-grant check.
     return checkParamScope(rules, params);
   }
@@ -7767,6 +7782,11 @@ function checkParamScope(rules, params) {
     if (typeof rule.allowPrefix === 'string') {
       if (typeof value !== 'string' || !value.startsWith(rule.allowPrefix)) {
         return { ok: false, reason: 'path outside scope for ' + key + ': ' + String(value) };
+      }
+      // A prefix is a string test, and "../" walks out of the directory the prefix names. The
+      // segment check is what makes the prefix mean the path it looks like it means.
+      if (value.split(/[\\/]/).includes('..')) {
+        return { ok: false, reason: 'path outside scope for ' + key + ': ' + String(value) + ' contains a .. segment' };
       }
     }
     if (typeof rule.max === 'number' && typeof value === 'number' && value > rule.max) {

@@ -545,5 +545,48 @@ module.exports = [
       a.equal(replay.ok, false, 'and it is not reported as a success this process cannot vouch for');
       a.equal(rebuilt.calls.search, 0, 'the tool did not run again');
     }
+  },
+  {
+    // Finding 32, low: V1 only asked whether result.ok was a boolean, so an R0 tool that reported
+    // failure was reported as a success.
+    name: 'VERIFICATION - a_tool_that_reports_failure_is_not_a_passed_step',
+    fn: async () => {
+      const registry = createToolRegistry();
+      registry.register({
+        action: 'slow.nothing', riskLevel: 'R0', params: { text: { type: 'string', required: true } },
+        handler: () => ({ ok: false, error: 'the source was unreachable' })
+      });
+      const h = createHarness({ registry });
+      const capsule = issueCapsule(h, [{ action: 'slow.nothing', params: { text: 'x' } }]);
+      const res = await h.horus.gateway.execute({ capsule, action: 'slow.nothing', params: { text: 'x' }, idempotencyKey: 'k1' });
+      a.equal(res.ok, false, 'the call is not a success: ' + JSON.stringify(res).slice(0, 200));
+      a.equal(res.code, 'VERIFICATION_FAILED');
+      const v1 = res.verification.checks.find((c) => c.name === 'V1_formal');
+      a.equal(v1.passed, false, 'V1 says why: ' + v1.detail);
+    }
+  },
+  {
+    // Finding 34, low: a capsule with no scope.params for an action allowed every param, and an
+    // allowPrefix rule let a ".." segment walk out of the directory the prefix names.
+    name: 'SCOPE - no_rules_is_not_allow_all_and_a_prefix_refuses_dot_dot',
+    fn: async () => {
+      const h = createHarness();
+      const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }], { options: { scope: {} } });
+      const res = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k1' });
+      a.equal(res.ok, false, 'an action with no scope rules is refused: ' + JSON.stringify(res).slice(0, 160));
+      a.equal(res.code, 'SCOPE_VIOLATION');
+      a.equal(h.calls.search, 0, 'and nothing ran');
+
+      const h2 = createHarness();
+      const scoped = issueCapsule(h2, [{ action: 'files.write', params: { path: 'runs/a.md', content: 'x' } }], {
+        options: { scope: { params: { 'files.write': { path: { allowPrefix: 'runs/' }, content: { any: true } } } } }
+      });
+      const escaped = await h2.horus.gateway.execute({
+        capsule: scoped, action: 'files.write', params: { path: 'runs/../secrets.txt', content: 'x' }, idempotencyKey: 'k2'
+      });
+      a.equal(escaped.ok, false, 'a .. segment is refused: ' + JSON.stringify(escaped).slice(0, 160));
+      a.equal(escaped.code, 'SCOPE_VIOLATION');
+      a.equal(h2.calls.write, 0, 'and nothing was written');
+    }
   }
 ];

@@ -179,7 +179,9 @@ function createExecutionGateway(opts) {
     if (scope.params && !rules) {
       return { ok: false, reason: 'action ' + action + ' has no scope rules in the capsule' };
     }
-    if (!rules) return { ok: true };
+    // No per-parameter rules at all is not "everything is allowed": a capsule that names no scope
+    // for an action has not said where that action may reach.
+    if (!rules) return { ok: false, reason: 'the capsule has no scope rules for ' + action };
     // The per-parameter rules live in src/scope.js, shared with the kernel's standing-grant check.
     return checkParamScope(rules, params);
   }

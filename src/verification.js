@@ -32,8 +32,15 @@ function createVerificationEngine(opts) {
   }
 
   function v1Formal(result) {
-    const ok = result && typeof result === 'object' && typeof result.ok === 'boolean';
-    return { name: 'V1_formal', passed: ok, detail: ok ? 'result has the expected shape' : 'result is not a well formed tool result' };
+    // Shape and outcome: a tool that reports failure is not a passed step. Checking only that
+    // ok is a boolean let an R0 tool that returned ok:false be reported as ok:true.
+    const shaped = result && typeof result === 'object' && typeof result.ok === 'boolean';
+    const ok = shaped && result.ok === true;
+    return {
+      name: 'V1_formal',
+      passed: ok,
+      detail: ok ? 'result has the expected shape' : (shaped ? 'the tool reported failure' : 'result is not a well formed tool result')
+    };
   }
 
   function v2DataValidity(result, tool) {

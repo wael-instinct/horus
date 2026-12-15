@@ -225,6 +225,23 @@ module.exports = [
     }
   },
   {
+    // Finding 19, medium: state.clear is R3, and with no approval channel it archived and reset the
+    // ledger without asking anybody.
+    name: 'DEFECT - clearing the state without an approval channel is refused',
+    fn: async () => {
+      const workspace = tempWorkspace();
+      const h = makeAgent({ workspace, approval: null });
+      const before = h.agent.horus.ledger.length;
+      const result = await h.agent.clearState({ authority: AUTHORITY, lang: 'en' });
+      a.equal(result.ok, false, 'the clear is refused: ' + JSON.stringify(result));
+      a.equal(result.code, 'APPROVAL_UNAVAILABLE', 'and says why');
+      a.equal(h.agent.horus.ledger.length > before, true, 'the refusal is recorded on the chain that is still live');
+      a.ok(fs.existsSync(path.join(workspace, 'state', 'ledger.jsonl')), 'the ledger file is still there');
+      const archived = path.join(workspace, 'state', 'archive');
+      a.equal(fs.existsSync(archived) ? fs.readdirSync(archived).length : 0, 0, 'and nothing was archived');
+    }
+  },
+  {
     name: 'ANCHOR - the anchor is signed by the kernel, and records the highest time the workspace saw',
     fn: async () => {
       const workspace = tempWorkspace();

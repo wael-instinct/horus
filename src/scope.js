@@ -31,6 +31,11 @@ function checkParamScope(rules, params) {
       if (typeof value !== 'string' || !value.startsWith(rule.allowPrefix)) {
         return { ok: false, reason: 'path outside scope for ' + key + ': ' + String(value) };
       }
+      // A prefix is a string test, and "../" walks out of the directory the prefix names. The
+      // segment check is what makes the prefix mean the path it looks like it means.
+      if (value.split(/[\\/]/).includes('..')) {
+        return { ok: false, reason: 'path outside scope for ' + key + ': ' + String(value) + ' contains a .. segment' };
+      }
     }
     if (typeof rule.max === 'number' && typeof value === 'number' && value > rule.max) {
       return { ok: false, reason: 'value above scope maximum for ' + key + ': ' + value + ' > ' + rule.max };

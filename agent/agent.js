@@ -697,6 +697,12 @@ function createAgent(opts) {
     if (!assessment || !assessment.level) {
       return { ok: false, code: 'UNKNOWN_RISK', reason: 'the risk table has no level for state.clear' };
     }
+    // state.clear is R3: with no channel to ask, there is nobody to say yes, and clearing the
+    // state is not something to do on the strength of a risk table row alone.
+    if (!approval || typeof approval.ask !== 'function') {
+      horus.ledger.append({ type: 'state.clear_denied', actor: 'authority-kernel', data: { reason: 'no approval channel is configured', riskLevel: assessment.level } });
+      return { ok: false, code: 'APPROVAL_UNAVAILABLE', reason: 'clearing the state is R3 and needs an approval channel; none is configured' };
+    }
     if (approval && typeof approval.ask === 'function') {
       const lang = req.lang === 'ar' ? 'ar' : 'en';
       const view = {
