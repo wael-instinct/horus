@@ -28,8 +28,17 @@ function loadOrCreateKernelKeys(opts) {
   const publicPath = storage.resolve(dir, 'kernel-public.pem');
   storage.mkdirp(dir);
 
-  const havePrivate = storage.exists(privatePath);
-  const havePublic = storage.exists(publicPath);
+  let havePrivate = storage.exists(privatePath);
+  let havePublic = storage.exists(publicPath);
+  if (havePrivate !== havePublic) {
+    // Another process may be in the middle of creating the pair: it writes the private half first.
+    // Wait for it rather than failing a start that is about to be fine.
+    for (let i = 0; i < 100 && havePrivate !== havePublic; i++) {
+      if (typeof storage.sleepSync === 'function') storage.sleepSync(5);
+      havePrivate = storage.exists(privatePath);
+      havePublic = storage.exists(publicPath);
+    }
+  }
   if (havePrivate !== havePublic) {
     throw new Error('KEY_HALF_MISSING: ' + (havePrivate ? privatePath : publicPath) + ' exists without its pair; refusing to invent one');
   }
@@ -43,9 +52,24 @@ function loadOrCreateKernelKeys(opts) {
     } catch (err) {
       throw new Error('KEY_UNREADABLE: ' + privatePath + ' is not a key this runtime can load');
     }
+    // The public file is what the gateway verifies capsules against, and it is a separate file, so
+    // swapping it would make the gateway trust capsules signed by someone else. A probe signature
+    // proves the two files are one pair, whatever the runtime's key API can derive.
+    const publicKey = port.publicKeyFromPem(publicPem);
+    const probe = 'horus-key-pair-probe';
+    let paired = false;
+    try {
+      paired = port.verify(probe, publicKey, port.sign(probe, privateKey)) === true;
+    } catch (err) {
+      paired = false;
+    }
+    if (!paired) {
+      throw new Error('KEY_PAIR_MISMATCH: ' + publicPath + ' is not the public half of ' + privatePath +
+        '; the gateway would trust capsules this workspace did not sign');
+    }
     return {
       privateKey,
-      publicKey: port.publicKeyFromPem(publicPem),
+      publicKey,
       publicKeyPem: publicPem,
       path: privatePath,
       publicPath,
@@ -56,7 +80,28 @@ function loadOrCreateKernelKeys(opts) {
 
   const generated = port.generateKeyPair();
   const publicPem = port.publicKeyPem(generated.publicKey);
-  storage.writeTextPrivate(privatePath, port.exportPrivatePem(generated.privateKey));
+  // First start is a race: two processes starting together must not each write their own key over
+  // the other's. The private half is created exclusively, so exactly one of them wins it, and the
+  // loser reads the winner's pair instead of overwriting it.
+  let won = false;
+  try {
+    if (typeof storage.writeTextExclusive === 'function') {
+      storage.writeTextExclusive(privatePath, port.exportPrivatePem(generated.privateKey), 0o600);
+      won = true;
+    } else {
+      storage.writeTextPrivate(privatePath, port.exportPrivatePem(generated.privateKey));
+      won = true;
+    }
+  } catch (err) {
+    if (!err || err.code !== 'EEXIST') throw err;
+  }
+  if (!won) {
+    for (let i = 0; i < 200; i++) {
+      if (storage.exists(privatePath) && storage.exists(publicPath)) return loadOrCreateKernelKeys(options);
+      if (typeof storage.sleepSync === 'function') storage.sleepSync(5);
+    }
+    throw new Error('KEY_PAIR_RACE: ' + privatePath + ' was created by another process but its public half never appeared');
+  }
   storage.writeText(publicPath, publicPem);
   return {
     privateKey: generated.privateKey,

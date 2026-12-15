@@ -65,6 +65,13 @@ module.exports = {
     fs.writeFileSync(p, text, { encoding: 'utf8', mode: 0o600 });
     try { fs.chmodSync(p, 0o600); } catch (err) { /* the mode above already applied on creation */ }
   },
+  // Create, or fail because somebody else already did. Two processes starting together on an empty
+  // workspace both try to make the kernel key; this is the one call that decides which of them owns
+  // it, so the pair cannot be half of one key and half of another.
+  writeTextExclusive(p, text, mode) {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text, { encoding: 'utf8', flag: 'wx', mode: typeof mode === 'number' ? mode : 0o600 });
+  },
   remove(p) { if (fs.existsSync(p)) fs.unlinkSync(p); },
   list(p) { return fs.existsSync(p) ? fs.readdirSync(p) : []; },
 

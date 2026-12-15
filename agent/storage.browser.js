@@ -124,6 +124,15 @@ module.exports = {
   writeText(path, text) {
     writeRaw(normalize(path), String(text));
   },
+  writeTextExclusive(path, text) {
+    const key = normalize(path);
+    if (readRaw(key) !== null) {
+      const err = new Error('EEXIST: ' + key + ' already exists');
+      err.code = 'EEXIST';
+      throw err;
+    }
+    writeRaw(key, String(text));
+  },
   writeTextPrivate(path, text) {
     // A page has no file modes. Kept so the same code runs; the page says the store is readable by
     // anyone with the device.

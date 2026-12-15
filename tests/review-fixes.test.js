@@ -13,6 +13,9 @@ const { createHarness, issueCapsule, approve, traceOf } = require('./harness');
 const { createJournal, createGrantStore } = require('../agent/persistence');
 const { createToolRegistry } = require('../src/registry');
 const { createExecutionGateway } = require('../src/gateway');
+const { loadOrCreateKernelKeys } = require('../agent/keys-store');
+const port = require('../src/crypto-port');
+const { spawn } = require('child_process');
 
 const HUMAN = { kind: 'human', userId: 'user-wael' };
 
@@ -627,6 +630,72 @@ module.exports = [
         steps: [{ action: 'web.search', params: { query: 'q' } }], authority: search.authority
       });
       a.ok(plain.id, 'an untraced step with no destination is still fine');
+    }
+  },
+  {
+    // Finding 17, medium: the public key the gateway verifies capsules against was loaded from its
+    // own file and never checked against the private key, so swapping it made the gateway trust
+    // capsules signed by someone else.
+    name: 'KEYS - a_public_pem_that_is_not_the_private_keys_pair_is_refused',
+    fn: async () => {
+      const dir = tempWorkspace('g17');
+      const first = loadOrCreateKernelKeys({ dir });
+      a.equal(first.created, true, 'the pair was created');
+
+      const other = port.generateKeyPair();
+      fs.writeFileSync(path.join(dir, 'kernel-public.pem'), port.publicKeyPem(other.publicKey));
+      let err = null;
+      try { loadOrCreateKernelKeys({ dir }); } catch (e) { err = e; }
+      a.ok(err && /KEY_PAIR_MISMATCH/.test(String(err.message)), 'a swapped public key is refused: ' + String(err && err.message));
+
+      // The honest pair still loads, so the check is about the swap.
+      fs.writeFileSync(path.join(dir, 'kernel-public.pem'), first.publicKeyPem);
+      const again = loadOrCreateKernelKeys({ dir });
+      a.equal(again.fingerprint, first.fingerprint, 'the real pair loads with the same fingerprint');
+    }
+  },
+  {
+    // Finding 16, medium: first-start key creation was a check-then-write with no exclusive create,
+    // so two processes starting together could each write their own pair over the other's.
+    name: 'KEYS - processes_starting_together_create_exactly_one_key_pair',
+    fn: async () => {
+      const dir = tempWorkspace('g16');
+      const goFile = path.join(dir, 'go');
+      const script = [
+        "const fs = require('fs');",
+        "const { loadOrCreateKernelKeys } = require(" + JSON.stringify(path.join(__dirname, '..', 'agent', 'keys-store')) + ");",
+        "const dir = process.argv[1], go = process.argv[2];",
+        "while (!fs.existsSync(go)) { try { require('child_process').execSync('sleep 0.01'); } catch (e) {} }",
+        "try { const k = loadOrCreateKernelKeys({ dir }); process.stdout.write(JSON.stringify({ ok: true, created: k.created, fp: k.fingerprint }) + '\\n'); }",
+        "catch (err) { process.stdout.write(JSON.stringify({ ok: false, code: err.code || String(err.message) }) + '\\n'); }"
+      ].join('\n');
+      const children = [];
+      for (let i = 0; i < 4; i++) {
+        children.push(new Promise((resolve) => {
+          const child = spawn(process.execPath, ['-e', script, dir, goFile], { stdio: ['ignore', 'pipe', 'pipe'] });
+          let out = '';
+          let errOut = '';
+          child.stdout.on('data', (c) => { out += c; });
+          child.stderr.on('data', (c) => { errOut += c; });
+          child.on('close', () => resolve({ out, errOut }));
+        }));
+      }
+      // Let every child reach the wait, then let them all go at once.
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      fs.writeFileSync(goFile, 'go');
+      const results = await Promise.all(children);
+      const lines = results.map((r) => {
+        const line = r.out.split('\n').filter((l) => l.trim().startsWith('{'))[0];
+        return line ? JSON.parse(line) : { ok: false, code: 'no output: ' + r.errOut.slice(0, 120) };
+      });
+      const failed = lines.filter((l) => l.ok !== true);
+      a.equal(failed.length, 0, 'every process started: ' + JSON.stringify(failed));
+      const created = lines.filter((l) => l.created === true).length;
+      a.equal(created, 1, 'exactly one process created the pair, got ' + created);
+      const fingerprints = Array.from(new Set(lines.map((l) => l.fp)));
+      a.equal(fingerprints.length, 1, 'and every process ended up with the same key: ' + JSON.stringify(fingerprints));
+      const onDisk = loadOrCreateKernelKeys({ dir });
+      a.equal(onDisk.fingerprint, fingerprints[0], 'the pair on disk is the one they all reported');
     }
   }
 ];
