@@ -41,6 +41,32 @@ const FORBIDDEN = [
   }
 ];
 
+// The claim defect the review found: "human only" was presented as an enforced invariant. These
+// phrases are what the code can actually say, in the places that used to overclaim.
+const REQUIRED_SOURCES = [
+  {
+    file: 'src/kernel.js',
+    phrases: [
+      'plain object the caller builds',
+      'docs/authority-credential.md'
+    ]
+  },
+  {
+    file: 'README.md',
+    phrases: [
+      'The authority is a plain object, so "human only" is a check on the object and not on the person.',
+      'docs/authority-credential.md'
+    ]
+  },
+  {
+    file: 'docs/review-packet.md',
+    phrases: [
+      'The authority is a plain object, so "human only" is a check on the object and not on the person.',
+      'docs/authority-credential.md'
+    ]
+  }
+];
+
 const REQUIRED = [
   {
     file: 'README.md',
@@ -73,6 +99,15 @@ const REQUIRED = [
     ]
   }
 ];
+
+function checkRequiredSources() {
+  for (const source of REQUIRED_SOURCES) {
+    const text = fs.readFileSync(path.join(ROOT, source.file), 'utf8');
+    for (const phrase of source.phrases) {
+      a.ok(text.includes(phrase), source.file + ' still says what it can do: missing "' + phrase + '"');
+    }
+  }
+}
 
 module.exports = [
   {
@@ -110,6 +145,14 @@ module.exports = [
         'the English README does not say that a rebuilt chain can rewrite its own checkpoint');
       a.ok(/يقدر يعيد كتابة الـ checkpoint/i.test(arabic),
         'the Arabic README does not say that a rebuilt chain can rewrite its own checkpoint');
+    }
+  },
+  {
+    // Finding 5 of the outside review: "human only" was presented as an enforced invariant. The
+    // check is on an object the caller builds, and every place that said otherwise now says this.
+    name: 'DOCS - the authority claim says it is a check on an object, not on a person',
+    fn: async () => {
+      checkRequiredSources();
     }
   }
 ];

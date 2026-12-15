@@ -2,7 +2,8 @@
 // AOCS - independent monitor (section 7). It has exactly one effective permission:
 // the kill-switch. It does not execute business actions, does not receive instructions
 // from any agent or model, and only appends its own events to the ledger.
-// It cannot set an agent back to ACTIVE; only the human owner can (kernel enforces that).
+// It cannot set an agent back to ACTIVE: the kernel refuses any authority object that is not the
+// owner's, which is a check on the object and not proof of a person (docs/authority-credential.md).
 const SIGNAL_RULES = [
   { name: 'scope_violation', types: ['security.incident'], match: (d) => d.incidentType === 'SCOPE_VIOLATION' },
   { name: 'action_not_allowed', types: ['security.incident'], match: (d) => d.incidentType === 'ACTION_NOT_ALLOWED' },

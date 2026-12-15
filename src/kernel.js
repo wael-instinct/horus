@@ -2,8 +2,13 @@
 // Authority Kernel - the only component with the signing key and the only one that issues
 // a capsule, records an approval, or revokes one. Section 3, section 4.
 //
-// No Self-Authorization (invariant 2): every mutating method requires authority.kind === 'human'
-// and the kernel's own userId. An agent principal is refused and logged as an incident.
+// No Self-Authorization (invariant 2): every mutating method requires an authority object whose
+// kind is 'human' and whose userId is the kernel's own, and anything else is refused and logged as
+// an incident. What that check can and cannot do is worth being exact about: the authority is a
+// plain object the caller builds, so this refuses an agent that says it is an agent, and it does
+// not distinguish a person from code in the same process that constructs the human object. Making
+// it a credential the kernel issues and verifies is designed in docs/authority-credential.md and
+// not built here.
 // No Agent Sovereignty (invariant 1): a capsule is only issued after Policy + Risk have spoken
 // and every required approval exists as a record the kernel itself created.
 const port = require('./crypto-port');
