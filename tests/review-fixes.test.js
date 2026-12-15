@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const { createHarness, issueCapsule, approve } = require('./harness');
 const { createJournal, createGrantStore } = require('../agent/persistence');
 const { createToolRegistry } = require('../src/registry');
+const { createExecutionGateway } = require('../src/gateway');
 
 const HUMAN = { kind: 'human', userId: 'user-wael' };
 
@@ -431,6 +432,118 @@ module.exports = [
       a.ok(traced.id, 'the traced plan runs');
       const withTrace = h2.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
       a.equal(withTrace.data.steps[0].traced, true, 'a supplied trace is recorded as one');
+    }
+  },
+  {
+    // Finding 12, medium: EFFECT_UNRECORDED kept ok true, so the orchestrator walked on and the
+    // task could end COMPLETED although the chain had no record of the effect.
+    name: 'GATEWAY - an_unrecorded_effect_stops_the_plan_and_the_task_is_not_completed',
+    fn: async () => {
+      const h = createHarness();
+      const real = h.horus.ledger.append;
+      h.horus.ledger.append = (input) => {
+        if (input && input.type === 'tool.executed') {
+          const err = new Error('ENOSPC: no space left on device, write');
+          err.code = 'ENOSPC';
+          throw err;
+        }
+        return real(input);
+      };
+      let run = null;
+      try {
+        run = await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن سوق الوكلاء', query: 'سوق الوكلاء' });
+      } finally {
+        h.horus.ledger.append = real;
+      }
+      a.notEqual(run.status, 'COMPLETED', 'the task did not complete: ' + run.status);
+      a.equal(run.status, 'FAILED', 'it stopped as failed: ' + JSON.stringify(run.results && run.results.map((r) => r.code)));
+      a.equal(h.calls.search, 1, 'the tool ran once, and the plan did not carry on past it');
+    }
+  },
+  {
+    // Finding 13, medium: the key was global and unbound, so the same key with different params got
+    // the earlier result back as a success and nothing ran.
+    name: 'GATEWAY - an_idempotency_key_reused_for_different_params_is_refused',
+    fn: async () => {
+      const h = createHarness();
+      const capsule = issueCapsule(h, [
+        { action: 'web.search', params: { query: 'first' } },
+        { action: 'web.search', params: { query: 'second' } }
+      ], { options: { maxUses: 5, scope: { params: { 'web.search': { query: { any: true } } } } } });
+      const one = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'first' }, idempotencyKey: 'shared' });
+      a.equal(one.ok, true, 'the first call ran');
+
+      const two = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'second' }, idempotencyKey: 'shared' });
+      a.equal(two.ok, false, 'the second call is not a replay: ' + JSON.stringify(two).slice(0, 200));
+      a.equal(two.code, 'IDEMPOTENCY_KEY_REUSED', 'it says why');
+      a.equal(h.calls.search, 1, 'and it did not run under the other call\'s result');
+
+      // The same key with the same params is still a replay, so the binding did not break that.
+      const replay = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'first' }, idempotencyKey: 'shared' });
+      a.equal(replay.replayed, true, 'the real replay still replays');
+      a.equal(h.calls.search, 1);
+    }
+  },
+  {
+    // Finding 14, medium: the reservation was taken before the write-ahead intent and never given
+    // back, so a retry after a failed intent was told the call had already executed.
+    name: 'GATEWAY - a_failed_intent_gives_the_reservation_back_so_the_retry_can_run',
+    fn: async () => {
+      const h = createHarness();
+      const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }], { options: { maxUses: 2 } });
+      const real = h.horus.ledger.append;
+      h.horus.ledger.append = (input) => {
+        if (input && input.type === 'tool.started') {
+          const err = new Error('ENOSPC: no space left on device, write');
+          err.code = 'ENOSPC';
+          throw err;
+        }
+        return real(input);
+      };
+      const refused = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k-retry' });
+      h.horus.ledger.append = real;
+      a.equal(refused.ok, false);
+      a.equal(refused.code, 'LEDGER_UNAVAILABLE');
+      a.equal(refused.reservationReleased, true, 'the use and the key were given back');
+      a.equal(h.calls.search, 0, 'nothing ran');
+
+      const retry = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k-retry' });
+      a.equal(retry.ok, true, 'the retry runs instead of being told it already did: ' + JSON.stringify(retry).slice(0, 200));
+      a.equal(h.calls.search, 1, 'exactly once');
+      a.equal(h.horus.gateway.usesFor(capsule.id), 1, 'and it spent one use, not two');
+    }
+  },
+  {
+    // Finding 15, medium: a rebuild read tool.executed and tool.failed but not the tool.started
+    // intent, and tool.failed carried no capsule, use count or key, so a crash mid-call came back
+    // with the key free and the use refunded.
+    name: 'GATEWAY - a_restart_after_a_started_call_does_not_free_the_key_or_refund_the_use',
+    fn: async () => {
+      const ws = tempWorkspace('g15');
+      const journal = journalFor(ws);
+      const h = createHarness({ horus: { journal } });
+      const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }], { options: { maxUses: 3 } });
+      // The call starts and the process dies before anything else is written: the intent is the
+      // only trace, written exactly as the gateway writes it.
+      h.horus.ledger.append({
+        type: 'tool.started', taskId: 'task-1', actor: 'execution-gateway',
+        data: { action: 'web.search', capsuleId: capsule.id, idempotencyKey: 'k-crash', paramsHash: 'abc', uses: 1 }
+      });
+
+      // A rebuild is a fresh gateway over the same chain and the same keys, which is what a restart
+      // of the process is.
+      const rebuiltGateway = createExecutionGateway({
+        registry: h.registry, kernel: h.horus.kernel, ledger: journalFor(ws) && h.horus.ledger,
+        verification: h.horus.verification, now: h.clock
+      });
+      const rebuilt = { gateway: rebuiltGateway, calls: h.calls };
+      a.ok(rebuiltGateway.recoveredFromLedger.executed >= 1, 'the rebuild read the intent back');
+      a.ok(rebuiltGateway.idempotencyKeys().includes('k-crash'), 'the key is still taken');
+      a.equal(rebuiltGateway.usesFor(capsule.id), 1, 'and the use was not refunded');
+      const replay = await rebuiltGateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k-crash' });
+      a.ok(['ALREADY_EXECUTED', 'IDEMPOTENCY_KEY_REUSED'].includes(replay.code), 'the retry is refused: ' + replay.code);
+      a.equal(replay.ok, false, 'and it is not reported as a success this process cannot vouch for');
+      a.equal(rebuilt.calls.search, 0, 'the tool did not run again');
     }
   }
 ];

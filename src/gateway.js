@@ -61,13 +61,18 @@ function createExecutionGateway(opts) {
         nonces.set(data.capsule.nonce, data.capsule.id);
         capsules += 1;
       }
-      if (event.type === 'tool.executed' || event.type === 'tool.failed') {
+      // tool.started counts: the use was consumed and the key was taken before the tool ran, so a
+      // process that died mid-call must not come back with both of them free.
+      if (event.type === 'tool.started' || event.type === 'tool.executed' || event.type === 'tool.failed') {
         if (data.capsuleId && Number.isInteger(data.uses)) {
           const seen = uses.get(data.capsuleId) || 0;
           if (data.uses > seen) uses.set(data.capsuleId, data.uses);
         }
         if (data.idempotencyKey && !idempotency.has(data.idempotencyKey)) {
-          idempotency.set(data.idempotencyKey, { outcome: null, at: event.ts, action: data.action || null, recovered: true });
+          idempotency.set(data.idempotencyKey, {
+            outcome: null, at: event.ts, action: data.action || null,
+            paramsHash: data.paramsHash || null, capsuleId: data.capsuleId || null, recovered: true
+          });
           executed += 1;
         }
       }
@@ -89,6 +94,22 @@ function createExecutionGateway(opts) {
         error: String(err && err.message ? err.message : err)
       };
     }
+  }
+
+  // Give back a reservation that was taken for a call that then did not run. With a store the
+  // counters file is the truth; without one the in-memory maps are.
+  function releaseReservation(input) {
+    if (store && typeof store.release === 'function') {
+      const released = store.release({ capsuleId: input.capsuleId, key: input.key });
+      if (released && released.ok === true) {
+        uses.set(input.capsuleId, released.uses);
+        idempotency.delete(input.key);
+      }
+      return released || { ok: false, code: 'RELEASE_FAILED' };
+    }
+    idempotency.delete(input.key);
+    uses.set(input.capsuleId, Math.max(0, input.used));
+    return { ok: true, uses: Math.max(0, input.used) };
   }
 
   function spillEvent(input) {
@@ -214,20 +235,31 @@ function createExecutionGateway(opts) {
 
     // 5. idempotency
     const key = req.idempotencyKey || (capsule.id + ':' + action);
+    const paramsHash = sha256(canonical(params));
     if (idempotency.has(key)) {
       const prior = idempotency.get(key);
+      // A key names one call: this action, these params, this capsule. The same key for another
+      // call is a mistake, and answering it with the earlier result would report an effect that
+      // never happened for these params.
+      const mismatch = (prior.action && prior.action !== action) ? 'action'
+        : (prior.paramsHash && prior.paramsHash !== paramsHash) ? 'params'
+          : (prior.capsuleId && prior.capsuleId !== capsule.id) ? 'capsule' : null;
+      if (mismatch) {
+        return refuse('IDEMPOTENCY_KEY_REUSED', 'idempotency key ' + key + ' was already used for a different ' + mismatch, ctx);
+      }
       const recorded = safeAppend({
         type: 'gateway.idempotent_replay', taskId: ctx.taskId, actor: 'execution-gateway',
         data: { key, action, capsuleId: capsule.id, firstExecutedAt: prior.at }
       });
       if (!prior.outcome) {
-        // Recovered from the ledger: this key ran, in this process or an earlier one, and the result
-        // it produced is in the chain rather than in this process's memory. Say that plainly instead
-        // of inventing a result.
+        // Recovered from the ledger: this key started, in this process or an earlier one, and the
+        // result it produced is in the chain rather than in this process's memory. That is not a
+        // success to report: whether the effect landed is exactly what this process cannot say.
         return {
-          ok: true, code: 'ALREADY_EXECUTED', replayed: true, recovered: true, recorded: recorded.ok,
+          ok: false, code: 'ALREADY_EXECUTED', replayed: true, recovered: true, recorded: recorded.ok,
+          status: 'unknown',
           idempotencyKey: key, firstExecutedAt: prior.at,
-          reason: 'this key already executed; the effect is in the ledger, its result is not kept in memory'
+          reason: 'this key already started; the effect, if any, is in the ledger and its result is not kept in memory'
         };
       }
       return Object.assign({}, prior.outcome, { replayed: true, idempotencyKey: key });
@@ -243,7 +275,7 @@ function createExecutionGateway(opts) {
     // without one (a page, or a ledger with no file) the in-memory maps above are all there is, and
     // the port says so.
     if (store) {
-      const reserved = store.reserve({ capsuleId: capsule.id, maxUses: capsule.maxUses, nonce: capsule.nonce, key, action });
+      const reserved = store.reserve({ capsuleId: capsule.id, maxUses: capsule.maxUses, nonce: capsule.nonce, key, action, paramsHash });
       if (!reserved.ok) {
         if (reserved.code === 'ALREADY_EXECUTED') {
           const prior = reserved.prior || {};
@@ -261,13 +293,13 @@ function createExecutionGateway(opts) {
       }
       uses.set(capsule.id, reserved.uses);
       nonces.set(capsule.nonce, capsule.id);
-      idempotency.set(key, { outcome: null, at: reserved.at, action });
+      idempotency.set(key, { outcome: null, at: reserved.at, action, paramsHash, capsuleId: capsule.id });
     } else {
       // No store: the in-memory map is all there is, and the check above happened before the await
       // below. Marking the key in flight here, before the tool is awaited, is what stops two
       // concurrent calls in one process from both running it.
       uses.set(capsule.id, used + 1);
-      idempotency.set(key, { outcome: null, at: new Date(now()).toISOString(), action, pending: true });
+      idempotency.set(key, { outcome: null, at: new Date(now()).toISOString(), action, paramsHash, capsuleId: capsule.id, pending: true });
     }
 
     // A secret in the call's own parameters is refused here, before anything runs. The same scan
@@ -281,17 +313,20 @@ function createExecutionGateway(opts) {
 
     // Write-ahead: the intent to run is in the ledger before the tool runs. If that line cannot be
     // written, nothing runs, because an effect that cannot be recorded is not allowed to happen.
-    const paramsHash = sha256(canonical(params));
     const intent = safeAppend({
       type: 'tool.started', taskId: ctx.taskId, actor: 'execution-gateway',
-      data: { action, capsuleId: capsule.id, idempotencyKey: key, paramsHash }
+      data: { action, capsuleId: capsule.id, idempotencyKey: key, paramsHash, uses: used + 1 }
     });
     if (!intent.ok) {
+      // Nothing ran, so the use and the key go back: a retry has to be able to run this call
+      // instead of being told it already did.
+      const released = releaseReservation({ capsuleId: capsule.id, key, used });
       return {
         ok: false,
         code: 'LEDGER_UNAVAILABLE',
         reason: 'the ledger could not record the intent to run ' + action + ', so nothing ran: ' + intent.error,
         ledgerError: intent.error,
+        reservationReleased: released.ok === true,
         recorded: false,
         replayed: false
       };
@@ -304,10 +339,13 @@ function createExecutionGateway(opts) {
       result = await registry.execute(action, params, { token: TICKET });
     } catch (err) {
       const failure = { ok: false, code: 'TOOL_ERROR', reason: String(err && err.message ? err.message : err), replayed: false };
-      idempotency.set(key, { outcome: failure, at: new Date(now()).toISOString() });
+      idempotency.set(key, { outcome: failure, at: new Date(now()).toISOString(), action, paramsHash, capsuleId: capsule.id });
       const failed = safeAppend({
         type: 'tool.failed', taskId: ctx.taskId, actor: 'execution-gateway',
-        data: { action, error: failure.reason, startedSeq: intent.event.seq }
+        data: {
+          action, error: failure.reason, startedSeq: intent.event.seq,
+          capsuleId: capsule.id, idempotencyKey: key, uses: used + 1
+        }
       });
       if (!failed.ok) {
         return Object.assign({}, failure, { recorded: false, ledgerError: failed.error });
@@ -384,6 +422,9 @@ function createExecutionGateway(opts) {
         return { what: row.what, error: row.error, spilled: one.ok === true, file: one.file || null };
       });
       const honest = Object.assign({}, outcome, {
+        // The effect happened and the record of it did not. That is not a success a caller may act
+        // on, and the orchestrator must not walk on to the next step as if it were.
+        ok: false,
         code: 'EFFECT_UNRECORDED',
         recorded: false,
         executedCode: outcome.code,
@@ -391,11 +432,11 @@ function createExecutionGateway(opts) {
         spilled,
         reason: 'the tool ran and the ledger could not record it: ' + unrecorded.map((row) => row.what).join(', ')
       });
-      idempotency.set(key, { outcome: honest, at: new Date(now()).toISOString() });
+      idempotency.set(key, { outcome: honest, at: new Date(now()).toISOString(), action, paramsHash, capsuleId: capsule.id });
       return honest;
     }
 
-    idempotency.set(key, { outcome, at: new Date(now()).toISOString() });
+    idempotency.set(key, { outcome, at: new Date(now()).toISOString(), action, paramsHash, capsuleId: capsule.id });
     return outcome;
   }
 

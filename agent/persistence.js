@@ -435,7 +435,17 @@ function createGatewayStore(opts) {
           return { ok: false, code: 'NONCE_REUSED', reason: 'nonce was already used by capsule ' + seenNonce };
         }
         if (current.idempotency[req.key]) {
-          return { ok: false, code: 'ALREADY_EXECUTED', prior: current.idempotency[req.key] };
+          const prior = current.idempotency[req.key];
+          // A key names one call. The same key with another action, another params set or another
+          // capsule is not a replay of this call, and handing back the earlier result would report
+          // an effect that never happened for these params.
+          const mismatch = (prior.action && req.action && prior.action !== req.action) ? 'action'
+            : (prior.paramsHash && req.paramsHash && prior.paramsHash !== req.paramsHash) ? 'params'
+              : (prior.capsuleId && req.capsuleId && prior.capsuleId !== req.capsuleId) ? 'capsule' : null;
+          if (mismatch) {
+            return { ok: false, code: 'IDEMPOTENCY_KEY_REUSED', reason: 'idempotency key ' + req.key + ' was used for a different ' + mismatch };
+          }
+          return { ok: false, code: 'ALREADY_EXECUTED', prior };
         }
         const used = Number(current.capsules[req.capsuleId] || 0);
         if (used >= req.maxUses) {
@@ -444,7 +454,10 @@ function createGatewayStore(opts) {
         const at = new Date(now()).toISOString();
         current.capsules[req.capsuleId] = used + 1;
         current.nonces[req.nonce] = req.capsuleId;
-        current.idempotency[req.key] = { at, action: req.action || null, capsuleId: req.capsuleId };
+        current.idempotency[req.key] = {
+          at, action: req.action || null, capsuleId: req.capsuleId,
+          paramsHash: req.paramsHash || null
+        };
         if (typeof guard === 'function' && !guard()) {
           return { ok: false, code: 'LOCK_LOST', reason: 'the gateway counters lock was taken by another process before the write' };
         }
@@ -457,7 +470,33 @@ function createGatewayStore(opts) {
     return result;
   }
 
-  return { file: state.file, lockFile: lock.lockFile, lockSupport: lock.lockSupport, read, reserve };
+  // The reservation is taken before the write-ahead intent, so a call that never got as far as
+  // running has to give it back: a key consumed by a call that did not happen would answer the
+  // retry with "already executed" about an effect that does not exist.
+  function release(input) {
+    const req = input || {};
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    let result;
+    try {
+      result = lock.withExclusive((guard) => {
+        const current = read();
+        const used = Number(current.capsules[req.capsuleId] || 0);
+        const next = Math.max(0, used - 1);
+        if (next === 0) delete current.capsules[req.capsuleId]; else current.capsules[req.capsuleId] = next;
+        if (req.key) delete current.idempotency[req.key];
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the gateway counters lock was taken by another process before the write' };
+        }
+        state.write(current);
+        return { ok: true, uses: next };
+      });
+    } catch (err) {
+      return { ok: false, code: 'GATEWAY_COUNTERS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  return { file: state.file, lockFile: lock.lockFile, lockSupport: lock.lockSupport, read, reserve, release };
 }
 
 function createGrantStore(opts) {

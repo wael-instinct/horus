@@ -97,7 +97,7 @@ module.exports = [
       const outcome = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' });
       restore();
 
-      a.equal(outcome.ok, true, 'the effect happened, so the call is not a failure');
+      a.equal(outcome.ok, false, 'an effect nobody can record is not a success to act on');
       a.equal(outcome.code, 'EFFECT_UNRECORDED', 'but it is not a clean success either');
       a.equal(outcome.recorded, false);
       a.equal(outcome.executedCode, 'OK', 'the execution itself passed verification');
