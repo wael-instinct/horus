@@ -290,9 +290,14 @@ function createAuthorityKernel(opts) {
   }
 
   // ---- the grants file (v0.3) ----------------------------------------------
+  // Writing the grants file can fail - a lock held by another process, a lock lost between the
+  // check and the write - and a caller that ignores that is announcing something that did not
+  // happen. The result is returned so every caller can decide before it speaks.
   function persistGrants() {
-    if (!grantsStore) return;
-    grantsStore.saveAll(Array.from(standingGrants.values()));
+    if (!grantsStore) return { ok: true, persisted: false };
+    const saved = grantsStore.saveAll(Array.from(standingGrants.values()));
+    if (!saved || typeof saved !== 'object') return { ok: true, persisted: true };
+    return saved;
   }
 
   function normaliseGrant(raw) {
@@ -336,6 +341,25 @@ function createAuthorityKernel(opts) {
     return null;
   }
 
+  // What the file says versus what the chain recorded for the same grant. Anything that would make
+  // the grant wider than the owner made it is a refusal, not a silent load.
+  function grantDrift(raw, recorded, chain) {
+    const same = (left, right) => canonical(left) === canonical(right);
+    if (String(raw.capability) !== String(recorded.capability)) return 'capability differs from the chain';
+    if (!same(raw.actions, recorded.actions)) return 'actions differ from the chain';
+    if (!same(raw.params || {}, recorded.params || {})) return 'params differ from the chain';
+    if (!same(raw.budget, recorded.budget)) return 'budget differs from the chain';
+    if (new Date(raw.expiresAt).getTime() !== new Date(recorded.expiresAt).getTime()) return 'expiresAt differs from the chain';
+    const spentOnChain = chain
+      .filter((e) => e.type === 'approval.standing_used' && e.data && e.data.grantId === raw.id)
+      .reduce((max, e) => Math.max(max, Number(e.data.uses) || 0), 0);
+    const usesOnFile = Array.isArray(raw.uses) ? raw.uses.length : 0;
+    if (usesOnFile < spentOnChain) {
+      return 'the file records ' + usesOnFile + ' uses and the chain records ' + spentOnChain + ', so the entry would refund spent capacity';
+    }
+    return null;
+  }
+
   function loadGrants() {
     if (!grantsStore) return { loaded: 0, refused: [] };
     const stored = grantsStore.load() || [];
@@ -347,10 +371,18 @@ function createAuthorityKernel(opts) {
         refused.push({ id: raw && raw.id, reason: problem });
         continue;
       }
-      // The chain is the record of authority. A grant the chain does not know about is not loaded.
-      const granted = chain.some((e) => e.type === 'approval.standing_granted' && e.data && e.data.grantId === raw.id);
+      // The chain is the record of authority. A grant the chain does not know about is not loaded,
+      // and neither is a grant whose file entry says something the chain does not: the file is
+      // writable by anyone who can write the workspace, so an edited entry must not widen a grant,
+      // move its expiry, or refund its spent uses.
+      const granted = chain.filter((e) => e.type === 'approval.standing_granted' && e.data && e.data.grantId === raw.id).pop();
       if (!granted) {
         refused.push({ id: raw.id, reason: 'the ledger has no approval.standing_granted event for it' });
+        continue;
+      }
+      const drift = grantDrift(raw, granted.data, chain);
+      if (drift) {
+        refused.push({ id: raw.id, reason: drift });
         continue;
       }
       const grant = normaliseGrant(raw);
@@ -416,7 +448,9 @@ function createAuthorityKernel(opts) {
       revokedAt: null,
       uses: []
     };
-    standingGrants.set(id, grant);
+    // The chain is written first, then the file, and only then does the grant exist in memory. A
+    // grant that is live in memory but absent from the chain would be usable on a path that does
+    // not read the file, with no record of where it came from.
     ledger.append({
       type: 'approval.standing_granted', taskId: null, actor: 'user:' + userId,
       data: {
@@ -424,9 +458,13 @@ function createAuthorityKernel(opts) {
         expiresAt: grant.expiresAt, note: grant.note
       }
     });
-    // The ledger is written first, so the chain is the primary record: a grants file entry with no
-    // chain entry is refused at load time, and never the other way round.
-    persistGrants();
+    standingGrants.set(id, grant);
+    const saved = persistGrants();
+    if (saved && saved.ok === false) {
+      standingGrants.delete(id);
+      throw new Error('GRANTS_UNWRITABLE: the grant ' + id + ' was recorded in the chain but not written to the grants file (' +
+        (saved.code || 'unknown') + '), so it was not created');
+    }
     return standingView(grant);
   }
 
@@ -461,10 +499,19 @@ function createAuthorityKernel(opts) {
     requireHuman(req.authority, 'revoke a standing approval', req);
     const grant = standingGrants.get(req.id);
     if (!grant) throw new Error('revokeStandingGrant: unknown grant ' + req.id);
+    const previousRevokedAt = grant.revokedAt || null;
     grant.revokedAt = new Date(now()).toISOString();
     // A revocation takes effect in the file before it is announced in the chain: if this process
     // dies in between, the grant is still revoked on the next start, which is the safe direction.
-    persistGrants();
+    // But if the write fails, the opposite is true: the file is what the spend path reads, so a
+    // revocation that only reached memory would be announced and not enforced. The memory is put
+    // back and the caller is told.
+    const saved = persistGrants();
+    if (saved && saved.ok === false) {
+      grant.revokedAt = previousRevokedAt;
+      throw new Error('GRANTS_UNWRITABLE: the revocation of ' + grant.id + ' was not written to the grants file (' +
+        (saved.code || 'unknown') + '), so it was not announced and the grant is still live');
+    }
     ledger.append({
       type: 'approval.standing_revoked', taskId: null, actor: 'user:' + userId,
       data: { grantId: grant.id, capability: grant.capability, reason: req.reason || 'revoked by the owner' }
@@ -734,6 +781,28 @@ function createAuthorityKernel(opts) {
   }
 
   // Live check. The gateway calls this on every tool call, never a snapshot.
+  // A revocation and a quarantine are decisions, and a decision that lives only in one process's
+  // memory is undone by a restart. Both are rebuilt from the chain at construction, the same way the
+  // standing grants are.
+  function rebuildAuthorityState() {
+    let events = [];
+    try {
+      events = ledger.list();
+    } catch (err) {
+      events = [];
+    }
+    for (const event of events) {
+      if (!event || !event.data) continue;
+      if (event.type === 'capsule.revoked' && event.data.capsuleId) {
+        revocations.set(event.data.capsuleId, event.data);
+      }
+      if (event.type === 'agent.state_changed' && event.data.agentId && event.data.to) {
+        agentStates.set(event.data.agentId, event.data.to);
+      }
+    }
+    return { revocations: revocations.size, agents: agentStates.size };
+  }
+
   function isRevoked(capsuleId) {
     return revocations.has(capsuleId);
   }
@@ -770,11 +839,13 @@ function createAuthorityKernel(opts) {
   }
 
   const restored = loadGrants();
+  const restoredAuthority = rebuildAuthorityState();
 
   return {
     userId,
     publicKey,
     restoredGrants: restored,
+    restoredAuthority: restoredAuthority,
     publicKeyPem: keys.publicKeyPem,
     assessPlan,
     grantApproval,
