@@ -231,6 +231,32 @@ function createJournal(opts) {
     if (storage.exists(target)) storage.writeText(target, '');
   }
 
+  // The spill file as raw lines, one per pending event, in the order they were written. Kept beside
+  // readPending so a reconciler can remove exactly the lines it appended instead of emptying the
+  // file, which would erase an event spilled while it was working.
+  function readPendingRaw() {
+    const target = pendingFile();
+    if (!storage.exists(target)) return [];
+    return storage.readText(target).split('\n').filter((line) => line.trim() !== '');
+  }
+
+  // Remove one line that has been appended, by content, from whatever the file holds now. A line
+  // spilled while the reconciler was working is not touched: rewriting the file from the list read
+  // at the start is exactly how that event used to be erased.
+  function dropPending(line) {
+    const target = pendingFile();
+    if (!storage.exists(target)) return { ok: true, kept: 0 };
+    const lines = storage.readText(target).split('\n').filter((one) => one.trim() !== '');
+    const index = lines.indexOf(String(line));
+    if (index >= 0) lines.splice(index, 1);
+    if (lines.length === 0) {
+      storage.remove(target);
+      return { ok: true, kept: 0 };
+    }
+    storage.writeTextAtomic(target, lines.join('\n') + '\n');
+    return { ok: true, kept: lines.length };
+  }
+
   // The checkpoint: how far the chain had got, written by the owner when they say so. It is the
   // only thing that can tell a deleted tail from a chain that simply ends there, because a shorter
   // chain still verifies perfectly on its own.
@@ -254,7 +280,7 @@ function createJournal(opts) {
     }
   }
 
-  return { file, readAll, head, tail, append, pendingFile, spill, readPending, clearPending, checkpointFile, writeCheckpoint, readCheckpoint };
+  return { file, readAll, head, tail, append, pendingFile, spill, readPending, readPendingRaw, dropPending, clearPending, checkpointFile, writeCheckpoint, readCheckpoint };
 }
 
 // The standing grants, as the kernel's own records. The kernel loads them at construction and

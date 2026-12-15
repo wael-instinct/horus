@@ -119,7 +119,7 @@ module.exports = [
       a.equal(reopened.reconciled.ok, true, 'the reopen reconciled the spill');
       a.equal(reopened.reconciled.appended, 1, 'one event was appended');
       a.equal(reopened.list()[reopened.length - 1].type, 'tool.executed', 'the chain ends with the spilled event');
-      a.equal(fs.readFileSync(pending, 'utf8').trim(), '', 'the spill file is empty afterwards');
+      a.ok(!fs.existsSync(pending) || fs.readFileSync(pending, 'utf8').trim() === '', 'the spill file is empty afterwards');
       a.ok(reopened.verify().ok, 'and the whole chain verifies');
     }
   },

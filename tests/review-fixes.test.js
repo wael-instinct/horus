@@ -11,6 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createHarness, issueCapsule, approve, traceOf } = require('./harness');
 const { createJournal, createGrantStore } = require('../agent/persistence');
+const { createLedger } = require('../src/ledger');
 const { createToolRegistry } = require('../src/registry');
 const { createExecutionGateway } = require('../src/gateway');
 const { loadOrCreateKernelKeys } = require('../agent/keys-store');
@@ -857,6 +858,47 @@ module.exports = [
       a.ok(err && /LOCK_TIMEOUT/.test(String(err.message)), 'and this process did not get the lock: ' + String(err && err.message));
       a.equal(fs.existsSync(lockPath), true, 'the live holder still has its lock file');
       a.equal(fs.readFileSync(lockPath, 'utf8'), 'a-live-holder', 'and it is still its own token');
+    }
+  },
+  {
+    // Finding 20, medium: reconcile read the spill file, appended, then emptied it, so an event
+    // spilled while it was working was erased, and a failure halfway through left the earlier lines
+    // pending to be appended a second time.
+    name: 'LEDGER - reconcile_keeps_a_spill_that_arrives_during_it_and_does_not_duplicate',
+    fn: async () => {
+      const ws = tempWorkspace('g20');
+      const journal = journalFor(ws);
+      journal.spill({ type: 'test.first', taskId: 't', actor: 'test', data: { n: 1 } });
+      journal.spill({ type: 'test.second', taskId: 't', actor: 'test', data: { n: 2 } });
+
+      // The first append also spills a new event, as another process would; the second append fails.
+      const realAppend = journal.append;
+      let calls = 0;
+      journal.append = (event) => {
+        calls += 1;
+        if (calls === 1) {
+          const written = realAppend(event);
+          journal.spill({ type: 'test.third', taskId: 't', actor: 'test', data: { n: 3 } });
+          return written;
+        }
+        throw new Error('ENOSPC: no space left on device, write');
+      };
+      const ledger = createLedger({ journal });
+      journal.append = realAppend;
+      a.equal(ledger.reconciled.ok, false, 'the reconcile stopped at the failure');
+      a.equal(ledger.reconciled.appended, 1, 'one event was appended');
+      const left = journal.readPendingRaw().map((line) => JSON.parse(line).type);
+      a.deepStrictEqual(left, ['test.second', 'test.third'],
+        'the appended line is gone, the failed one and the one that arrived during the work are kept: ' + JSON.stringify(left));
+
+      // A second open appends the rest exactly once.
+      const second = createLedger({ journal });
+      a.equal(second.reconciled.appended, 2, 'both remaining events were appended');
+      const types = second.list().map((e) => e.type);
+      a.equal(types.filter((t) => t === 'test.first').length, 1, 'the first event is in the chain once');
+      a.equal(types.filter((t) => t === 'test.second').length, 1, 'the second once');
+      a.equal(types.filter((t) => t === 'test.third').length, 1, 'and the one that arrived during the work once');
+      a.equal(journal.readPendingRaw().length, 0, 'nothing is left pending');
     }
   }
 ];

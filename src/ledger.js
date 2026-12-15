@@ -300,15 +300,22 @@ function createLedger(opts) {
       return { ok: false, appended: 0, events: [], error: String(err && err.message ? err.message : err) };
     }
     if (!pending || pending.length === 0) return { ok: true, appended: 0, events: [] };
+    // Exactly the lines that were appended are removed, one at a time. Emptying the file at the end
+    // erased an event spilled while the reconciler was working, and a failure halfway through left
+    // the earlier lines pending to be appended a second time.
+    const raw = typeof journal.readPendingRaw === 'function' ? journal.readPendingRaw() : null;
     const appended = [];
     try {
-      for (const item of pending) {
+      for (let index = 0; index < pending.length; index += 1) {
+        const item = pending[index];
         appended.push(append({ type: item.type, taskId: item.taskId, actor: item.actor, data: item.data, ts: item.ts }));
+        // The line that was appended leaves the file; anything spilled in the meantime stays.
+        if (raw && typeof journal.dropPending === 'function') journal.dropPending(raw[index]);
       }
     } catch (err) {
       return { ok: false, appended: appended.length, events: appended, error: String(err && err.message ? err.message : err) };
     }
-    journal.clearPending();
+    if (!raw) journal.clearPending();
     return { ok: true, appended: appended.length, events: appended };
   }
 
