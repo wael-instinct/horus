@@ -18,14 +18,13 @@ function createAocs(opts) {
   const kernel = options.kernel;
   const now = options.now || (() => new Date());
   const thresholds = Object.assign({ WARNING: 1, RESTRICTED: 3, QUARANTINED: 5 }, options.thresholds || {});
-  let cursor = 0;
-
   function scan() {
+    // Every event, every time. A cursor made each review count only what arrived since the last
+    // one, so two incidents seen in two reviews counted as one, and a signal that belonged to
+    // another agent was dropped by the review that happened to see it first.
     const events = ledger.list();
-    const fresh = events.slice(cursor);
-    cursor = events.length;
     const signals = [];
-    for (const event of fresh) {
+    for (const event of events) {
       for (const rule of SIGNAL_RULES) {
         if (rule.types.includes(event.type) && rule.match(event.data || {})) {
           signals.push({

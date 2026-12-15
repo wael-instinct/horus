@@ -763,5 +763,33 @@ module.exports = [
       a.equal(tools.registry.has('payments.transfer'), false, 'and the action is not in the list');
       a.equal(tools.registry.get('web.search').riskLevel, 'R0', 'the tools that were there are unchanged');
     }
+  },
+  {
+    // Finding 21, medium: AOCS scanned from a cursor and kept only the reviewed agent's signals, so
+    // thresholds counted per review instead of cumulatively, and another agent's signal was dropped
+    // by whichever review saw it first.
+    name: 'AOCS - incidents_count_cumulatively_and_are_not_dropped_for_another_agent',
+    fn: async () => {
+      const h = createHarness();
+      const aocs = h.horus.aocs;
+      // Two incidents that belong to agent-1, recorded before any review runs.
+      for (let i = 0; i < 2; i++) {
+        h.horus.ledger.append({
+          type: 'security.incident', taskId: 't' + i, actor: 'execution-gateway',
+          data: { incidentType: 'SCOPE_VIOLATION', action: 'web.search', agentId: 'agent-1' }
+        });
+      }
+      const first = aocs.review({ agentId: 'agent-1' });
+      a.equal(first.signals.length, 2, 'the first review sees both');
+
+      const second = aocs.review({ agentId: 'agent-1' });
+      a.ok(second.signals.length >= 2, 'a second review still counts them, not zero: ' + second.signals.length);
+      a.notEqual(second.to, 'ACTIVE', 'so the agent does not walk back down on a second look');
+
+      // A different agent is not credited with agent-1's incidents.
+      const other = aocs.review({ agentId: 'agent-2' });
+      a.equal(other.signals.filter((s) => s.agentId === 'agent-1').length, 0, 'agent-2 does not inherit them');
+      a.equal(other.to, 'ACTIVE', 'and stays where it was');
+    }
   }
 ];
