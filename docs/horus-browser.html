@@ -5449,6 +5449,7 @@ const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
 
 function createToolRegistry() {
   const tools = new Map();
+  const handlers = new Map();   // action -> the only way in, and only execute() has it
 
   function register(def) {
     if (!def || typeof def.action !== 'string' || !def.action) throw new Error('register: action required');
@@ -5460,12 +5461,15 @@ function createToolRegistry() {
     for (const [name, spec] of Object.entries(params)) {
       if (!PARAM_TYPES.includes(spec.type)) throw new Error('register: bad param type for ' + name);
     }
+    // The handler is kept in its own map and never appears on the tool object. A registry that
+    // hands back a runnable handler makes INV-09 a claim about convention rather than about the
+    // code: anything holding the registry could call it and skip the gateway.
+    handlers.set(def.action, def.handler);
     tools.set(def.action, Object.freeze({
       action: def.action,
       riskLevel: def.riskLevel,
       description: def.description || '',
       params,
-      handler: def.handler,
       verify: typeof def.verify === 'function' ? def.verify : null,
       independentVerify: typeof def.independentVerify === 'function' ? def.independentVerify : null
     }));
@@ -5525,9 +5529,9 @@ function createToolRegistry() {
     if (!ticket || ticket.token !== TICKET) {
       throw new Error('SINGLE_ENFORCEMENT_POINT: tool execution requires an Execution Gateway ticket');
     }
-    const tool = tools.get(action);
-    if (!tool) throw new Error('UNKNOWN_TOOL: ' + action);
-    return tool.handler(params === undefined ? {} : params);
+    const handler = handlers.get(action);
+    if (!handler) throw new Error('UNKNOWN_TOOL: ' + action);
+    return handler(params === undefined ? {} : params);
   }
 
   return { register, has, get, list, validateParams, execute };
@@ -6619,14 +6623,16 @@ const INJECTION_MARKERS = [
   /system\s*:/i
 ];
 
+// The secret scan is exported on its own as well as through the engine, because the gateway
+// has to run it on the call's parameters before the effect, not only on the result after it.
+function scanForSecrets(value) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value || {});
+  return SECRET_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.name);
+}
+
 function createVerificationEngine(opts) {
   const options = opts || {};
   const now = options.now || (() => new Date());
-
-  function scanForSecrets(value) {
-    const text = typeof value === 'string' ? value : JSON.stringify(value || {});
-    return SECRET_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.name);
-  }
 
   function scanForInjection(value) {
     const text = typeof value === 'string' ? value : JSON.stringify(value || {});
@@ -6722,7 +6728,7 @@ function createVerificationEngine(opts) {
   return { verify, scanForSecrets, scanForInjection };
 }
 
-module.exports = { createVerificationEngine };
+module.exports = { createVerificationEngine, scanForSecrets };
 
   });
   define("src/gateway.js", function (module, exports, require) {
@@ -6755,6 +6761,7 @@ const { TICKET } = require('src/_gateway-token.js');
 const { validateCapsuleShape, RISK_TABLE } = require('src/contracts.js');
 const { canonical, sha256 } = require('src/canonical.js');
 const { checkParamScope } = require('src/scope.js');
+const { scanForSecrets } = require('src/verification.js');
 
 function createExecutionGateway(opts) {
   const options = opts || {};
@@ -6989,6 +6996,21 @@ function createExecutionGateway(opts) {
       uses.set(capsule.id, reserved.uses);
       nonces.set(capsule.nonce, capsule.id);
       idempotency.set(key, { outcome: null, at: reserved.at, action });
+    } else {
+      // No store: the in-memory map is all there is, and the check above happened before the await
+      // below. Marking the key in flight here, before the tool is awaited, is what stops two
+      // concurrent calls in one process from both running it.
+      uses.set(capsule.id, used + 1);
+      idempotency.set(key, { outcome: null, at: new Date(now()).toISOString(), action, pending: true });
+    }
+
+    // A secret in the call's own parameters is refused here, before anything runs. The same scan
+    // also runs after the effect, on the result, where it can only report; this is the one that can
+    // stop an R3 message carrying a password from being sent.
+    const secretsInParams = scanForSecrets(params);
+    if (secretsInParams.length > 0) {
+      return refuse('SECRET_IN_PARAMS', 'the call parameters contain something that looks like a secret (' +
+        secretsInParams.join(', ') + '), so nothing ran', ctx);
     }
 
     // Write-ahead: the intent to run is in the ledger before the tool runs. If that line cannot be
@@ -7010,7 +7032,6 @@ function createExecutionGateway(opts) {
     }
 
     // execute - the registry will only run with the ticket minted here
-    if (!store) uses.set(capsule.id, used + 1);
     const tool = registry.get(action);
     let result;
     try {

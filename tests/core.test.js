@@ -149,7 +149,15 @@ module.exports = [
       a.equal(call.code, 'VERIFICATION_FAILED');
       a.ok(call.verification.checks.find((c) => c.name === 'V3_independent').passed === false);
 
-      // V4 blocks a card number on the way out.
+      // V4 still catches a card number when it is asked to review a payload.
+      const v4 = await h.horus.verification.verify({
+        verificationLevel: 'V4', result: { ok: true, data: { body: 'الرقم 4111 1111 1111 1111' } }, params: {}, tool: null
+      });
+      a.equal(v4.passed, false);
+      a.ok(/card_number/.test(JSON.stringify(v4.checks)));
+
+      // A card number in the call's own parameters is refused before the effect, not after it:
+      // the same scan used to run only on the result, by which point the mail had gone out.
       const h3 = createHarness();
       const body = 'الرقم 4111 1111 1111 1111';
       approve(h3, 't1', 'email.send', 'R3');
@@ -160,8 +168,10 @@ module.exports = [
       });
       const leak = await h3.horus.gateway.execute({ capsule: capsule3, action: 'email.send', params: { to: 'a@b.c', subject: 's', body }, idempotencyKey: 'k3' });
       a.equal(leak.ok, false);
-      a.equal(leak.code, 'VERIFICATION_FAILED');
-      a.ok(/card_number/.test(JSON.stringify(leak.verification.checks)));
+      a.equal(leak.code, 'SECRET_IN_PARAMS');
+      a.ok(/card_number/.test(leak.reason), 'the refusal names what it found: ' + leak.reason);
+      a.equal(h3.calls.send, 0, 'nothing was sent');
+      a.equal(h3.horus.ledger.list().filter((e) => e.type === 'tool.executed').length, 0, 'nothing was executed');
     }
   },
   {

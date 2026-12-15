@@ -325,9 +325,18 @@ module.exports = [
       a.equal(h.calls.search, 0, 'the registry refused both attempts');
 
       const srcDir = path.join(__dirname, '..', 'src');
+      const agentDir = path.join(__dirname, '..', 'agent');
       const files = fs.readdirSync(srcDir).filter((f) => f.endsWith('.js'));
-      const callers = files.filter((f) => fs.readFileSync(path.join(srcDir, f), 'utf8').includes('registry.execute('));
-      a.equal(callers.join(','), 'gateway.js', 'only the gateway executes tools, found: ' + callers.join(','));
+      const scanned = files.map((f) => ({ name: 'src/' + f, text: fs.readFileSync(path.join(srcDir, f), 'utf8') }))
+        .concat(fs.readdirSync(agentDir).filter((f) => f.endsWith('.js'))
+          .map((f) => ({ name: 'agent/' + f, text: fs.readFileSync(path.join(agentDir, f), 'utf8') })));
+      const callers = scanned.filter((f) => f.text.includes('registry.execute(')).map((f) => f.name);
+      a.equal(callers.join(','), 'src/gateway.js', 'only the gateway executes tools, found: ' + callers.join(','));
+
+      // A direct handler call has to be impossible, not just unusual: no module in src/ or agent/
+      // may reach for one, and the tool object the registry hands out must not carry it.
+      const handlerReaders = scanned.filter((f) => /\.handler\b/.test(f.text) && f.name !== 'src/registry.js').map((f) => f.name);
+      a.equal(handlerReaders.join(','), '', 'nothing outside the registry reads a handler, found: ' + handlerReaders.join(','));
 
       const tokenImporters = files.filter((f) => fs.readFileSync(path.join(srcDir, f), 'utf8').includes("require('./_gateway-token')"));
       a.equal(tokenImporters.sort().join(','), 'gateway.js,registry.js', 'ticket brand is imported by the gateway and the registry only');
@@ -335,8 +344,14 @@ module.exports = [
       a.equal(typeof h.horus.orchestrator.registry, 'undefined');
       a.equal(typeof h.horus.orchestrator.tools, 'undefined');
 
+      const tool = h.registry.get('web.search');
+      a.equal(typeof tool.handler, 'undefined', 'the tool object exposes no handler to call directly');
+      let directError = null;
+      try { tool.handler({ query: 'direct' }); } catch (err) { directError = err; }
+      a.ok(directError instanceof TypeError, 'a direct handler call is not possible at all');
+
       const before = h.horus.ledger.list().filter((e) => e.type === 'tool.executed').length;
-      h.registry.get('web.search').handler({ query: 'direct' });
+      a.equal(h.calls.search, 0, 'the tool never ran, so there is nothing to record');
       const after = h.horus.ledger.list().filter((e) => e.type === 'tool.executed').length;
       a.equal(after, before, 'a direct handler call produces no execution record');
     }

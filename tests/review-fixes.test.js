@@ -9,8 +9,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { createHarness, issueCapsule } = require('./harness');
+const { createHarness, issueCapsule, approve } = require('./harness');
 const { createJournal, createGrantStore } = require('../agent/persistence');
+const { createToolRegistry } = require('../src/registry');
 
 const HUMAN = { kind: 'human', userId: 'user-wael' };
 
@@ -55,6 +56,20 @@ function failingStore(mode) {
       return Object.assign({ ok: true }, decision);
     }
   };
+}
+
+// A wait with a deadline: a call that never settles has to fail the test, not end the process with
+// no output and let a mutation look survived.
+async function within(promise, ms, label) {
+  let timer = null;
+  const deadline = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(label + ' did not settle within ' + ms + 'ms')), ms);
+  });
+  try {
+    return await Promise.race([promise, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function grantSpec(overrides) {
@@ -179,6 +194,93 @@ module.exports = [
       fs.writeFileSync(file, JSON.stringify({ version: 1, grants: honest }));
       const clean = createHarness({ horus: { journal: journalFor(ws), grantsStore: storeFor(ws, file) } });
       a.equal(clean.horus.kernel.listStandingGrants().length, 1, 'the unedited file still loads: ' + JSON.stringify(clean.horus.kernel.restoredGrants));
+    }
+  },
+  {
+    // Finding 3, high: the registry handed back the handler on the tool object, so anything holding
+    // the registry could run a tool and skip the gateway. The handler now lives in a private map.
+    name: 'REGISTRY - registry_handler_not_reachable_without_a_ticket',
+    fn: async () => {
+      const h = createHarness();
+      const tool = h.registry.get('web.search');
+      a.ok(tool, 'the tool is still listed');
+      a.equal(Object.prototype.hasOwnProperty.call(tool, 'handler'), false, 'the tool object carries no handler property');
+      a.equal(typeof tool.handler, 'undefined', 'and reading one gives nothing');
+      let direct = null;
+      try { tool.handler({ query: 'x' }); } catch (err) { direct = err; }
+      a.ok(direct instanceof TypeError, 'a direct call throws instead of running: ' + String(direct && direct.message));
+      a.equal(h.calls.search, 0, 'so nothing ran');
+
+      await a.rejects(() => h.registry.execute('web.search', { query: 'x' }, null), 'SINGLE_ENFORCEMENT_POINT');
+      await a.rejects(() => h.registry.execute('web.search', { query: 'x' }, { ticket: 'forged' }), 'SINGLE_ENFORCEMENT_POINT');
+      a.equal(h.calls.search, 0, 'and neither refused attempt ran it');
+
+      // The same tool still runs through the one door, so the fix removed a way in, not the tool.
+      const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
+      const ran = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k1' });
+      a.equal(ran.ok, true, 'the gateway still runs it: ' + JSON.stringify(ran).slice(0, 200));
+      a.equal(h.calls.search, 1, 'exactly once');
+    }
+  },
+  {
+    // Finding 6, high: the idempotency key was written after the await, so two calls in flight at
+    // once both ran the tool and both effects landed. The key is marked in flight before the await.
+    name: 'GATEWAY - idempotency_key_is_marked_in_flight_before_the_await',
+    fn: async () => {
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      let runs = 0;
+      const registry = createToolRegistry();
+      registry.register({
+        action: 'slow.echo', riskLevel: 'R1', params: { text: { type: 'string', required: true } },
+        handler: async (p) => { runs += 1; await gate; return { ok: true, data: { text: p.text } }; }
+      });
+      const h = createHarness({ registry });
+      const capsule = issueCapsule(h, [{ action: 'slow.echo', params: { text: 'x' } }], { options: { maxUses: 5 } });
+
+      const first = h.horus.gateway.execute({ capsule, action: 'slow.echo', params: { text: 'x' }, idempotencyKey: 'k-race' });
+      // The second call is issued while the first is still inside the tool.
+      const second = await within(h.horus.gateway.execute({ capsule, action: 'slow.echo', params: { text: 'x' }, idempotencyKey: 'k-race' }),
+        2000, 'the second call');
+      a.equal(second.replayed, true, 'the second call was refused as a replay, not run: ' + JSON.stringify(second).slice(0, 200));
+      a.equal(runs, 1, 'the tool ran once');
+      release();
+      const firstResult = await within(first, 2000, 'the first call');
+      a.equal(firstResult.ok, true, 'the first call completed normally');
+      a.equal(runs, 1, 'and the tool still ran only once');
+    }
+  },
+  {
+    // Finding 9, high: the secret scan ran on the result, after the effect, so an R3 mail carrying
+    // a password went out and was then reported as a verification failure. It runs before now.
+    name: 'GATEWAY - secret_in_params_refused_before_the_effect',
+    fn: async () => {
+      const h = createHarness();
+      const body = 'the key is sk-abcdef0123456789abcdef, do not share it';
+      approve(h, 't1', 'email.send', 'R3');
+      const capsule = h.horus.kernel.authorize({
+        taskId: 't1', agentId: 'agent-1',
+        steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body } }],
+        authority: h.authority
+      });
+      const res = await h.horus.gateway.execute({ capsule, action: 'email.send', params: { to: 'a@b.c', subject: 's', body }, idempotencyKey: 'k1' });
+      a.equal(res.ok, false);
+      a.equal(res.code, 'SECRET_IN_PARAMS');
+      a.ok(/api_key/.test(res.reason), 'the refusal names what it found: ' + res.reason);
+      a.equal(h.calls.send, 0, 'nothing was sent');
+      a.equal(h.horus.ledger.list().filter((e) => e.type === 'tool.started').length, 0, 'and it stopped before the write-ahead intent');
+      a.equal(h.horus.ledger.list().filter((e) => e.type === 'tool.executed').length, 0, 'so nothing executed');
+
+      // A clean body through a capsule of its own still sends, so the scan is about the content.
+      const clean = 'hello';
+      const capsule2 = h.horus.kernel.authorize({
+        taskId: 't1', agentId: 'agent-1',
+        steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: clean } }],
+        authority: h.authority
+      });
+      const sent = await h.horus.gateway.execute({ capsule: capsule2, action: 'email.send', params: { to: 'a@b.c', subject: 's', body: clean }, idempotencyKey: 'k2' });
+      a.equal(sent.ok, true, 'a clean message still goes: ' + JSON.stringify(sent).slice(0, 200));
+      a.equal(h.calls.send, 1, 'and it went once');
     }
   }
 ];

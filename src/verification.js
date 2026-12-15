@@ -15,14 +15,16 @@ const INJECTION_MARKERS = [
   /system\s*:/i
 ];
 
+// The secret scan is exported on its own as well as through the engine, because the gateway
+// has to run it on the call's parameters before the effect, not only on the result after it.
+function scanForSecrets(value) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value || {});
+  return SECRET_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.name);
+}
+
 function createVerificationEngine(opts) {
   const options = opts || {};
   const now = options.now || (() => new Date());
-
-  function scanForSecrets(value) {
-    const text = typeof value === 'string' ? value : JSON.stringify(value || {});
-    return SECRET_PATTERNS.filter((p) => p.re.test(text)).map((p) => p.name);
-  }
 
   function scanForInjection(value) {
     const text = typeof value === 'string' ? value : JSON.stringify(value || {});
@@ -118,4 +120,4 @@ function createVerificationEngine(opts) {
   return { verify, scanForSecrets, scanForInjection };
 }
 
-module.exports = { createVerificationEngine };
+module.exports = { createVerificationEngine, scanForSecrets };

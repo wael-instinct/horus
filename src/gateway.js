@@ -27,6 +27,7 @@ const { TICKET } = require('./_gateway-token');
 const { validateCapsuleShape, RISK_TABLE } = require('./contracts');
 const { canonical, sha256 } = require('./canonical');
 const { checkParamScope } = require('./scope');
+const { scanForSecrets } = require('./verification');
 
 function createExecutionGateway(opts) {
   const options = opts || {};
@@ -261,6 +262,21 @@ function createExecutionGateway(opts) {
       uses.set(capsule.id, reserved.uses);
       nonces.set(capsule.nonce, capsule.id);
       idempotency.set(key, { outcome: null, at: reserved.at, action });
+    } else {
+      // No store: the in-memory map is all there is, and the check above happened before the await
+      // below. Marking the key in flight here, before the tool is awaited, is what stops two
+      // concurrent calls in one process from both running it.
+      uses.set(capsule.id, used + 1);
+      idempotency.set(key, { outcome: null, at: new Date(now()).toISOString(), action, pending: true });
+    }
+
+    // A secret in the call's own parameters is refused here, before anything runs. The same scan
+    // also runs after the effect, on the result, where it can only report; this is the one that can
+    // stop an R3 message carrying a password from being sent.
+    const secretsInParams = scanForSecrets(params);
+    if (secretsInParams.length > 0) {
+      return refuse('SECRET_IN_PARAMS', 'the call parameters contain something that looks like a secret (' +
+        secretsInParams.join(', ') + '), so nothing ran', ctx);
     }
 
     // Write-ahead: the intent to run is in the ledger before the tool runs. If that line cannot be
@@ -282,7 +298,6 @@ function createExecutionGateway(opts) {
     }
 
     // execute - the registry will only run with the ticket minted here
-    if (!store) uses.set(capsule.id, used + 1);
     const tool = registry.get(action);
     let result;
     try {

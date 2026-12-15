@@ -124,7 +124,8 @@ module.exports = [
       a.ok(row, 'the operation has a registry row, so the table has a level for it');
       a.equal(row.riskLevel, 'R3');
       a.equal(RISK_TABLE[row.riskLevel].approval, 'EXPLICIT', 'R3 means an explicit human approval');
-      a.throws(() => row.handler({}), /PRICING_CHANGE_NOT_A_TOOL/);
+      a.equal(typeof row.handler, 'undefined', 'the row carries no callable handler; only the gateway can run it');
+      await a.rejects(() => tools.registry.execute('pricing.change', {}, null), 'SINGLE_ENFORCEMENT_POINT');
     }
   },
   {
@@ -151,6 +152,22 @@ module.exports = [
       const unknown = await stranger.pricing.changePrice({ service: 'nope.service', price: '1.00', effectiveFrom: '2027-01-01', authority: AUTHORITY });
       a.equal(unknown.ok, false);
       a.equal(unknown.code, 'UNKNOWN_SERVICE', 'a price is changed, not invented for a service that has none');
+    }
+  },
+  {
+    // Finding 8, high: with no approval channel the change went through anyway and the ledger
+    // recorded approvalKind EXPLICIT - a record of an approval nobody gave.
+    name: 'PRICING - no_approval_channel_means_no_price_change',
+    fn: async () => {
+      const { pricing, options } = build({ approval: null });
+      const before = pricing.load();
+      const res = await pricing.changePrice({ service: 'email.send', price: '0.9999', effectiveFrom: '2027-01-01', authority: AUTHORITY });
+      a.equal(res.ok, false);
+      a.equal(res.code, 'APPROVAL_UNAVAILABLE', 'the change is refused with a reason: ' + JSON.stringify(res));
+      a.equal(pricing.load().prices['email.send'], before.prices['email.send'], 'the price did not move');
+      a.equal(pricing.load().version, before.version, 'and no version was cut');
+      a.equal(options.ledger.list().filter((e) => e.type === 'pricing.changed').length, 0, 'nothing claims a change');
+      a.ok(options.ledger.list().some((e) => e.type === 'pricing.change_denied'), 'the refusal is recorded');
     }
   },
   {

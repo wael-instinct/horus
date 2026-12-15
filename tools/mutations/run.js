@@ -106,6 +106,26 @@ const MUTATIONS = [
     find: '    // The chain is written first, then the file, and only then does the grant exist in memory. A\n    // grant that is live in memory but absent from the chain would be usable on a path that does\n    // not read the file, with no record of where it came from.\n    ledger.append({',
     replace: '    standingGrants.set(id, grant);\n    ledger.append({',
     test: 'review-fixes.test.js', filter: 'standing_grant_is_not_live' },
+  { id: 'rv5', what: 'the registry hands the handler back on the tool object',
+    file: 'src/registry.js',
+    find: "      verify: typeof def.verify === 'function' ? def.verify : null,",
+    replace: "      handler: def.handler,\n      verify: typeof def.verify === 'function' ? def.verify : null,",
+    test: 'review-fixes.test.js', filter: 'registry_handler_not_reachable' },
+  { id: 'rv6', what: 'the idempotency key is recorded after the await again',
+    file: 'src/gateway.js',
+    find: "      idempotency.set(key, { outcome: null, at: new Date(now()).toISOString(), action, pending: true });",
+    replace: "      void key;",
+    test: 'review-fixes.test.js', filter: 'idempotency_key_is_marked_in_flight' },
+  { id: 'rv7', what: 'the secret scan runs after the effect only',
+    file: 'src/gateway.js',
+    find: "    const secretsInParams = scanForSecrets(params);",
+    replace: "    const secretsInParams = [];",
+    test: 'review-fixes.test.js', filter: 'secret_in_params_refused' },
+  { id: 'rv8', what: 'a price change goes through with no approval channel',
+    file: 'agent/pricing.js',
+    find: "    if (!approval || typeof approval.ask !== 'function') {",
+    replace: "    if (false) {",
+    test: 'pricing.test.js', filter: 'no_approval_channel' },
   { id: 'docs1', what: 'a false README claim comes back',
     file: 'README.md',
     find: '## What tamper-evident means, exactly',
@@ -113,9 +133,14 @@ const MUTATIONS = [
     test: 'docs-claims.test.js', filter: 'no README still claims' }
 ];
 
+// A test that never finishes is not a test that passed: node exits 0 when the only thing left is a
+// promise that can never settle, so the verdict comes from seeing PASS, not from the exit code.
 function runTest(mutation) {
-  const result = spawnSync(process.execPath, [ONE, mutation.test, mutation.filter], { cwd: ROOT, encoding: 'utf8' });
-  return { code: result.status, out: (result.stdout || '') + (result.stderr || '') };
+  const result = spawnSync(process.execPath, [ONE, mutation.test, mutation.filter], {
+    cwd: ROOT, encoding: 'utf8', timeout: 120000
+  });
+  const out = (result.stdout || '') + (result.stderr || '');
+  return { code: result.status, out, passed: /^PASS /m.test(out), timedOut: result.signal === 'SIGTERM' };
 }
 
 const wanted = process.argv.slice(2);
@@ -141,12 +166,14 @@ for (const mutation of chosen) {
   } finally {
     fs.writeFileSync(target, original);
   }
-  const killed = result.code !== 0;
+  const killed = result.code !== 0 || result.passed !== true;
   if (!killed) survived += 1;
   console.log((killed ? 'KILLED  ' : 'SURVIVED') + '  ' + mutation.id + ' - ' + mutation.what);
   if (killed) {
     const failLine = result.out.split('\n').filter((line) => line.indexOf('FAIL') === 0)[0] || '';
     if (failLine) console.log('          ' + failLine.trim());
+    if (result.timedOut) console.log('          the test never finished (timed out after 120s)');
+    if (!failLine && !result.timedOut && result.passed !== true) console.log('          the test printed no PASS');
   }
 }
 console.log('');

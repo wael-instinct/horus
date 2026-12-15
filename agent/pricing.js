@@ -205,7 +205,13 @@ function createPricing(opts) {
     }
 
     const previous = doc.prices[service];
-    if (approval) {
+    // R3 means a person says yes. With no channel to ask, there is nobody to say it, and the old
+    // path quietly changed the price and then wrote approvalKind EXPLICIT into the ledger: a record
+    // of an approval that never happened.
+    if (!approval || typeof approval.ask !== 'function') {
+      return denied('APPROVAL_UNAVAILABLE', 'a price change is R3: it needs an approval channel and none is configured');
+    }
+    {
       const lines = [
         '',
         t(lang, 'pricing_change_heading'),

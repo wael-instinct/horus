@@ -9,6 +9,7 @@ const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
 
 function createToolRegistry() {
   const tools = new Map();
+  const handlers = new Map();   // action -> the only way in, and only execute() has it
 
   function register(def) {
     if (!def || typeof def.action !== 'string' || !def.action) throw new Error('register: action required');
@@ -20,12 +21,15 @@ function createToolRegistry() {
     for (const [name, spec] of Object.entries(params)) {
       if (!PARAM_TYPES.includes(spec.type)) throw new Error('register: bad param type for ' + name);
     }
+    // The handler is kept in its own map and never appears on the tool object. A registry that
+    // hands back a runnable handler makes INV-09 a claim about convention rather than about the
+    // code: anything holding the registry could call it and skip the gateway.
+    handlers.set(def.action, def.handler);
     tools.set(def.action, Object.freeze({
       action: def.action,
       riskLevel: def.riskLevel,
       description: def.description || '',
       params,
-      handler: def.handler,
       verify: typeof def.verify === 'function' ? def.verify : null,
       independentVerify: typeof def.independentVerify === 'function' ? def.independentVerify : null
     }));
@@ -85,9 +89,9 @@ function createToolRegistry() {
     if (!ticket || ticket.token !== TICKET) {
       throw new Error('SINGLE_ENFORCEMENT_POINT: tool execution requires an Execution Gateway ticket');
     }
-    const tool = tools.get(action);
-    if (!tool) throw new Error('UNKNOWN_TOOL: ' + action);
-    return tool.handler(params === undefined ? {} : params);
+    const handler = handlers.get(action);
+    if (!handler) throw new Error('UNKNOWN_TOOL: ' + action);
+    return handler(params === undefined ? {} : params);
   }
 
   return { register, has, get, list, validateParams, execute };
