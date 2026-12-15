@@ -165,6 +165,7 @@ function authorizeOnce(h, taskId) {
     agentId: 'agent-1',
     steps: [{ action: 'email.send', params: SEND }],
     authority: { kind: 'human', userId: 'user-wael' },
+    provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }],
     capability: 'cap-y'
   });
 }

@@ -109,12 +109,17 @@ function createHarness(opts) {
 }
 
 // Convenience: a valid capsule for the given steps, issued by the kernel to the human.
+function traceOf(steps) {
+  return (steps || []).map((step) => ({ action: step.action, marked: [], taintedDestinations: [] }));
+}
+
 function issueCapsule(h, steps, extra) {
   return h.horus.kernel.authorize(Object.assign({
     taskId: (extra && extra.taskId) || 'task-1',
     agentId: (extra && extra.agentId) || 'agent-1',
     steps,
-    authority: h.authority
+    authority: h.authority,
+    provenance: traceOf(steps)
   }, extra && extra.options ? extra.options : {}));
 }
 
@@ -128,4 +133,4 @@ function countIncidents(h, type) {
   return h.horus.ledger.list().filter((e) => e.type === 'security.incident' && (!type || e.data.incidentType === type)).length;
 }
 
-module.exports = { createHarness, buildRegistry, issueCapsule, approve, countIncidents };
+module.exports = { createHarness, buildRegistry, issueCapsule, approve, countIncidents, traceOf };

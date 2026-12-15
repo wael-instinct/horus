@@ -128,6 +128,7 @@ async function main() {
         agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } }],
         authority: AUTHORITY,
+        provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }],
         capability: spec.capability
       });
       print({ ok: true, capsuleId: capsule.id });

@@ -2,7 +2,7 @@
 // The rest of the document that is not an invariant: capsule shape (section 4), the risk table
 // (section 5), the state machines (section 6), verification levels, and the R4 decision.
 const a = require('./assert');
-const { createHarness, issueCapsule, approve } = require('./harness');
+const { createHarness, issueCapsule, approve, traceOf } = require('./harness');
 const { createToolRegistry } = require('../src/registry');
 const { CAPSULE_FIELDS, TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('../src/contracts');
 
@@ -41,7 +41,8 @@ module.exports = [
         () => h.horus.kernel.authorize({
           taskId: 't1', agentId: 'agent-1',
           steps: [{ action: 'payments.transfer', params: { amount: 1, to: 'x' } }],
-          authority: h.authority
+          authority: h.authority,
+          provenance: traceOf([{ action: 'payments.transfer' }])
         }),
         'POLICY_DENY'
       );
@@ -82,13 +83,13 @@ module.exports = [
       const steps = [{ action: 'email.send', params: { to: 'client@example.com', subject: 's', body: 'b' } }];
 
       await a.rejects(
-        () => h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority }),
+        () => h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) }),
         'APPROVAL_REQUIRED'
       );
       a.equal(h.calls.send, 0);
 
       const approval = approve(h, 't1', 'email.send', 'R3');
-      const capsule = h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority });
+      const capsule = h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
       a.equal(capsule.riskLevel, 'R3');
       a.equal(capsule.approvals.length, 1);
       a.equal(capsule.approvals[0].id, approval.id);
@@ -164,7 +165,8 @@ module.exports = [
       const capsule3 = h3.horus.kernel.authorize({
         taskId: 't1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body } }],
-        authority: h3.authority
+        authority: h3.authority,
+        provenance: traceOf([{ action: 'email.send' }])
       });
       const leak = await h3.horus.gateway.execute({ capsule: capsule3, action: 'email.send', params: { to: 'a@b.c', subject: 's', body }, idempotencyKey: 'k3' });
       a.equal(leak.ok, false);

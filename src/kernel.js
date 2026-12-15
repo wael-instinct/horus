@@ -16,6 +16,7 @@ const { generateKernelKeys } = require('./keys');
 const { canonical, sha256 } = require('./canonical');
 const { RISK_TABLE, maxRisk, validateCapsuleShape, AGENT_TRANSITIONS } = require('./contracts');
 const { checkParamScope } = require('./scope');
+const { DESTINATION_FIELDS } = require('./provenance');
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
@@ -592,11 +593,17 @@ function createAuthorityKernel(opts) {
   function standingCoverage(input) {
     const req = input || {};
     const steps = req.steps || [];
+    const supplied = Array.isArray(req.provenance) ? req.provenance : [];
     const rows = [];
-    for (const step of steps) {
+    for (let index = 0; index < steps.length; index++) {
+      const step = steps[index];
+      // The same trace the authorization will use. Without it, a step that names a destination is
+      // denied here as untraced while the run that follows has a trace for it, and the two views
+      // of the same plan disagree.
+      const trace = supplied[index] || { action: step && step.action, marked: [], taintedDestinations: [] };
       let assessed;
       try {
-        assessed = assessStep(step, null);
+        assessed = assessStep(step, null, trace);
       } catch (err) {
         rows.push({
           action: step && step.action, riskLevel: null, decision: 'DENY', code: 'FAIL_CLOSED',
@@ -647,6 +654,16 @@ function createAuthorityKernel(opts) {
     const policyResult = policy.evaluate({
       action: step.action, params: step.params, riskLevel: riskResult.level
     });
+    const destinationFields = DESTINATION_FIELDS[step.action] || [];
+    if (destinationFields.length > 0 && !provenance) {
+      return {
+        action: step.action, params: step.params, riskLevel: riskResult.level,
+        verification: RISK_TABLE[riskResult.level].verification, risk: riskResult, provenance: null,
+        decision: 'DENY', approvalKind: policyResult.approvalKind || null,
+        code: 'PROVENANCE_REQUIRED',
+        reason: 'the plan names a destination (' + destinationFields.join(', ') + ') and no provenance trace was supplied for it'
+      };
+    }
     const tainted = provenance && Array.isArray(provenance.taintedDestinations) ? provenance.taintedDestinations : [];
     if (tainted.length > 0) {
       return {

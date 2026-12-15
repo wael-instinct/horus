@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { createHarness, issueCapsule, approve } = require('./harness');
+const { createHarness, issueCapsule, approve, traceOf } = require('./harness');
 const { createJournal, createGrantStore } = require('../agent/persistence');
 const { createToolRegistry } = require('../src/registry');
 const { createExecutionGateway } = require('../src/gateway');
@@ -167,7 +167,8 @@ module.exports = [
       first.horus.kernel.authorize({
         taskId: 'task-1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } }],
-        authority: HUMAN, capability: 'cap-y'
+        authority: HUMAN, capability: 'cap-y',
+        provenance: traceOf([{ action: 'email.send' }])
       });
       // The owner's own file, as the kernel wrote it.
       const honest = JSON.parse(fs.readFileSync(file, 'utf8')).grants;
@@ -262,7 +263,8 @@ module.exports = [
       const capsule = h.horus.kernel.authorize({
         taskId: 't1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body } }],
-        authority: h.authority
+        authority: h.authority,
+        provenance: traceOf([{ action: 'email.send' }])
       });
       const res = await h.horus.gateway.execute({ capsule, action: 'email.send', params: { to: 'a@b.c', subject: 's', body }, idempotencyKey: 'k1' });
       a.equal(res.ok, false);
@@ -279,7 +281,8 @@ module.exports = [
       const capsule2 = h.horus.kernel.authorize({
         taskId: 't1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: clean } }],
-        authority: h.authority
+        authority: h.authority,
+        provenance: traceOf([{ action: 'email.send' }])
       });
       const sent = await h.horus.gateway.execute({ capsule: capsule2, action: 'email.send', params: { to: 'a@b.c', subject: 's', body: clean }, idempotencyKey: 'k2' });
       a.equal(sent.ok, true, 'a clean message still goes: ' + JSON.stringify(sent).slice(0, 200));
@@ -417,7 +420,12 @@ module.exports = [
     name: 'KERNEL - the_assessment_records_whether_a_provenance_trace_was_supplied',
     fn: async () => {
       const h = createHarness();
-      issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
+      // No trace at all: the harness traces by default, so this one call is made by hand.
+      h.horus.kernel.authorize({
+        taskId: 'task-1', agentId: 'agent-1',
+        steps: [{ action: 'web.search', params: { query: 'q' } }],
+        authority: h.authority
+      });
       const without = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
       a.equal(without.data.steps[0].traced, false, 'no trace supplied is written down: ' + JSON.stringify(without.data.steps[0]));
 
@@ -587,6 +595,38 @@ module.exports = [
       a.equal(escaped.ok, false, 'a .. segment is refused: ' + JSON.stringify(escaped).slice(0, 160));
       a.equal(escaped.code, 'SCOPE_VIOLATION');
       a.equal(h2.calls.write, 0, 'and nothing was written');
+    }
+  },
+  {
+    // Finding 24, medium: the taint check ran only when the caller supplied a provenance trace, and
+    // the caller is the thing being guarded, so omitting it skipped the check. A destination step
+    // with no trace is now refused, and the queue carries the trace so an approved send still runs.
+    name: 'KERNEL - a_destination_step_without_a_provenance_trace_is_refused',
+    fn: async () => {
+      const h = createHarness();
+      const steps = [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } }];
+      approve(h, 't1', 'email.send', 'R3');
+      let refused = null;
+      try {
+        h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority });
+      } catch (err) { refused = err; }
+      a.ok(refused && /PROVENANCE_REQUIRED/.test(String(refused.message)),
+        'a destination with no trace is refused: ' + String(refused && refused.message));
+
+      // With a trace, the same step runs, so the refusal is about the missing trace.
+      const traced = h.horus.kernel.authorize({
+        taskId: 't1', agentId: 'agent-1', steps, authority: h.authority,
+        provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
+      });
+      a.ok(traced.id, 'the traced plan is authorized');
+
+      // A step that names no destination still runs without a trace, as before.
+      const search = createHarness();
+      const plain = search.horus.kernel.authorize({
+        taskId: 't2', agentId: 'agent-1',
+        steps: [{ action: 'web.search', params: { query: 'q' } }], authority: search.authority
+      });
+      a.ok(plain.id, 'an untraced step with no destination is still fine');
     }
   }
 ];

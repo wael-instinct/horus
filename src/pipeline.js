@@ -18,6 +18,12 @@ const { createMemoryService } = require('./memory');
 const { createIntentEngine, createPlanningEngine } = require('./intent');
 const { TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('./contracts');
 
+function tracesFor(steps, provenance) {
+  const supplied = Array.isArray(provenance) ? provenance : [];
+  return (steps || []).map((step, index) => supplied[index] ||
+    { action: step.action, marked: [], taintedDestinations: [] });
+}
+
 function createHorus(opts) {
   const options = opts || {};
   const now = options.now || (() => new Date());
@@ -105,7 +111,7 @@ function createHorus(opts) {
     // Provenance travels with the plan: what each parameter came from, as the agent computed it
     // from the request and the tool results it had read. The kernel decides what that means.
     const assessment = kernel.assessPlan({
-      taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance: req.provenance
+      taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance: tracesFor(plan.steps, req.provenance)
     });
     task.assessments = assessment.assessments;
 
@@ -152,7 +158,7 @@ function createHorus(opts) {
         steps: task.plan.steps,
         authority,
         capability: task.capability,
-        provenance: task.provenance,
+        provenance: tracesFor(task.plan.steps, task.provenance),
         maxUses: task.plan.steps.length
       });
     } catch (err) {

@@ -139,6 +139,11 @@ module.exports = [
       const queue = rig.agent.listQueue();
       a.equal(queue.length, 1);
       a.equal(queue[0].steps.map((s) => s.action).join(','), 'email.send', 'exactly the uncovered step is waiting');
+      // The trace travels with the entry, so the approval a person gives tomorrow runs a plan whose
+      // values were traced today, and the kernel does not refuse it for having no trace.
+      a.ok(Array.isArray(queue[0].provenance), 'the queued entry carries a provenance trace');
+      a.equal(queue[0].provenance.length, queue[0].steps.length, 'one trace per queued step');
+      a.deepStrictEqual(queue[0].provenance[0].taintedDestinations, [], 'and this one is not tainted');
       a.equal(outboxCount(rig.workspace), 0, 'silence is not approval: nothing was sent');
       a.equal(rig.approval.seen.length, 0, 'it did not ask, so it could not wait');
 

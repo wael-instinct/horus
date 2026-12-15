@@ -365,7 +365,11 @@ function createAgent(opts) {
   }
 
   async function runUnattendedStage(ctx) {
-    const coverage = horus.kernel.standingCoverage({ capability: ctx.capability, steps: ctx.steps });
+    const coverage = horus.kernel.standingCoverage({
+      capability: ctx.capability,
+      steps: ctx.steps,
+      provenance: ctx.provenance
+    });
     const runnable = [];
     const waiting = [];
     ctx.steps.forEach((step, index) => {
