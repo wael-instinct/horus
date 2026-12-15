@@ -827,5 +827,36 @@ module.exports = [
       const expected = require('../src/canonical').sha256(require('../src/canonical').canonical({ to: 'demo@example.com', subject: 'report', body: 'the body' }));
       a.equal(shown, expected, 'the hash is of the params that were printed');
     }
+  },
+  {
+    // Finding 31, low: withLock judged staleness from the mtime and read the token afterwards, so a
+    // lock another process took between the judgement and the break could be mistaken for the stale
+    // one and deleted. The onBeforeBreak seam is exactly that window.
+    name: 'LOCK - a_break_does_not_delete_a_lock_taken_after_the_staleness_judgement',
+    fn: async () => {
+      const storageNode = require('../agent/storage.node');
+      const dir = tempWorkspace('g31');
+      const lockPath = path.join(dir, 'state.lock');
+      fs.writeFileSync(lockPath, 'the-stale-holder');
+      const old = new Date(Date.now() - 60 * 1000);
+      fs.utimesSync(lockPath, old, old);
+
+      let sawStale = false;
+      let err = null;
+      try {
+        storageNode.withLock(lockPath, () => ({ ok: true }), {
+          staleMs: 200, timeoutMs: 150,
+          // The window: another process takes the lock right after this process judged it stale.
+          onBeforeBreak: () => {
+            sawStale = true;
+            fs.writeFileSync(lockPath, 'a-live-holder');
+          }
+        });
+      } catch (e) { err = e; }
+      a.equal(sawStale, true, 'the break was attempted');
+      a.ok(err && /LOCK_TIMEOUT/.test(String(err.message)), 'and this process did not get the lock: ' + String(err && err.message));
+      a.equal(fs.existsSync(lockPath), true, 'the live holder still has its lock file');
+      a.equal(fs.readFileSync(lockPath, 'utf8'), 'a-live-holder', 'and it is still its own token');
+    }
   }
 ];

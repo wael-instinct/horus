@@ -203,9 +203,12 @@ module.exports = {
       if (attempt.code !== 'EEXIST') {
         throw new Error('LOCK_UNAVAILABLE: could not take ' + lockPath + ' (' + (attempt.reason || attempt.code) + ')');
       }
+      // The token is read BEFORE the staleness judgement, and the break only removes the lock if the
+      // bytes it moved are the bytes it judged. Reading it after the judgement let a lock that
+      // another process took in between be mistaken for the stale one and deleted.
+      const seenToken = readToken();
       const stamp = this.mtimeMs(lockPath);
       if (stamp !== null && Date.now() - stamp > staleMs) {
-        const seenToken = readToken();
         const unique = lockPath + '.stale-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
         if (onBeforeBreak) onBeforeBreak({ lockPath, seenToken });
         let moved = false;
