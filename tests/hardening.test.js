@@ -100,10 +100,28 @@ module.exports = [
       // The attack this check exists for: rewrite the history and sign it again with a new key.
       const otherWorkspace = tempWorkspace();
       const other = makeAgent({ workspace: otherWorkspace });
+      // A kernel will not attest a head it does not have, so the forgery is made by another
+      // kernel over its own real head: the point is the key, not a made-up number.
+      let mismatched = null;
+      try {
+        other.agent.horus.kernel.attest({
+          what: 'run-export', head: 'deadbeef', length: 1, at: new Date().toISOString(), authority: AUTHORITY
+        });
+      } catch (err) { mismatched = err; }
+      a.ok(mismatched && /ATTEST_MISMATCH/.test(mismatched.message), 'a head the ledger does not have is refused: ' + String(mismatched && mismatched.message));
+
+      // The kernel signs what it read, not what it was told: no head in, the ledger's head out.
+      const otherLedger = other.agent.horus.ledger.verify();
+      const own = other.agent.horus.kernel.attest({ what: 'ledger-head', at: new Date().toISOString(), authority: AUTHORITY });
+      const ownBody = JSON.parse(own.body);
+      a.equal(ownBody.head, otherLedger.head, 'the signed head is the ledger head');
+      a.equal(ownBody.length, otherLedger.length, 'and the signed length is the ledger length');
+
+      const otherHead = other.agent.horus.ledger.verify();
       const forged = other.agent.horus.kernel.attest({
         what: 'run-export',
-        head: 'deadbeef',
-        length: 1,
+        head: otherHead.head,
+        length: otherHead.length,
         at: new Date().toISOString(),
         authority: AUTHORITY
       });

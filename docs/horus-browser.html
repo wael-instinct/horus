@@ -5741,7 +5741,7 @@ module.exports = { createRiskEngine };
 const port = require('src/crypto-port.js');
 const { generateKernelKeys } = require('src/keys.js');
 const { canonical, sha256 } = require('src/canonical.js');
-const { RISK_TABLE, maxRisk, validateCapsuleShape } = require('src/contracts.js');
+const { RISK_TABLE, maxRisk, validateCapsuleShape, AGENT_TRANSITIONS } = require('src/contracts.js');
 const { checkParamScope } = require('src/scope.js');
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
@@ -5849,6 +5849,17 @@ function createAuthorityKernel(opts) {
       incident('R4_POLICY_GRANT_UNKNOWN', { taskId: req.taskId, policyGrantId: req.policyGrantId });
       throw new Error('policy grant is not registered by a human');
     }
+    // An approval is for the thing the person was shown, once. The hash of those params is what
+    // makes "what I approved" and "what runs" comparable, and a limit the kernel does not enforce
+    // is refused here rather than stored and ignored.
+    const limits = req.limits || null;
+    if (limits) {
+      const unsupported = Object.keys(limits).filter((k) => k !== 'maxUses' && k !== 'expiresAt');
+      if (unsupported.length > 0) {
+        throw new Error('UNSUPPORTED_LIMIT: the kernel cannot enforce ' + unsupported.join(', ') + ' on an approval');
+      }
+    }
+    const maxUses = limits && Number.isInteger(limits.maxUses) && limits.maxUses > 0 ? limits.maxUses : 1;
     const approval = {
       id: 'apr-' + port.randomHex(8),
       taskId: req.taskId,
@@ -5860,10 +5871,19 @@ function createAuthorityKernel(opts) {
       channel: req.channel || 'app',
       reauthenticated: req.reauthenticated === true,
       policyGrantId: req.policyGrantId || null,
-      limits: req.limits || null
+      limits,
+      // Null means the caller did not say which params it is approving. The kernel then cannot
+      // compare, and the approval is only bound to task, action and level.
+      paramsHash: req.paramsHash ? String(req.paramsHash) : (req.params ? sha256(canonical(req.params)) : null),
+      maxUses,
+      uses: 0,
+      usedAt: null,
+      expiresAt: req.expiresAt || (limits && limits.expiresAt) || null
     };
     approvals.set(approval.id, approval);
-    ledger.append({ type: 'approval.granted', taskId: req.taskId, actor: 'user:' + userId, data: approval });
+    // A copy: the ledger freezes the event it is given, and the live approval is mutated when it is
+    // spent. Writing the live object would change an event that is already in the chain.
+    ledger.append({ type: 'approval.granted', taskId: req.taskId, actor: 'user:' + userId, data: Object.assign({}, approval) });
     return approval;
   }
 
@@ -5892,13 +5912,23 @@ function createAuthorityKernel(opts) {
   }
 
   function findApproval(taskId, action, riskLevel, capability, params) {
+    const paramsHash = params === undefined ? null : sha256(canonical(params));
+    const nowMs = new Date(now()).getTime();
     for (const approval of approvals.values()) {
-      if (approval.taskId === taskId && approval.action === action && approval.riskLevel === riskLevel) {
-        return approval;
-      }
+      if (approval.taskId !== taskId || approval.action !== action || approval.riskLevel !== riskLevel) continue;
+      // Spent, expired, or for a different set of params: not an approval for this step.
+      if (approval.usedAt) continue;
+      if (approval.expiresAt && nowMs >= new Date(approval.expiresAt).getTime()) continue;
+      if (approval.paramsHash && approval.paramsHash !== paramsHash) continue;
+      if ((approval.uses || 0) >= (approval.maxUses || 1)) continue;
+      approval.uses = (approval.uses || 0) + 1;
+      if (approval.uses >= (approval.maxUses || 1)) approval.usedAt = new Date(now()).toISOString();
+      return approval;
     }
     if (!capability) return null;
-    const key = taskId + ':' + action;
+    // The cached standing approval is per task, action and params. A second step with the same
+    // action and different params is a different spend, and has to pass the grant's conditions.
+    const key = taskId + ':' + action + ':' + (paramsHash || '');
     if (standingUses.has(key)) return standingUses.get(key);
     const usedAt = new Date(now()).toISOString();
     // Check, spend and write are one critical section. The check runs on the grants file as it is
@@ -6207,10 +6237,28 @@ function createAuthorityKernel(opts) {
   function attest(input) {
     const req = input || {};
     requireHuman(req.authority, 'attest the ledger', req);
+    // The kernel says what the chain looked like. It reads the head and length itself, so the
+    // signature is about the ledger and not about a number the caller passed in; a caller that
+    // supplies its own has to match what the kernel sees.
+    let seen = null;
+    try {
+      seen = typeof ledger.verify === 'function' ? ledger.verify() : null;
+    } catch (err) {
+      seen = null;
+    }
+    if (!seen || seen.ok !== true) {
+      throw new Error('ATTEST_UNVERIFIED: the kernel will not attest a chain that does not verify');
+    }
+    if (req.head !== undefined && req.head !== null && String(req.head) !== String(seen.head)) {
+      throw new Error('ATTEST_MISMATCH: the caller attested head ' + String(req.head) + ' but the ledger head is ' + String(seen.head));
+    }
+    if (req.length !== undefined && req.length !== null && Number(req.length) !== Number(seen.length)) {
+      throw new Error('ATTEST_MISMATCH: the caller attested length ' + String(req.length) + ' but the ledger has ' + String(seen.length) + ' events');
+    }
     const payload = {
       what: req.what || 'ledger-head',
-      head: String(req.head || ''),
-      length: Number(req.length || 0),
+      head: String(seen.head || ''),
+      length: Number(seen.length || 0),
       at: String(req.at || now()),
       block: req.block || null
     };
@@ -6400,7 +6448,15 @@ function createAuthorityKernel(opts) {
     }
     let decision = 'ALLOW';
     let riskLevel = 'R0';
+    // Fail closed on the decision itself: a policy engine that returns a value this kernel does
+    // not know is not saying "allow", and reading it as one would make a typo into a permission.
+    const KNOWN_DECISIONS = ['ALLOW', 'NEEDS_APPROVAL', 'DENY'];
     for (const a of assessments) {
+      if (!KNOWN_DECISIONS.includes(a.decision)) {
+        a.reason = 'the policy returned an unknown decision (' + String(a.decision) + '), so the step is denied';
+        a.code = 'UNKNOWN_DECISION';
+        a.decision = 'DENY';
+      }
       if (a.riskLevel) riskLevel = maxRisk(riskLevel, a.riskLevel);
       if (a.decision === 'DENY') decision = 'DENY';
       else if (a.decision === 'NEEDS_APPROVAL' && decision !== 'DENY') decision = 'NEEDS_APPROVAL';
@@ -6411,6 +6467,10 @@ function createAuthorityKernel(opts) {
         decision, riskLevel,
         steps: assessments.map((a) => ({
           action: a.action, riskLevel: a.riskLevel, decision: a.decision, code: a.code, reason: a.reason,
+          // Whether the caller supplied a provenance trace for this step. The taint check can only
+          // refuse what it is told about, so an absent trace is written down here rather than
+          // passing silently as an untainted step.
+          traced: Boolean(a.provenance),
           marked: a.provenance ? a.provenance.marked : [],
           taintedDestinations: a.provenance ? a.provenance.taintedDestinations : []
         }))
@@ -6504,7 +6564,9 @@ function createAuthorityKernel(opts) {
 
   function revoke(capsuleId, input) {
     const req = input || {};
-    requireHuman(req.authority || { kind: 'human', userId }, 'revoke a capsule', { taskId: req.taskId });
+    // No default authority: an absent one is a refusal, not the owner. Defaulting it made the
+    // header's "every mutating method requires authority.kind === 'human'" untrue for this method.
+    requireHuman(req.authority, 'revoke a capsule', { taskId: req.taskId });
     if (!capsuleId) throw new Error('revoke: capsuleId required');
     const record = { capsuleId, at: new Date(now()).toISOString(), by: 'user:' + userId, reason: req.reason || 'revoked' };
     revocations.set(capsuleId, record);
@@ -6546,11 +6608,22 @@ function createAuthorityKernel(opts) {
       throw new Error('setAgentState: unknown state ' + state);
     }
     const current = agentStates.get(agentId) || 'ACTIVE';
+    if (current === state) return { agentId, state };
+    const human = req.authority && req.authority.kind === 'human' && req.authority.userId === userId;
     if (current === 'QUARANTINED' && state === 'ACTIVE') {
-      const human = req.authority && req.authority.kind === 'human' && req.authority.userId === userId;
       if (!human) {
         incident('QUARANTINE_RELEASE_BY_AGENT', { agentId, from: current, to: state, by: req.by || 'unknown' });
         throw new Error('only the human owner may move an agent from QUARANTINED back to ACTIVE');
+      }
+    } else {
+      // The table in contracts.js is the state machine. Anything outside it is refused, so a
+      // quarantined agent cannot be walked down to WARNING by whoever calls this, and RETIRED is
+      // the end of the line for everyone.
+      const allowed = AGENT_TRANSITIONS[current] || [];
+      if (!allowed.includes(state)) {
+        incident('AGENT_STATE_TRANSITION_REFUSED', { agentId, from: current, to: state, by: req.by || 'unknown', human });
+        throw new Error('AGENT_STATE_TRANSITION_REFUSED: ' + current + ' -> ' + state + ' is not a transition' +
+          (allowed.length ? ' (allowed: ' + allowed.join(', ') + ')' : ' (this state is final)'));
       }
     }
     agentStates.set(agentId, state);

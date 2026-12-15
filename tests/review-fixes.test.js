@@ -272,6 +272,8 @@ module.exports = [
       a.equal(h.horus.ledger.list().filter((e) => e.type === 'tool.executed').length, 0, 'so nothing executed');
 
       // A clean body through a capsule of its own still sends, so the scan is about the content.
+      // The approval is single-use, so the second send needs its own.
+      approve(h, 't1', 'email.send', 'R3');
       const clean = 'hello';
       const capsule2 = h.horus.kernel.authorize({
         taskId: 't1', agentId: 'agent-1',
@@ -281,6 +283,154 @@ module.exports = [
       const sent = await h.horus.gateway.execute({ capsule: capsule2, action: 'email.send', params: { to: 'a@b.c', subject: 's', body: clean }, idempotencyKey: 'k2' });
       a.equal(sent.ok, true, 'a clean message still goes: ' + JSON.stringify(sent).slice(0, 200));
       a.equal(h.calls.send, 1, 'and it went once');
+    }
+  },
+  {
+    // Finding 10, medium: an approval matched task, action and level only - not the params - and it
+    // was never spent, never expired, and its limits were stored and ignored.
+    name: 'KERNEL - approval_is_bound_to_its_params_and_is_spent_once',
+    fn: async () => {
+      const h = createHarness();
+      const approved = { to: 'demo@example.com', subject: 's', body: 'b' };
+      h.horus.kernel.grantApproval({ taskId: 't1', action: 'email.send', riskLevel: 'R3', authority: h.authority, params: approved });
+
+      // A different recipient is not what the person approved.
+      let wrong = null;
+      try {
+        issueCapsule(h, [{ action: 'email.send', params: { to: 'other@example.com', subject: 's', body: 'b' } }], { taskId: 't1' });
+      } catch (err) { wrong = err; }
+      a.ok(wrong && /APPROVAL_REQUIRED/.test(String(wrong.message)), 'the other recipient needs its own approval: ' + String(wrong && wrong.message));
+
+      const capsule = issueCapsule(h, [{ action: 'email.send', params: approved }], { taskId: 't1' });
+      a.ok(capsule.id, 'the approved params run');
+
+      // And it runs once: the same approval cannot authorize a second capsule.
+      let again = null;
+      try {
+        issueCapsule(h, [{ action: 'email.send', params: approved }], { taskId: 't1' });
+      } catch (err) { again = err; }
+      a.ok(again && /APPROVAL_REQUIRED/.test(String(again.message)), 'the approval was spent: ' + String(again && again.message));
+
+      // An approval with a past expiry is not an approval.
+      const h2 = createHarness();
+      h2.horus.kernel.grantApproval({
+        taskId: 't1', action: 'email.send', riskLevel: 'R3', authority: h2.authority,
+        params: approved, expiresAt: '2020-01-01T00:00:00.000Z'
+      });
+      let expired = null;
+      try {
+        issueCapsule(h2, [{ action: 'email.send', params: approved }], { taskId: 't1' });
+      } catch (err) { expired = err; }
+      a.ok(expired && /APPROVAL_REQUIRED/.test(String(expired.message)), 'an expired approval is refused: ' + String(expired && expired.message));
+
+      // A limit the kernel cannot enforce is refused instead of stored and ignored.
+      let limit = null;
+      try {
+        h2.horus.kernel.grantApproval({ taskId: 't2', action: 'email.send', riskLevel: 'R3', authority: h2.authority, limits: { maxAmount: '100.00' } });
+      } catch (err) { limit = err; }
+      a.ok(limit && /UNSUPPORTED_LIMIT/.test(String(limit.message)), 'an unenforceable limit is refused: ' + String(limit && limit.message));
+    }
+  },
+  {
+    // Finding 11, medium: the standing-grant cache was keyed on task and action, so a second step
+    // with the same action and out-of-scope params got the cached approval and spent nothing.
+    name: 'KERNEL - standing_grant_cache_is_keyed_by_params',
+    fn: async () => {
+      const store = failingStore('ok');
+      const h = createHarness({ horus: { grantsStore: store } });
+      h.horus.kernel.grantStandingGrant(grantSpec({ id: 'g-cache', budget: { maxUses: 3 } }));
+      const first = issueCapsule(h, [{ action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } }],
+        { options: { capability: 'cap-y' } });
+      a.ok(first.id, 'the covered step runs');
+      const usesAfterFirst = h.horus.kernel.listStandingGrants()[0].uses;
+      a.equal(usesAfterFirst, 1, 'one use was spent');
+
+      let outside = null;
+      try {
+        issueCapsule(h, [{ action: 'email.send', params: { to: 'someone-else@example.com', subject: 's', body: 'b' } }],
+          { options: { capability: 'cap-y' } });
+      } catch (err) { outside = err; }
+      a.ok(outside && /APPROVAL_REQUIRED/.test(String(outside.message)),
+        'a second step to an address the grant does not cover needs the human: ' + String(outside && outside.message));
+      a.equal(h.horus.kernel.listStandingGrants()[0].uses, 1, 'and it spent nothing');
+    }
+  },
+  {
+    // Finding 22, medium: only QUARANTINED -> ACTIVE was guarded, so a caller could walk an agent
+    // from QUARANTINED to WARNING (which un-quarantines it) without a human.
+    name: 'KERNEL - quarantined_agent_cannot_leave_quarantine_without_a_human',
+    fn: async () => {
+      const h = createHarness();
+      h.horus.kernel.setAgentState('agent-1', 'QUARANTINED', { by: 'aocs', reason: 'incident' });
+      for (const target of ['WARNING', 'RESTRICTED', 'ACTIVE']) {
+        let err = null;
+        try { h.horus.kernel.setAgentState('agent-1', target, { by: 'aocs' }); } catch (e) { err = e; }
+        a.ok(err && /AGENT_STATE_TRANSITION_REFUSED|only the human owner/.test(String(err.message)),
+          'QUARANTINED -> ' + target + ' is refused: ' + String(err && err.message));
+        a.equal(h.horus.kernel.agentState('agent-1'), 'QUARANTINED', 'the agent stays quarantined');
+      }
+      a.equal(h.horus.kernel.setAgentState('agent-1', 'RETIRED', { by: 'aocs' }).state, 'RETIRED', 'QUARANTINED -> RETIRED is allowed');
+      let back = null;
+      try { h.horus.kernel.setAgentState('agent-1', 'ACTIVE', { authority: h.authority }); } catch (e) { back = e; }
+      a.ok(back && /AGENT_STATE_TRANSITION_REFUSED/.test(String(back.message)), 'RETIRED is final, even for the owner: ' + String(back && back.message));
+
+      // The documented human release still works.
+      h.horus.kernel.setAgentState('agent-2', 'QUARANTINED', { by: 'aocs' });
+      a.equal(h.horus.kernel.setAgentState('agent-2', 'ACTIVE', { authority: h.authority, by: 'user' }).state, 'ACTIVE',
+        'the owner can release an agent');
+    }
+  },
+  {
+    // Finding 33, low: the plan decision started at ALLOW and only DENY and NEEDS_APPROVAL moved it,
+    // so any other value from a policy engine was read as an allow.
+    name: 'KERNEL - an_unknown_policy_decision_is_denied',
+    fn: async () => {
+      const h = createHarness({ horus: { policy: { evaluate: () => ({ decision: 'ALLOW_WITH_LOG', reason: 'looks fine' }) } } });
+      let err = null;
+      try {
+        issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
+      } catch (e) { err = e; }
+      a.ok(err && /POLICY_DENY/.test(String(err.message)), 'the plan is denied: ' + String(err && err.message));
+      const assessed = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
+      a.equal(assessed.data.steps[0].code, 'UNKNOWN_DECISION', 'and the chain says why: ' + JSON.stringify(assessed.data.steps[0]));
+    }
+  },
+  {
+    // Finding 35, low: revoke defaulted a missing authority to the human owner, so any caller could
+    // revoke any capsule and no incident was recorded.
+    name: 'KERNEL - revoke_without_authority_is_refused_and_logged',
+    fn: async () => {
+      const h = createHarness();
+      const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
+      let err = null;
+      try { h.horus.kernel.revoke(capsule.id, {}); } catch (e) { err = e; }
+      a.ok(err && /NO_SELF_AUTHORIZATION/.test(String(err.message)), 'the call is refused: ' + String(err && err.message));
+      a.equal(h.horus.kernel.isRevoked(capsule.id), false, 'the capsule is not revoked');
+      const incidents = h.horus.ledger.list().filter((e) => e.type === 'security.incident' && e.data.incidentType === 'NO_SELF_AUTHORIZATION');
+      a.equal(incidents.length, 1, 'and the attempt is in the chain');
+    }
+  },
+  {
+    // Finding 24, medium, the part that can be fixed without changing who may run what: the chain
+    // now says whether the caller supplied a provenance trace at all.
+    name: 'KERNEL - the_assessment_records_whether_a_provenance_trace_was_supplied',
+    fn: async () => {
+      const h = createHarness();
+      issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
+      const without = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
+      a.equal(without.data.steps[0].traced, false, 'no trace supplied is written down: ' + JSON.stringify(without.data.steps[0]));
+
+      const h2 = createHarness();
+      issueCapsule(h2, [{ action: 'web.search', params: { query: 'q' } }], { options: {} });
+      const traced = h2.horus.kernel.authorize({
+        taskId: 'task-2', agentId: 'agent-1',
+        steps: [{ action: 'web.search', params: { query: 'q' } }],
+        provenance: [{ action: 'web.search', marked: [], taintedDestinations: [] }],
+        authority: h2.authority
+      });
+      a.ok(traced.id, 'the traced plan runs');
+      const withTrace = h2.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
+      a.equal(withTrace.data.steps[0].traced, true, 'a supplied trace is recorded as one');
     }
   }
 ];
