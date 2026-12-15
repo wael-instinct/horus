@@ -34,8 +34,15 @@ function createQueue(opts) {
     return parsed;
   }
 
-  function corruptState() {
-    return { items: [], note: 'the previous queue file did not parse; it was replaced at ' + new Date(now()).toISOString() };
+  function corruptState(backupPath) {
+    const at = new Date(now()).toISOString();
+    return {
+      items: [],
+      note: 'the previous queue file did not parse; it was replaced at ' + at,
+      // Where the bytes that did not parse are kept. A corrupt queue may still hold approvals a
+      // person gave, and overwriting it is how they would be lost with nothing to look at.
+      corruptBackup: backupPath || null
+    };
   }
 
   // Reading is not a decision, so it takes no lock. A file that does not parse is reported the same
@@ -63,8 +70,21 @@ function createQueue(opts) {
     } catch (err) {
       if (!/STATE_CORRUPT/.test(String(err && err.message ? err.message : err))) throw err;
       // A corrupt queue file is replaced once, with the note, and the operation runs on the empty
-      // queue: the same behaviour the unlocked version had, now under the lock for the retry.
-      state.write(corruptState());
+      // queue. The old bytes are copied aside first, and the replacement happens inside the lock:
+      // two processes finding the same corrupt file must not each write their own empty queue over
+      // the other, and neither may quietly delete what was there.
+      storage.withLock(lock, () => {
+        let backup = null;
+        try {
+          if (storage.exists(file)) {
+            backup = file + '.corrupt-' + new Date(now()).toISOString().replace(/[:.]/g, '-');
+            storage.writeText(backup, storage.readText(file));
+          }
+        } catch (err) {
+          backup = null;
+        }
+        storage.writeTextAtomic(file, JSON.stringify(corruptState(backup), null, 2) + '\n');
+      });
       run();
     }
     return value;

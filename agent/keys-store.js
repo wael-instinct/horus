@@ -99,11 +99,18 @@ function loadOrCreateKernelKeys(opts) {
     if (!err || err.code !== 'EEXIST') throw err;
   }
   if (!won) {
+    // The winner wrote its private half directly at the path, so a reader can catch it mid-write.
+    // Retry the read rather than failing a start that is about to be fine.
+    let lastErr = null;
     for (let i = 0; i < 200; i++) {
-      if (storage.exists(privatePath) && storage.exists(publicPath)) return loadOrCreateKernelKeys(options);
+      try {
+        if (storage.exists(privatePath) && storage.exists(publicPath)) return loadOrCreateKernelKeys(options);
+      } catch (err) {
+        lastErr = err;
+      }
       if (typeof storage.sleepSync === 'function') storage.sleepSync(5);
     }
-    throw new Error('KEY_PAIR_RACE: ' + privatePath + ' was created by another process but its public half never appeared');
+    throw lastErr || new Error('KEY_PAIR_RACE: ' + privatePath + ' was created by another process but its public half never appeared');
   }
   try {
     storage.writeText(publicPath, publicPem);

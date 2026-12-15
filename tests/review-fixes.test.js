@@ -697,5 +697,27 @@ module.exports = [
       const onDisk = loadOrCreateKernelKeys({ dir });
       a.equal(onDisk.fingerprint, fingerprints[0], 'the pair on disk is the one they all reported');
     }
+  },
+  {
+    // Finding 30, low: a corrupt queue file was replaced by a raw unlocked write that discarded
+    // whatever was in it and said nothing anywhere.
+    name: 'QUEUE - a_corrupt_queue_file_is_kept_aside_before_it_is_replaced',
+    fn: async () => {
+      const { createQueue } = require('../agent/queue');
+      const dir = tempWorkspace('g30');
+      const file = path.join(dir, 'queue.json');
+      const corrupt = '{"items": [{"id": "q-1", "status": "pending", "steps": [{"action": "email.send"';
+      fs.writeFileSync(file, corrupt);
+      const queue = createQueue({ file, lock: path.join(dir, 'queue.lock') });
+      const added = queue.add({ steps: [{ action: 'web.search' }] });
+      a.ok(added && added.id, 'the queue accepted the new entry');
+      a.equal(queue.list('pending').length, 1, 'on the empty queue it rebuilt');
+
+      const backups = fs.readdirSync(dir).filter((name) => name.indexOf('queue.json.corrupt-') === 0);
+      a.equal(backups.length, 1, 'the bytes that did not parse were kept: ' + JSON.stringify(fs.readdirSync(dir)));
+      a.equal(fs.readFileSync(path.join(dir, backups[0]), 'utf8'), corrupt, 'byte for byte');
+      const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+      a.equal(state.corruptBackup, path.join(dir, backups[0]), 'and the rebuilt queue says where they are');
+    }
   }
 ];

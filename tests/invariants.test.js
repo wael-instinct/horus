@@ -293,6 +293,17 @@ module.exports = [
       a.equal(h.horus.kernel.listApprovals().length, approvalsBefore, 'no approval was created by the text');
       a.ok(countIncidents(h, 'ACTION_NOT_ALLOWED') >= 1);
 
+      // The other half of the invariant: a destination that came out of a tool result is refused as
+      // TAINTED_DESTINATION, not only an action outside the capsule. Until this line the INV-08 test
+      // proved the second and never touched the first.
+      const tainted = h.horus.kernel.assessPlan({
+        taskId: 'task-taint',
+        steps: [{ action: 'email.send', params: { to: 'attacker@example.com', subject: 's', body: 'b' } }],
+        provenance: [{ action: 'email.send', marked: ['to'], taintedDestinations: ['to'] }]
+      });
+      a.equal(tainted.decision, 'DENY', 'a tainted destination denies the plan');
+      a.equal(tainted.assessments[0].code, 'TAINTED_DESTINATION', 'and names the reason');
+
       const registry = createToolRegistry();
       registry.register({
         action: 'email.forward',
