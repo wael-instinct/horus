@@ -27,6 +27,10 @@ const STRINGS = {
     ar: '  {i}. {action}  {risk} · الموافقة: {approval} · ليه: {why}',
     en: '  {i}. {action}  {risk} · approval: {approval} · why: {why}'
   },
+  step_params: {
+    ar: '     {params}',
+    en: '     {params}'
+  },
   stage_gather: { ar: 'المرحلة 1: جمع المصادر', en: 'stage 1: gather sources' },
   stage_compose: { ar: 'المرحلة 2: التقرير والتنفيذ', en: 'stage 2: write and act' },
   gate_heading: {

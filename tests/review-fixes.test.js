@@ -791,5 +791,41 @@ module.exports = [
       a.equal(other.signals.filter((s) => s.agentId === 'agent-1').length, 0, 'agent-2 does not inherit them');
       a.equal(other.to, 'ACTIVE', 'and stays where it was');
     }
+  },
+  {
+    // Finding 26, medium: approveQueued printed the action, risk and reason but not the params, then
+    // granted approval for every gate and recorded no params hash, so the owner approved a call they
+    // were never shown and could not compare with what ran.
+    name: 'QUEUE - approving_a_queued_step_shows_its_params_and_binds_the_approval_to_them',
+    fn: async () => {
+      const { createAgent } = require('../agent/agent');
+      const { createQueue } = require('../agent/queue');
+      const dir = tempWorkspace('g26');
+      const lines = [];
+      const agent = createAgent({
+        userId: 'user-wael', workspace: dir, out: (line) => lines.push(String(line)),
+        env: {}, mode: 'scripted', approval: { ask: async () => true }
+      });
+      const queue = createQueue({ file: path.join(dir, 'queue.json'), lock: path.join(dir, 'queue.lock') });
+      const item = queue.add({
+        runId: 'r1', lang: 'en', request: 'send the report',
+        steps: [{
+          action: 'email.send', riskLevel: 'R3', approvalKind: 'EXPLICIT',
+          params: { to: 'demo@example.com', subject: 'report', body: 'the body' }
+        }],
+        provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
+      });
+      const run = await agent.approveQueued(item.id, { authority: HUMAN, lang: 'en' });
+      a.ok(run, 'the queued entry ran: ' + JSON.stringify(run).slice(0, 160));
+      const printed = lines.join('\n');
+      a.ok(printed.includes('"to":"demo@example.com"'), 'the printed plan shows the params themselves: ' + printed.slice(0, 400));
+
+      const granted = agent.horus.ledger.list().filter((e) => e.type === 'approval.granted').pop();
+      a.ok(granted, 'an approval was recorded');
+      a.ok(granted.data.paramsHash, 'and it carries the hash of the params that were shown');
+      const shown = granted.data.paramsHash;
+      const expected = require('../src/canonical').sha256(require('../src/canonical').canonical({ to: 'demo@example.com', subject: 'report', body: 'the body' }));
+      a.equal(shown, expected, 'the hash is of the params that were printed');
+    }
   }
 ];

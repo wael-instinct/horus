@@ -604,6 +604,11 @@ function createAgent(opts) {
       const steps = item.steps || [];
       out(t(lang, 'queue_item', { id: item.id, capability: item.capability || '-', at: item.createdAt, n: steps.length }));
       for (const line of planLines(lang, steps)) out(line);
+      // The parameters are what the person is approving: an action name and a risk level are not
+      // enough to judge a send, and an approval that cannot be compared with what ran is not one.
+      for (const step of steps) {
+        out(t(lang, 'step_params', { params: JSON.stringify(step.params || {}) }));
+      }
       const run = await horus.runTask({
         authority: req.authority,
         agentId,
@@ -618,12 +623,16 @@ function createAgent(opts) {
         return run;
       }
       for (const gate of (run.gate || run.missing || [])) {
+        const gateStep = steps.find((s) => s.action === gate.action) || null;
         const record = horus.kernel.grantApproval({
           taskId: run.taskId,
           action: gate.action,
           riskLevel: gate.riskLevel,
           authority: req.authority,
-          channel: 'queue'
+          channel: 'queue',
+          // The approval is bound to the params that were printed, so a different call cannot run
+          // under it and the ledger can be compared with what the person saw.
+          params: gateStep ? gateStep.params : undefined
         });
         out(t(lang, 'approved', { id: record.id, channel: 'queue' }));
       }
