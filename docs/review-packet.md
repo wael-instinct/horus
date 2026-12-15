@@ -582,55 +582,55 @@ No hedging. If it is not on this list, it is either built and tested or it is no
 
 ### 6.1 The 40-run loop on the final commit
 
-Forty consecutive runs of the full suite on `c5a075f`, the last code commit of the first build, each written to its own file (`/tmp/flaky/run-NN.txt` in the build environment; the counts are reproduced below). No run skipped, none explained away. That loop is on the 175-test tree. The reviewer fixes since then added five tests (the gateway counters file and the lock seam), and the suite has been run five times on the tip that produced this packet: 180 passed, 0 failed each, shown in the header. A fresh 40-run loop on the final tree is running and its result belongs in the next packet revision; if this line is still here, it has not landed yet, and that is a finding rather than a rounding.
+Forty consecutive runs of the full suite on the final tree, 180 tests, each written to its own file. No run skipped, none explained away.
 
 ```
-run 1: exit=0 passed: 175   failed: 0   in 7718ms
-run 2: exit=0 passed: 175   failed: 0   in 7688ms
-run 3: exit=0 passed: 175   failed: 0   in 7670ms
-run 4: exit=0 passed: 175   failed: 0   in 7676ms
-run 5: exit=0 passed: 175   failed: 0   in 7672ms
-run 6: exit=0 passed: 175   failed: 0   in 7786ms
-run 7: exit=0 passed: 175   failed: 0   in 7696ms
-run 8: exit=0 passed: 175   failed: 0   in 7722ms
-run 9: exit=0 passed: 175   failed: 0   in 7798ms
-run 10: exit=0 passed: 175   failed: 0   in 7777ms
-run 11: exit=0 passed: 175   failed: 0   in 7720ms
-run 12: exit=0 passed: 175   failed: 0   in 7815ms
-run 13: exit=0 passed: 175   failed: 0   in 7837ms
-run 14: exit=0 passed: 175   failed: 0   in 7762ms
-run 15: exit=0 passed: 175   failed: 0   in 7714ms
-run 16: exit=0 passed: 175   failed: 0   in 7709ms
-run 17: exit=0 passed: 175   failed: 0   in 7710ms
-run 18: exit=0 passed: 175   failed: 0   in 7770ms
-run 19: exit=0 passed: 175   failed: 0   in 7810ms
-run 20: exit=0 passed: 175   failed: 0   in 7790ms
-run 21: exit=0 passed: 175   failed: 0   in 7797ms
-run 22: exit=0 passed: 175   failed: 0   in 7644ms
-run 23: exit=0 passed: 175   failed: 0   in 7733ms
-run 24: exit=0 passed: 175   failed: 0   in 7708ms
-run 25: exit=0 passed: 175   failed: 0   in 7740ms
-run 26: exit=0 passed: 175   failed: 0   in 7772ms
-run 27: exit=0 passed: 175   failed: 0   in 7743ms
-run 28: exit=0 passed: 175   failed: 0   in 7744ms
-run 29: exit=0 passed: 175   failed: 0   in 7684ms
-run 30: exit=0 passed: 175   failed: 0   in 7653ms
-run 31: exit=0 passed: 175   failed: 0   in 7842ms
-run 32: exit=0 passed: 175   failed: 0   in 7786ms
-run 33: exit=0 passed: 175   failed: 0   in 7852ms
-run 34: exit=0 passed: 175   failed: 0   in 7715ms
-run 35: exit=0 passed: 175   failed: 0   in 7753ms
-run 36: exit=0 passed: 175   failed: 0   in 7712ms
-run 37: exit=0 passed: 175   failed: 0   in 7757ms
-run 38: exit=0 passed: 175   failed: 0   in 7974ms
-run 39: exit=0 passed: 175   failed: 0   in 7836ms
-run 40: exit=0 passed: 175   failed: 0   in 7723ms
+passed: 180   failed: 0   in 9780ms
+passed: 180   failed: 0   in 9947ms
+passed: 180   failed: 0   in 9746ms
+passed: 180   failed: 0   in 9773ms
+passed: 180   failed: 0   in 9711ms
+passed: 180   failed: 0   in 9646ms
+passed: 180   failed: 0   in 10013ms
+passed: 180   failed: 0   in 10070ms
+passed: 180   failed: 0   in 9724ms
+passed: 180   failed: 0   in 9750ms
+passed: 180   failed: 0   in 9657ms
+passed: 180   failed: 0   in 9763ms
+passed: 180   failed: 0   in 9836ms
+passed: 180   failed: 0   in 9756ms
+passed: 180   failed: 0   in 9779ms
+passed: 180   failed: 0   in 9813ms
+passed: 180   failed: 0   in 9777ms
+passed: 180   failed: 0   in 9726ms
+passed: 180   failed: 0   in 9764ms
+passed: 180   failed: 0   in 9776ms
+passed: 180   failed: 0   in 9722ms
+passed: 180   failed: 0   in 9926ms
+passed: 180   failed: 0   in 9799ms
+passed: 180   failed: 0   in 9802ms
+passed: 180   failed: 0   in 9837ms
+passed: 180   failed: 0   in 10299ms
+passed: 180   failed: 0   in 10955ms
+passed: 180   failed: 0   in 10704ms
+passed: 180   failed: 0   in 9920ms
+passed: 180   failed: 0   in 10716ms
+passed: 180   failed: 0   in 9741ms
+passed: 180   failed: 0   in 9902ms
+passed: 180   failed: 0   in 10894ms
+passed: 180   failed: 0   in 9897ms
+passed: 180   failed: 0   in 10167ms
+passed: 180   failed: 0   in 9700ms
+passed: 180   failed: 0   in 9663ms
+passed: 180   failed: 0   in 9727ms
+passed: 180   failed: 0   in 9743ms
+passed: 180   failed: 0   in 9715ms
 
 grep -l "FAIL" /tmp/flaky/*.txt   -> no file
 grep -l "all green" /tmp/flaky/*.txt | wc -l  -> 40
 ```
 
-An earlier loop on the previous commit (`0333fb6`, 167 tests) is also clean: 40 runs, 167 passed, 0 failed each. The two loops bracket the checkpoint and documentation work.
+An earlier loop on `c5a075f`, the last code commit of the first build, was 40 runs of 175 tests, all clean. The two loops bracket the reviewer fixes.
 
 ### 6.2 Mutation checks, reproducible
 
