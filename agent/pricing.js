@@ -229,31 +229,65 @@ function createPricing(opts) {
 
     const version = doc.version + 1;
     const at = stamp();
-    doc.prices[service] = nextPrice;
-    doc.version = version;
-    doc.effectiveFrom = effectiveFrom;
-    doc.history.push({
-      version,
-      service,
-      from: previous,
-      to: nextPrice,
-      effectiveFrom,
-      at,
-      by: { kind: authority.kind, userId: authority.userId }
+    // The approval was asked about a specific from -> to. If the file moved while the person was
+    // answering, the answer is about a price that is no longer there, and applying it would drop
+    // whatever the other writer just did. The whole write happens under the price file's lock, and
+    // the file is re-read inside it.
+    let outcome = null;
+    storage.withLock(file + '.lock', () => {
+      let fresh;
+      try {
+        fresh = load();
+      } catch (err) {
+        outcome = { ok: false, code: err.code || 'PRICE_FILE_UNREADABLE', detail: String(err.message) };
+        return;
+      }
+      if (fresh.version !== doc.version || fresh.prices[service] !== previous) {
+        outcome = { ok: false, code: 'PRICE_CHANGED_UNDERNEATH', detail: 'the price file changed while the approval was being asked' };
+        try {
+          record('pricing.change_denied', {
+            service, code: 'PRICE_CHANGED_UNDERNEATH', detail: 'the price file changed while the approval was being asked',
+            by: { kind: authority.kind, userId: authority.userId }, at: stamp()
+          });
+        } catch (err) { /* the refusal stands even when it cannot be recorded */ }
+        return;
+      }
+      const next = JSON.parse(JSON.stringify(fresh));
+      next.prices[service] = nextPrice;
+      next.version = version;
+      next.effectiveFrom = effectiveFrom;
+      next.history.push({
+        version,
+        service,
+        from: previous,
+        to: nextPrice,
+        effectiveFrom,
+        at,
+        by: { kind: authority.kind, userId: authority.userId }
+      });
+      storage.writeTextAtomic(file, JSON.stringify(next, null, 2) + '\n');
+      try {
+        // Recorded after the write, and put back if the record cannot be made: a price that moved
+        // with nothing in the chain saying why is the thing this project exists to prevent.
+        record('pricing.changed', {
+          service,
+          oldValue: previous,
+          newValue: nextPrice,
+          effectiveFrom,
+          version,
+          at,
+          riskLevel,
+          approvalKind: RISK_TABLE[riskLevel].approval,
+          approvedBy: { kind: authority.kind, userId: authority.userId }
+        });
+      } catch (err) {
+        storage.writeTextAtomic(file, JSON.stringify(fresh, null, 2) + '\n');
+        outcome = { ok: false, code: 'LEDGER_UNAVAILABLE', detail: 'the change was not recorded, so it was put back: ' + String(err && err.message ? err.message : err) };
+        return;
+      }
+      outcome = { ok: true, version, previous, price: nextPrice, effectiveFrom };
     });
-    save(doc);
-    record('pricing.changed', {
-      service,
-      oldValue: previous,
-      newValue: nextPrice,
-      effectiveFrom,
-      version,
-      at,
-      riskLevel,
-      approvalKind: RISK_TABLE[riskLevel].approval,
-      approvedBy: { kind: authority.kind, userId: authority.userId }
-    });
-    return { ok: true, version, previous, price: nextPrice, effectiveFrom };
+    return outcome;
   }
 
   return { file, load, save, quote, changePrice, priceAt: (service, at) => priceAt(load(), service, at) };

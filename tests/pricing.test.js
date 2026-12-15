@@ -171,6 +171,72 @@ module.exports = [
     }
   },
   {
+    // Finding 28, medium: changePrice read the file, waited for the owner's answer, then saved the
+    // stale copy and recorded afterwards. A change made while the answer was being given was lost,
+    // and a ledger failure left a changed price with no record.
+    name: 'PRICING - a_price_that_moved_during_the_approval_is_not_overwritten',
+    fn: async () => {
+      const dir = tempDir();
+      const file = path.join(dir, 'pricing.json');
+      let raced = false;
+      const approval = {
+        ask: async () => {
+          // Another writer changes the file while the person is being asked.
+          if (!raced) {
+            raced = true;
+            const other = JSON.parse(fs.readFileSync(file, 'utf8'));
+            other.prices['email.send'] = '0.7777';
+            other.version = other.version + 1;
+            fs.writeFileSync(file, JSON.stringify(other, null, 2) + '\n');
+          }
+          return true;
+        }
+      };
+      const pricing = createPricing({
+        file,
+        ledger: createLedger({ now: () => new Date('2026-12-14T10:00:00.000Z') }),
+        approval,
+        authority: AUTHORITY,
+        userId: 'user-wael',
+        lang: 'en',
+        now: () => new Date('2026-12-14T10:00:00.000Z')
+      });
+      pricing.load();
+      const res = await pricing.changePrice({ service: 'email.send', price: '0.9999', effectiveFrom: '2027-01-01', authority: AUTHORITY });
+      a.equal(res.ok, false, 'the change is refused: ' + JSON.stringify(res));
+      a.equal(res.code, 'PRICE_CHANGED_UNDERNEATH', 'and says why');
+      a.equal(pricing.load().prices['email.send'], '0.7777', 'the other writer\'s price is intact');
+      a.equal(pricing.load().version, 2, 'and its version stands');
+    }
+  },
+  {
+    // The other half of finding 28: the ledger record is the reason the price moved, so a change
+    // that cannot be recorded is put back.
+    name: 'PRICING - a_change_that_cannot_be_recorded_is_put_back',
+    fn: async () => {
+      const dir = tempDir();
+      const file = path.join(dir, 'pricing.json');
+      const realLedger = createLedger({ now: () => new Date('2026-12-14T10:00:00.000Z') });
+      const ledger = Object.assign({}, realLedger, {
+        append: (event) => {
+          if (event && event.type === 'pricing.changed') throw new Error('ENOSPC: no space left on device');
+          return realLedger.append(event);
+        }
+      });
+      const pricing = createPricing({
+        file, ledger, approval: createScriptedApproval({ answers: ['y'] }),
+        authority: AUTHORITY, userId: 'user-wael', lang: 'en',
+        now: () => new Date('2026-12-14T10:00:00.000Z')
+      });
+      const before = pricing.load();
+      const res = await pricing.changePrice({ service: 'email.send', price: '0.9999', effectiveFrom: '2027-01-01', authority: AUTHORITY });
+      a.equal(res.ok, false, 'the change is refused: ' + JSON.stringify(res));
+      a.equal(res.code, 'LEDGER_UNAVAILABLE');
+      a.equal(pricing.load().prices['email.send'], before.prices['email.send'], 'the price did not move');
+      a.equal(pricing.load().version, before.version, 'and no version was cut');
+    }
+  },
+  {
     name: 'PRICING - an existing quote keeps the price it was quoted at',
     fn: async () => {
       const { pricing, options } = build();
