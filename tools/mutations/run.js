@@ -113,7 +113,7 @@ const MUTATIONS = [
     test: 'review-fixes.test.js', filter: 'registry_handler_not_reachable' },
   { id: 'rv6', what: 'the idempotency key is recorded after the await again',
     file: 'src/gateway.js',
-    find: "      idempotency.set(key, { outcome: null, at: new Date(now()).toISOString(), action, pending: true });",
+    find: "      idempotency.set(key, { outcome: null, at: new Date(now()).toISOString(), action, paramsHash, capsuleId: capsule.id, pending: true });",
     replace: "      void key;",
     test: 'review-fixes.test.js', filter: 'idempotency_key_is_marked_in_flight' },
   { id: 'rv7', what: 'the secret scan runs after the effect only',
