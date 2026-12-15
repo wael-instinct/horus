@@ -16,6 +16,8 @@
 //   node tests/fixtures/worker.js sched-add   <workspace> '<json spec>'  (waits for "go" on stdin)
 //   node tests/fixtures/worker.js sched-claim <workspace> <task id>      (waits for "go" on stdin)
 //   node tests/fixtures/worker.js lock-fence <workspace>                 (waits for "go" on stdin)
+//   node tests/fixtures/worker.js gw-issue   <workspace> '<json spec>'
+//   node tests/fixtures/worker.js gw-exec    <workspace> '<json spec>'   (waits for "go" on stdin)
 const { createAgent } = require('../../agent/agent');
 const { createScriptedApproval } = require('../../agent/approval');
 const { createLedger } = require('../../src/ledger');
@@ -187,6 +189,42 @@ async function main() {
 
   // Hold the workspace lock and report whether it is still ours, before and after a pause the parent
   // uses to replace it underneath us. That is the fence the critical section relies on.
+  // A capsule issued by this process, so two other processes can try to spend it at the same time.
+  if (command === 'gw-issue') {
+    const spec = JSON.parse(payload);
+    const agent = buildAgent();
+    const capsule = agent.horus.kernel.authorize({
+      taskId: spec.taskId || 'task-gw',
+      agentId: 'agent-1',
+      steps: [{ action: 'web.search', params: { query: 'q' } }],
+      authority: AUTHORITY,
+      options: { maxUses: spec.maxUses || 1 }
+    });
+    print({ ok: true, capsule });
+    return;
+  }
+
+  // One gateway execution, at the moment the parent says go. The agent is built first, so the
+  // gateway has rebuilt its counters from the ledger before any of them runs anything.
+  if (command === 'gw-exec') {
+    const spec = JSON.parse(payload);
+    const agent = buildAgent();
+    await waitForGo();
+    try {
+      const result = await agent.horus.gateway.execute({
+        capsule: spec.capsule,
+        action: 'web.search',
+        params: { query: 'q' },
+        idempotencyKey: spec.key
+      });
+      print({ ok: result.ok === true, code: result.code || null, replayed: Boolean(result.replayed) });
+    } catch (err) {
+      print({ ok: false, code: codeOf(err), message: String(err && err.message ? err.message : err) });
+    }
+    process.stdin.destroy();
+    return;
+  }
+
   if (command === 'lock-fence') {
     const storage = require('../../agent/storage.node.js');
     const lockPath = path.join(workspace, 'state', 'state.lock');

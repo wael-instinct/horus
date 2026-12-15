@@ -18,7 +18,7 @@ const { createMailer } = require('./mailer');
 const { createModelClient } = require('./model');
 const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
-const { statePaths, createJournal, createGrantStore, rotateLedger } = require('./persistence');
+const { statePaths, createJournal, createGrantStore, createGatewayStore, rotateLedger } = require('./persistence');
 const { createClockGuard } = require('./clock');
 const { loadOrCreateKernelKeys } = require('./keys-store');
 const { createAnchor, checkAnchor } = require('./anchor');
@@ -65,8 +65,11 @@ function createAgent(opts) {
     : null);
   // One key for this workspace, not one per process: an export signed today can be checked tomorrow
   // against a public key that already existed.
+  // The gateway's counters live on disk too, so two live processes on one workspace cannot both
+  // spend one capsule use or run the same idempotency key.
+  const gatewayStore = options.gatewayStore || (state ? createGatewayStore({ file: state.gateway, lock: state.stateLock, now: options.now }) : null);
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
-  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, keys: kernelKeys });
+  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, gatewayStore, keys: kernelKeys });
   const queue = options.queue || createQueue({
     file: storage.resolve(workspace, 'queue.json'),
     lock: storage.resolve(workspace, 'queue.lock'),

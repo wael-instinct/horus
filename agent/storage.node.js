@@ -172,6 +172,8 @@ module.exports = {
     const options = opts || {};
     const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 15000;
     const staleMs = Number.isFinite(options.staleMs) ? options.staleMs : 30000;
+    // Test-only seam, same as the grants lock: called between the judgement and the break.
+    const onBeforeBreak = typeof options.onBeforeBreak === 'function' ? options.onBeforeBreak : null;
     const startedAt = Date.now();
     const token = process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
     const readToken = () => {
@@ -198,6 +200,7 @@ module.exports = {
       if (stamp !== null && Date.now() - stamp > staleMs) {
         const seenToken = readToken();
         const unique = lockPath + '.stale-' + process.pid + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+        if (onBeforeBreak) onBeforeBreak({ lockPath, seenToken });
         let moved = false;
         try {
           fs.renameSync(lockPath, unique);

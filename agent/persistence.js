@@ -31,6 +31,7 @@ function statePaths(workspace) {
     dir,
     ledger: storage.resolve(dir, 'ledger.jsonl'),
     grants: storage.resolve(dir, 'grants.json'),
+    gateway: storage.resolve(dir, 'gateway.json'),
     schedule: storage.resolve(dir, 'schedule.json'),
     clock: storage.resolve(dir, 'clock.json'),
     anchors: storage.resolve(dir, 'anchors'),
@@ -259,20 +260,20 @@ function createJournal(opts) {
 // The standing grants, as the kernel's own records. The kernel loads them at construction and
 // saves the whole set after every change, so a grant created in one process is the same object in
 // the next one: same scope, same conditions, same budget, same spent uses, same expiry.
-function createGrantStore(opts) {
+// One exclusive lock, shared by everything that has to check and then act on a JSON file: the
+// grants file and the gateway counters. It is a file whose content is the holder's token, created
+// with link(2) so the content exists the instant the path does; a lock left by a dead process is
+// broken by renaming it and comparing what moved with what was judged; a live holder's lock is put
+// back rather than deleted; and every critical section checks that the lock is still its own before
+// it writes.
+function createExclusiveLock(opts) {
   const options = opts || {};
-  const state = createJsonState({
-    file: options.file,
-    lock: options.lock,
-    what: 'the grants file',
-    empty: () => ({ version: 1, grants: [] })
-  });
-
-  // ---- the spend lock ------------------------------------------------------
-  // Spending a grant is one critical section: lock, re-read the file, re-check capacity, spend,
-  // write through a temp file and a rename, release. Without it two processes each pass the check
-  // against their own copy and each spend the same use.
-  const lockFile = options.exclusiveLock || (state.file + '.lock');
+  const lockFile = options.lockFile;
+  // Test-only seam: called with the lock path at the exact moment between the ownership judgement
+  // and the rename that breaks the lock. Nothing in production sets it; the concurrency test uses it
+  // to force the interleaving instead of hoping timing produces it.
+  const onBeforeBreak = typeof options.onBeforeBreak === 'function' ? options.onBeforeBreak : null;
+  const what = options.what || 'this file';
   const lockSupport = storage.exclusiveLockSupport || 'none';
   const staleMs = Number.isFinite(options.staleMs) ? options.staleMs : 30000;
   const hardMaxMs = Number.isFinite(options.hardMaxMs) ? options.hardMaxMs : 10 * 60 * 1000;
@@ -322,6 +323,7 @@ function createGrantStore(opts) {
   // section exists to prevent, so what moved is compared with what was judged: if they differ, the
   // live lock goes back and this caller retries.
   function breakLock(expectedText) {
+    if (onBeforeBreak) onBeforeBreak({ lockFile, expectedText });
     const unique = lockFile + '.broken-' + storage.pid() + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
     try {
       storage.rename(lockFile, unique);
@@ -349,7 +351,7 @@ function createGrantStore(opts) {
 
   function withExclusive(fn) {
     const startedAt = Date.now();
-    const token = JSON.stringify({ pid: storage.pid(), at: new Date().toISOString(), what: 'grants' });
+    const token = JSON.stringify({ pid: storage.pid(), at: new Date().toISOString(), what });
     for (;;) {
       const attempt = storage.createExclusive(lockFile, token);
       if (attempt.ok) {
@@ -369,8 +371,8 @@ function createGrantStore(opts) {
       }
       // mtimeMs is an absolute stamp, so the age is now minus it. Comparing the stamp itself to
       // staleMs would make every lock look ancient.
-      const holderText = readLockText();
       const stamp = storage.mtimeMs(lockFile);
+      const holderText = readLockText();
       const verdict = abandonment(readLockHolder(), stamp === null ? null : Date.now() - stamp);
       if (verdict.abandoned) {
         breakLock(holderText);
@@ -382,6 +384,106 @@ function createGrantStore(opts) {
       storage.sleepSync(2 + Math.floor(Math.random() * 6));
     }
   }
+
+  return { withExclusive, lockFile, lockSupport };
+}
+
+
+// The gateway's counters, on disk: how many uses each capsule has spent, which nonces have been
+// seen, and which idempotency keys have run. They are rebuilt from the ledger at construction,
+// which covers a restart; this file covers the other case, two live processes on one workspace,
+// where each process would otherwise rebuild its own copy at boot and share nothing afterwards.
+function createGatewayStore(opts) {
+  const options = opts || {};
+  const now = options.now || (() => new Date());
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the gateway counters file',
+    empty: () => ({ version: 1, capsules: {}, nonces: {}, idempotency: {} })
+  });
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'the gateway counters',
+    staleMs: options.staleMs,
+    maxWaitMs: options.maxWaitMs
+  });
+
+  function read() {
+    const parsed = state.read();
+    const shaped = parsed && typeof parsed === 'object' ? parsed : {};
+    return {
+      version: 1,
+      capsules: shaped.capsules && typeof shaped.capsules === 'object' ? shaped.capsules : {},
+      nonces: shaped.nonces && typeof shaped.nonces === 'object' ? shaped.nonces : {},
+      idempotency: shaped.idempotency && typeof shaped.idempotency === 'object' ? shaped.idempotency : {}
+    };
+  }
+
+  // One reservation, under the lock: re-read the counters from disk, decide, and record the use
+  // before the caller runs anything. Two live processes therefore cannot both spend one use, and a
+  // key that has already run is refused by the file rather than by one process's memory.
+  function reserve(input) {
+    const req = input || {};
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    let result;
+    try {
+      result = lock.withExclusive((guard) => {
+        const current = read();
+        const seenNonce = current.nonces[req.nonce];
+        if (seenNonce && seenNonce !== req.capsuleId) {
+          return { ok: false, code: 'NONCE_REUSED', reason: 'nonce was already used by capsule ' + seenNonce };
+        }
+        if (current.idempotency[req.key]) {
+          return { ok: false, code: 'ALREADY_EXECUTED', prior: current.idempotency[req.key] };
+        }
+        const used = Number(current.capsules[req.capsuleId] || 0);
+        if (used >= req.maxUses) {
+          return { ok: false, code: 'MAX_USES_EXHAUSTED', reason: 'maxUses ' + req.maxUses + ' already used', uses: used };
+        }
+        const at = new Date(now()).toISOString();
+        current.capsules[req.capsuleId] = used + 1;
+        current.nonces[req.nonce] = req.capsuleId;
+        current.idempotency[req.key] = { at, action: req.action || null, capsuleId: req.capsuleId };
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the gateway counters lock was taken by another process before the write' };
+        }
+        state.write(current);
+        return { ok: true, uses: used + 1, at };
+      });
+    } catch (err) {
+      return { ok: false, code: 'GATEWAY_COUNTERS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  return { file: state.file, lockFile: lock.lockFile, lockSupport: lock.lockSupport, read, reserve };
+}
+
+function createGrantStore(opts) {
+  const options = opts || {};
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the grants file',
+    empty: () => ({ version: 1, grants: [] })
+  });
+
+  // ---- the spend lock ------------------------------------------------------
+  // Spending a grant is one critical section: lock, re-read the file, re-check capacity, spend,
+  // write through a temp file and a rename, release. Without it two processes each pass the check
+  // against their own copy and each spend the same use.
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'grants',
+    onBeforeBreak: options.onBeforeBreak,
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs
+  });
+  const withExclusive = lock.withExclusive;
+  const lockFile = lock.lockFile;
+  const lockSupport = lock.lockSupport;
 
   function load() {
     const parsed = state.read();
@@ -399,13 +501,26 @@ function createGrantStore(opts) {
     const held = withExclusive((guard) => {
       const onFile = load();
       const known = new Map(onFile.map((g) => [g && g.id, g]));
+      const mine = new Set(grants.map((g) => g && g.id));
       const merged = grants.map((g) => {
         const disk = g ? known.get(g.id) : null;
         if (!disk) return g;
         const diskUses = Array.isArray(disk.uses) ? disk.uses : [];
-        const mine = Array.isArray(g.uses) ? g.uses : [];
-        return Object.assign({}, g, { uses: diskUses.length > mine.length ? diskUses.slice() : mine });
+        const myUses = Array.isArray(g.uses) ? g.uses : [];
+        // A revocation on disk wins over a copy that was read before it: this process wrote its own
+        // picture of the grant, and the other process's decision to revoke it is not in that picture.
+        const revokedAt = disk.revokedAt || g.revokedAt || null;
+        return Object.assign({}, g, {
+          uses: diskUses.length > myUses.length ? diskUses.slice() : myUses,
+          revokedAt
+        });
       });
+      // A grant another process created while this one was reading is kept, not dropped by the
+      // whole-file write. Nothing here deletes a grant, so a union loses nothing.
+      for (const disk of onFile) {
+        if (!disk || !disk.id || mine.has(disk.id)) continue;
+        merged.push(disk);
+      }
       if (typeof guard === 'function' && !guard()) {
         return { ok: false, code: 'LOCK_LOST', reason: 'the grants lock was taken by another process before the write; nothing was saved', lockFile };
       }
@@ -441,4 +556,4 @@ function createGrantStore(opts) {
 }
 
 module.exports = {
-  rotateLedger, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, parseJsonFile };
+  rotateLedger, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createGatewayStore, createExclusiveLock, parseJsonFile };

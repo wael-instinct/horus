@@ -37,6 +37,7 @@ function createExecutionGateway(opts) {
   const verification = options.verification;
   const now = options.now || (() => new Date());
 
+  const store = options.store || null;  // the counters on disk, shared by every live process
   const idempotency = new Map();   // key -> { outcome, at }
   const uses = new Map();          // capsuleId -> count
   const nonces = new Map();        // nonce -> capsuleId
@@ -235,6 +236,33 @@ function createExecutionGateway(opts) {
     const paramCheck = registry.validateParams(action, params);
     if (!paramCheck.ok) return refuse(paramCheck.code, paramCheck.reason, ctx);
 
+    // The authoritative reservation, immediately before the effect and after every check that
+    // could refuse the call without spending anything. With a store it is one critical section on
+    // the counters file, so two live processes cannot both spend the same use or run the same key;
+    // without one (a page, or a ledger with no file) the in-memory maps above are all there is, and
+    // the port says so.
+    if (store) {
+      const reserved = store.reserve({ capsuleId: capsule.id, maxUses: capsule.maxUses, nonce: capsule.nonce, key, action });
+      if (!reserved.ok) {
+        if (reserved.code === 'ALREADY_EXECUTED') {
+          const prior = reserved.prior || {};
+          const recorded = safeAppend({
+            type: 'gateway.idempotent_replay', taskId: ctx.taskId, actor: 'execution-gateway',
+            data: { key, action, capsuleId: capsule.id, firstExecutedAt: prior.at || null }
+          });
+          return {
+            ok: true, code: 'ALREADY_EXECUTED', replayed: true, recovered: true, recorded: recorded.ok,
+            idempotencyKey: key, firstExecutedAt: prior.at || null,
+            reason: 'this key already executed; the effect is in the ledger, its result is not kept in memory'
+          };
+        }
+        return refuse(reserved.code, reserved.reason, ctx);
+      }
+      uses.set(capsule.id, reserved.uses);
+      nonces.set(capsule.nonce, capsule.id);
+      idempotency.set(key, { outcome: null, at: reserved.at, action });
+    }
+
     // Write-ahead: the intent to run is in the ledger before the tool runs. If that line cannot be
     // written, nothing runs, because an effect that cannot be recorded is not allowed to happen.
     const paramsHash = sha256(canonical(params));
@@ -254,7 +282,7 @@ function createExecutionGateway(opts) {
     }
 
     // execute - the registry will only run with the ticket minted here
-    uses.set(capsule.id, used + 1);
+    if (!store) uses.set(capsule.id, used + 1);
     const tool = registry.get(action);
     let result;
     try {

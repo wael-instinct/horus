@@ -31,7 +31,7 @@ function createHorus(opts) {
     grantsStore: options.grantsStore || null
   });
   const verification = options.verification || createVerificationEngine({ now });
-  const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now });
+  const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });
   const orchestrator = createOrchestrator({ gateway, ledger });
   const aocs = createAocs({ ledger, kernel, now });
   const memory = createMemoryService({ now });

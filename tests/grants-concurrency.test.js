@@ -306,6 +306,86 @@ module.exports = [
     }
   },
   {
+    // The interleaving forced, not hoped for. A lock is judged abandoned; between that judgement and
+    // the rename, another process takes the lock. The break must then see that what it moved is not
+    // what it judged, put it back, and fail rather than run beside a live holder.
+    //
+    // The seam is a callback the production lock exposes for exactly this: onBeforeBreak.
+    name: 'GRANTS - a break cannot steal a lock taken while the break was being decided',
+    fn: async () => {
+      const ws = tempWorkspace();
+      const file = path.join(ws, 'state', 'grants.json');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ version: 1, grants: [grantObject({ budget: { maxUses: 1, perDay: null } })] }));
+      const lockFile = path.join(ws, 'state', 'grants.json.lock');
+      fs.writeFileSync(lockFile, JSON.stringify({ pid: 999999, at: new Date(Date.now() - 60000).toISOString() }));
+      const when = new Date(Date.now() - 60000);
+      fs.utimesSync(lockFile, when, when);
+
+      const intruder = JSON.stringify({ pid: process.pid, at: new Date().toISOString(), what: 'another process' });
+      let hookCalls = 0;
+      const store = createGrantStore({
+        file, lock: path.join(ws, 'state', 'state.lock'), staleMs: 200, maxWaitMs: 300,
+        onBeforeBreak: () => {
+          hookCalls += 1;
+          // Only the first call: the second break attempt (if any) must see a live lock and refuse.
+          if (hookCalls === 1) fs.writeFileSync(lockFile, intruder);
+        }
+      });
+
+      const result = store.spend((grants) => {
+        grants[0].uses = (grants[0].uses || []).concat([{ at: new Date().toISOString() }]);
+        return { ok: true, grants, grant: grants[0] };
+      });
+      a.equal(result.ok, false, 'the spend did not go through while another process held the lock: ' + JSON.stringify(result));
+      a.ok(/LOCK_TIMEOUT|LOCK_LOST|LOCK_UNAVAILABLE/.test(String(result.code)), 'it failed closed: ' + JSON.stringify(result));
+      a.equal(hookCalls >= 1, true, 'the seam was used: ' + hookCalls);
+      a.equal(fs.readFileSync(lockFile, 'utf8'), intruder, 'the live lock the other process took is still there, unchanged');
+      a.equal(usesOnFile(ws), 0, 'and nothing was spent');
+    }
+  },
+  {
+    // A revocation is a write of the whole grants file from one process's copy. If another process
+    // read the file before that revocation and writes its own copy afterwards, the revocation must
+    // not disappear underneath it - that is what "Revocation Wins" means for a file, not just for a
+    // capsule.
+    name: 'GRANTS - a revocation is not lost when another process writes the grants file after it',
+    fn: async () => {
+      const ws = tempWorkspace();
+      const file = path.join(ws, 'state', 'grants.json');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const grant = grantObject({ budget: { maxUses: 5, perDay: null } });
+      fs.writeFileSync(file, JSON.stringify({ version: 1, grants: [grant] }));
+
+      // Process A reads the file.
+      const reader = storeAt(ws, { staleMs: 200, maxWaitMs: 400 });
+      const staleCopy = reader.load().slice();
+      a.equal(staleCopy[0].revokedAt, null, 'A reads the grant before the revocation');
+
+      // Process B revokes it and writes.
+      const revoker = storeAt(ws, { staleMs: 200, maxWaitMs: 400 });
+      const revoked = revoker.load().slice();
+      revoked[0] = Object.assign({}, revoked[0], { revokedAt: new Date().toISOString() });
+      const savedByB = revoker.saveAll(revoked);
+      a.equal(savedByB.ok, true, 'the revocation was written: ' + JSON.stringify(savedByB));
+
+      // Process A now writes its stale copy, exactly as a concurrent creation would.
+      const savedByA = reader.saveAll(staleCopy);
+      a.equal(savedByA.ok, true, 'A wrote: ' + JSON.stringify(savedByA));
+      const onDisk = JSON.parse(fs.readFileSync(file, 'utf8')).grants[0];
+      a.ok(onDisk.revokedAt, 'the revocation survived the later write: ' + JSON.stringify(onDisk));
+
+      // And a grant another process created is not dropped by that later write.
+      const creator = storeAt(ws, { staleMs: 200, maxWaitMs: 400 });
+      const created = creator.load().slice();
+      created.push(grantObject({ id: 'g2', capability: 'cap-y' }));
+      creator.saveAll(created);
+      reader.saveAll(staleCopy);
+      const ids = JSON.parse(fs.readFileSync(file, 'utf8')).grants.map((g) => g.id).sort();
+      a.equal(ids, ['g1', 'g2'], 'both grants are on the file: ' + JSON.stringify(ids));
+    }
+  },
+  {
     // EPERM means the process exists and belongs to another user. Treating it as dead would break a
     // lock a live process is working inside.
     name: 'GRANTS - a pid owned by another user counts as alive',

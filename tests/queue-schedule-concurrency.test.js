@@ -274,11 +274,14 @@ module.exports = [
   {
     // Registering is a read-modify-write too, and it goes through the same lock: a registration that
     // reported success must be on the file, even when five arrive at the same moment.
+    // No abandoned lock in this one: five processes contending for a lock nobody has to break is
+    // the ordinary case, and it must be exact every time. The abandoned-lock case has its own
+    // deterministic test below, because a race that needs one process to land inside another's
+    // microsecond window cannot be a reliable test.
     name: 'SCHEDULE - five processes registering at once keep all five registrations',
     fn: async () => {
       const ws = tempWorkspace('s-add');
       writeSchedule(ws, []);
-      staleLock(ws);
       const list = [];
       for (let i = 0; i < 5; i += 1) {
         list.push(['sched-add', ws, JSON.stringify({ capability: 'cap-y', request: 'send the report ' + i, runAt: new Date(Date.now() + 60000).toISOString() })]);
