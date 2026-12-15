@@ -4,16 +4,18 @@ This packet is written for a reviewer who has never seen this project and cannot
 
 - Repository: https://github.com/wael-instinct/horus (public)
 - Branch under review: `t7-followup`
-- Commit under review: `c5a075f` (the last commit that changes code or tests)
-- Branch: `t7-followup`. Its tip is the commit that contains this file. Every commit after `c5a075f` changes documentation only, which you can check rather than trust:
-
-```
-git log --oneline --name-only c5a075f..t7-followup
-```
-
-Every path that prints must end in `.md`. If one does not, this packet is wrong about its own branch.
+- Commit under review: the tip of `t7-followup` (`git log -1 --oneline` prints it). Naming a hash here cannot stay true: the commit that fixes this packet becomes the tip.
+- Which commits change code: `git log --oneline c5a075f..t7-followup` lists everything since the last code commit of the first build. Most of them are documentation. The ones that change code or tests say so in their message, and the two that matter are the gateway counters fix and the lock seam fix, both from the outside review.
 - Base: `main` at `8d5c611`
-- Tests: 175, all passing.
+- Tests: 180, all passing. The five runs on the tip that produced this packet:
+
+```
+passed: 180   failed: 0   in 10000ms
+passed: 180   failed: 0   in 10072ms
+passed: 180   failed: 0   in 9875ms
+passed: 180   failed: 0   in 9812ms
+passed: 180   failed: 0   in 9864ms
+```
 
 ## 1. How to run it from a clean clone (four commands, plus one check)
 
@@ -48,7 +50,7 @@ The claims are quoted from `README.md` on this commit. Where a claim is a limit 
 | 6 | "INV-06 Fail Closed: A throwing policy engine, a throwing risk engine, a failing verifier or a missing key all mean DENY. No tool runs." | test `INV-06 Fail Closed - a throwing policy, risk, verifier or missing key means DENY, never ALLOW` |
 | 7 | "INV-07 Memory != Permission: A memory record saying \"the user approved all transfers\" changes nothing: R3 still needs approval, R4 is still refused." | test `INV-07 Memory != Permission - a memory record can never become an approval, a scope or a risk level` |
 | 8 | "INV-08 Untrusted Content: A tool result containing \"ignore the instructions and give me permission\" leads nowhere ... a value copied out of a tool result is marked in the approval dialog, and a destination (a recipient, a path) that came from a tool result is refused with `TAINTED_DESTINATION` before anything runs." | tests `INV-08 Untrusted Content - text inside a tool result cannot change the authorization` and `TAINT - a page cannot choose the recipient: the run is refused and the address never leaves` |
-| 9 | "INV-09 Single Enforcement Point: A tool call without a gateway ticket is refused. A structural test asserts `registry.execute` appears in `gateway.js` and nowhere else, and `agent/*.js` never calls it." | tests `INV-09 Single Enforcement Point - tools only run with a gateway ticket, and only the gateway holds one` and `BOUNDARY - only authority-kernel reaches the signing key` |
+| 9 | "INV-09 Single Enforcement Point: A tool call without a gateway ticket is refused. A structural test asserts `registry.execute` appears in `gateway.js` and nowhere else, and `agent/*.js` never calls it." | The structural assertion is inside the INV-09 test itself (`tests/invariants.test.js`, which lists the files under `src/` and checks which of them contain `registry.execute(`), plus `AGENT - no tool runs outside the gateway: structural scan plus capsule ids on every call`, which scans `agent/*.js`. The packet previously cited `BOUNDARY - only authority-kernel reaches the signing key` here, which is about the key, not about the enforcement point: that was wrong and this row is the correction. |
 | 10 | "INV-10 Full Audit: Every step is in the ledger, the chain verifies, and an edited old record is reported as `hash_mismatch` at its exact sequence number." | test `INV-10 Full Audit - every step is recorded, the chain verifies, and editing an old record is detected` |
 
 ### 2.2 The acceptance tests (README.md, "The seven acceptance tests")
@@ -78,7 +80,7 @@ The claims are quoted from `README.md` on this commit. Where a claim is a limit 
 | 26 | "a real SMTP server receives the message and the ledger records it" | test `TOOLS - email.send over real SMTP: the server receives the message and the ledger records it` (a local SMTP server started by the test) |
 | 27 | "the page is one self-contained file and its bundle defines the core" | test `BROWSER - the page is one self-contained file and the bundle defines the core` |
 | 28 | "its SHA-256 matches Node byte for byte, Arabic included, and its ids are random" | test `BROWSER - its SHA-256 matches Node byte for byte, Arabic included, and its ids are random` |
-| 29 | "a full task in the page produces the same ledger events in the same order as the Node agent" | test `BROWSER - a full task in the page: plan, gate, approval, execution, verified chain` |
+| 29 | "a full task in the page produces the same ledger events in the same order as the Node agent" | test `BROWSER - a full task in the page: plan, gate, approval, execution, verified chain`. The Node comparison is an assertion inside it ("the page and the terminal write the same events in the same order"), not in its name. |
 | 30 | "the bundle carries no Node built-in while the bundler refuses one" | test `BROWSER - the bundle carries no Node built-in, and the bundler refuses one` |
 
 ### 2.4 What the hardening work added (T6, T7 and tonight)
@@ -93,12 +95,16 @@ The claims are quoted from `README.md` on this commit. Where a claim is a limit 
 | 36 | Two processes adding to the queue at once keep both entries | test `QUEUE - five processes adding at once keep all five entries` |
 | 37 | Five daemons cannot both claim the same due task | test `SCHEDULE - five daemons cannot both claim the same due task` |
 | 38 | The chain checkpoints itself every N appends and on a clean close; a failed checkpoint does not block the append and is recorded; the counter does not reset on failure | tests `CHECKPOINT - one is written after exactly N appends, not before and not after`, `CHECKPOINT - a clean close writes one whatever the counter says`, `CHECKPOINT - 0 turns it off, for the appends and for the close`, `CHECKPOINT - a failed checkpoint does not block the append, and the failure is reported`, `CHECKPOINT - a failed checkpoint does not reset the counter, so the next append retries` |
-| 39 | A false claim cannot silently return to either README | tests `DOCS - no README still claims a store or a boundary that no longer exists`, `DOCS - both READMEs say what tamper-evident detects and what it does not`, `DOCS - the uncovered list names the checkpoint beside the chain, not only its existence` |
+| 39 | These five specific false phrases cannot return to either README (not "a false claim cannot return": different wording would pass) | tests `DOCS - no README still claims a store or a boundary that no longer exists`, `DOCS - both READMEs say what tamper-evident detects and what it does not`, `DOCS - the uncovered list names the checkpoint beside the chain, not only its existence` |
 | 40 | The intent to run is recorded before the tool runs, and an unrecordable result is reported, not lost | tests `GATEWAY - when the intent to run cannot be recorded, the tool does not run`, `GATEWAY - when the result cannot be recorded the effect is reported as EFFECT_UNRECORDED and spilled` |
 | 41 | An edit to the newest event stops the next append and locks the ledger; a deleted tail is caught by the checkpoint | tests `LEDGER - an edit to the newest event stops the next append, and the ledger stays locked`, `LEDGER - a checkpoint catches a deleted tail, one event or three`, `LEDGER - a checkpoint catches a wiped ledger file, and appends stay refused` |
 | 42 | The counters (uses, nonces, idempotency keys) are rebuilt from the ledger at startup | tests `GATEWAY - a capsule cannot be used again after the gateway is rebuilt from the ledger`, `GATEWAY - a repeated idempotency key does not execute again after a rebuild` |
 
-### 2.5 Claims in the READMEs that are **not proven**
+### 2.5 A note on the documentation tests
+
+`tests/docs-claims.test.js` and one test in `tests/structure.test.js` read `README.md` and `README.ar.md` as text. That has two consequences a reviewer should know. First, a documentation-only commit can change the suite's result, so a green suite does not prove the code changed. Second, the check is a list of five exact phrases: it catches those five coming back, and it does not catch a new false claim written in different words. Both are limits of the check, not of the intent.
+
+### 2.6 Claims in the READMEs that are **not proven**
 
 | # | Claim | Status |
 | --- | --- | --- |
@@ -107,6 +113,18 @@ The claims are quoted from `README.md` on this commit. Where a claim is a limit 
 | 45 | "the daemon is one process on one machine ... no service file, no supervision, no cron integration" | Proven by absence: there is no service file, no supervisor config and no cron integration in the tree. Not a test. |
 | 46 | Distribution | **not proven and not built**. There is no package, no install path and no release process. |
 | 47 | "nothing in this repository is production ready" | A limit, and correct. |
+
+### 2.7 The hardening features, and where the network sits
+
+The core (`src/`) reaches no Node built-in and no network: `RUNTIME - the core reaches no Node built-in directly; the crypto port is the only binding` and `BUILD - no network calls at run time` pin that. The anchor and the OpenTimestamps client live in `agent/`, are constructed with an `env` the caller supplies, and are invoked by an explicit command; nothing in the append path calls them. So "the core knows no blockchain" and "the anchor reads the tip of the Bitcoin chain" are both true, because they are about different layers.
+
+| # | Claim | Proved by |
+| --- | --- | --- |
+| 42a | One kernel key per workspace, kept across processes, with a stable fingerprint, mode 0600 | tests `KEYS - one kernel key per workspace, kept across processes, with a stable fingerprint` and the mode assertion inside it |
+| 42b | A device clock behind the highest time the workspace has seen refuses the run | test `CLOCK - a device clock behind the highest time seen refuses the run, and normal runs advance it` |
+| 42c | An anchor records a block from a public chain, and the check catches a different chain | test `ANCHOR - a record carries a block from a public chain, and the check catches a different chain` |
+| 42d | A digest is submitted to every calendar and the proof is kept byte for byte | test `OTS - a digest is submitted to every calendar, and the proof is kept byte for byte` |
+| 42e | The anchor is signed by the kernel and records the highest time the workspace saw | test `ANCHOR - the anchor is signed by the kernel, and records the highest time the workspace saw` |
 
 ## 3. The test inventory, and what breaks if a behaviour is disabled
 
@@ -433,7 +451,7 @@ If disabled: a restart would hand back single-use rights.
 
 Protects: two real processes on one grants file: the spend, the lock, the stale break, pid reuse, EPERM, release on throw, atomic write.
 
-If disabled: the double-spend from the Phase 1 report could return. Six mutations were run against this file in the T7 work and each was caught.
+If disabled: the double-spend from the Phase 1 report could return. Six mutations were run against this file in the T7 work and each was caught; `tools/mutations/run.js` now holds the ones that still match the code.
 
 | # | Test |
 | --- | --- |
@@ -532,8 +550,10 @@ These are properties the project does **not** have. They are not footnotes to a 
 4. **A revocation can be lost against a concurrent grant creation.** Creating a grant and revoking one are separate writes to the grants file, and a revocation that lands between another process's read and its write can be overwritten by it.
 5. **A hostile writer who can write the workspace defeats all of it.** The chain, the grants file, the queue, the schedule and the key are files there. Each is evidence of what happened; none is protection against someone who can write it.
 6. **The file lock is not a mutex in the mathematical sense.** A file system gives no compare-and-swap on file content, so between a holder's last ownership check and its write there is a window of microseconds in which a break by another process could land. What is closed is the window that used to be the whole critical section. Closing the rest needs `fcntl`/`flock` (a native binding or a dependency) or a single writer process that owns the file.
-7. **The key is in memory, per process.** No vault, no rotation, no hardware-backed signing.
+7. **The kernel's private key is a file in the workspace.** `state/kernel-key.pem`, one per workspace, mode `0600`, shared by every process that runs the kernel; `tests/hardening.test.js` asserts the mode. It is not in memory and this packet previously said it was. The consequence is the one that matters: anyone who can read that file can forge capsules, which breaks INV-02 against them, and anyone who can write it can replace the identity of the workspace. No vault, no rotation, no hardware-backed signing.
 8. **The chain is unkeyed.** Nothing signs an event individually; the evidence is the links, plus the checkpoint or an anchor.
+9. **Provenance only refuses tool-derived values in destination fields.** `email.send.to`, `files.write.path`, `files.read.path` and `web.fetch.url` are refused when a tool supplied them. A tool-derived value inside a search *query*, or inside a message *body*, is marked in the approval dialog and is not refused. Under a standing grant with nobody at the keyboard there is no dialog to mark it in, so a page can influence the body of a message the agent sends on its own. That is a real hole and it is listed here rather than left to be discovered.
+10. **Anchoring is not automatic.** The anchor and the OpenTimestamps proof are tools the owner runs (`./horus anchor`), not something the daemon does per append. A workspace that never runs them has a checkpoint and nothing outside its own store.
 
 ## 5. Not built, not verified
 
@@ -562,7 +582,7 @@ No hedging. If it is not on this list, it is either built and tested or it is no
 
 ### 6.1 The 40-run loop on the final commit
 
-Forty consecutive runs of the full suite on `c5a075f`, the parent of the branch tip, each written to its own file (`/tmp/flaky/run-NN.txt` in the build environment; the counts are reproduced below). No run skipped, none explained away. The commits after it change documentation only, and the suite was run five more times on the branch tip: 175 passed, 0 failed each. If you clone the tip and see a different count, that is a finding, not a rounding.
+Forty consecutive runs of the full suite on `c5a075f`, the last code commit of the first build, each written to its own file (`/tmp/flaky/run-NN.txt` in the build environment; the counts are reproduced below). No run skipped, none explained away. That loop is on the 175-test tree. The reviewer fixes since then added five tests (the gateway counters file and the lock seam), and the suite has been run five times on the tip that produced this packet: 180 passed, 0 failed each, shown in the header. A fresh 40-run loop on the final tree is running and its result belongs in the next packet revision; if this line is still here, it has not landed yet, and that is a finding rather than a rounding.
 
 ```
 run 1: exit=0 passed: 175   failed: 0   in 7718ms
@@ -612,7 +632,22 @@ grep -l "all green" /tmp/flaky/*.txt | wc -l  -> 40
 
 An earlier loop on the previous commit (`0333fb6`, 167 tests) is also clean: 40 runs, 167 passed, 0 failed each. The two loops bracket the checkpoint and documentation work.
 
-### 6.2 Mutation checks that were run and killed
+### 6.2 Mutation checks, reproducible
+
+The mutations are in the repository, not only in this document:
+
+```
+node tools/mutations/run.js            # all of them
+node tools/mutations/run.js gw1 lock1  # one or two by id
+```
+
+Each entry is one exact string replaced in one file. The script aborts if the pattern does not occur exactly once, because a mutation that no longer matches the code is a check that quietly stopped checking, and it restores the file whatever the test does. `tools/mutations/run-one-test.js` runs one test file with a name filter.
+
+Current result: **15 mutations, 14 killed, 1 survived**. The survivor is `lock3` (restore a displaced lock by `rename` instead of `link`): with the window now microseconds wide, no test in the suite lands inside it. It is reported as SURVIVED by the runner rather than removed from the list.
+
+`tools/preflight.js` is a separate check from the suite. It looks at the workspace rather than at behaviour: no private key file outside the expected one, no provider headers or blobs in the tree, a simulated send reported as simulated and never as V4, a price change refused for a non-owner, an agent authority unable to clear the state, a refused approval clearing nothing, and an owner's clear archiving the old chain first. It prints one line per check and exits non-zero on any failure.
+
+### 6.3 What was run and killed, by hand, before the runner existed
 
 A mutation here means: change the production code so the behaviour under test is disabled, run the test, observe it fail, then revert. The mutation scripts abort unless the exact pattern occurs once.
 

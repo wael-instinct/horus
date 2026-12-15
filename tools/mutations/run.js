@@ -1,0 +1,134 @@
+'use strict';
+// The mutation checks, in the repository, so a reviewer can rerun them instead of taking a table's
+// word for it.
+//
+//   node tools/mutations/run.js            # every mutation: apply, run its test, revert
+//   node tools/mutations/run.js gw1 lock2  # only the ones named
+//
+// A mutation is one exact string replaced in one file, so the script aborts if the pattern does not
+// occur exactly once: a mutation that no longer matches the code is a check that silently stopped
+// checking. Each run restores the file from a copy taken before the edit, whatever the test did.
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const ONE = path.join(__dirname, 'run-one-test.js');
+
+const MUTATIONS = [
+  { id: 'gw1', what: 'the gateway ignores the counters file',
+    file: 'src/gateway.js',
+    find: '    if (store) {\n      const reserved = store.reserve(',
+    replace: '    if (false) {\n      const reserved = store.reserve(',
+    test: 'gateway-concurrency.test.js', filter: '' },
+  { id: 'gw2', what: 'the gateway reservation checks but does not write',
+    file: 'agent/persistence.js',
+    find: '        state.write(current);\n        return { ok: true, uses: used + 1, at };',
+    replace: '        return { ok: true, uses: used + 1, at };',
+    test: 'gateway-concurrency.test.js', filter: '' },
+  { id: 'gw3', what: 'the gateway capacity check is skipped',
+    file: 'agent/persistence.js',
+    find: "        if (used >= req.maxUses) {",
+    replace: "        if (false) {",
+    test: 'gateway-concurrency.test.js', filter: 'different keys' },
+  { id: 'lock1', what: 'the break no longer compares what it moved with what it judged',
+    file: 'agent/persistence.js',
+    find: '    if (expectedText !== null && movedText !== null && movedText !== expectedText) {',
+    replace: '    if (false) {',
+    test: 'grants-concurrency.test.js', filter: 'break cannot steal' },
+  { id: 'lock2', what: 'the lock fence always says the lock is ours',
+    file: 'agent/storage.node.js',
+    find: '    const stillHeld = () => readToken() === token;',
+    replace: '    const stillHeld = () => true;',
+    test: 'queue-schedule-concurrency.test.js', filter: 'replaced' },
+  { id: 'lock3', what: 'the restore after a break replaces a lock another process took',
+    file: 'agent/storage.node.js',
+    find: '            try { fs.linkSync(unique, lockPath); } catch (err) { /* the path is taken: leave it */ }',
+    replace: '            try { fs.renameSync(unique, lockPath); } catch (err) { /* the path is taken: leave it */ }',
+    test: 'queue-schedule-concurrency.test.js', filter: 'keep all five registrations' },
+  { id: 'queue1', what: 'take() does not check the status',
+    file: 'agent/queue.js',
+    find: '      if (expect.indexOf(item.status) < 0) return { state: current, value: null };',
+    replace: '      if (false) return { state: current, value: null };',
+    test: 'queue-schedule-concurrency.test.js', filter: 'approve and run' },
+  { id: 'queue2', what: 'the queue writes without its lock',
+    file: 'agent/persistence.js',
+    find: '    return storage.withLock(lockPath, (held) => {\n      const next = mutator(read());',
+    replace: '    return ((fn) => fn(null))((held) => {\n      const next = mutator(read());',
+    test: 'queue-schedule-concurrency.test.js', filter: '' },
+  { id: 'grant1', what: 'an on-disk revocation is ignored by the merge',
+    file: 'agent/persistence.js',
+    find: '        const revokedAt = disk.revokedAt || g.revokedAt || null;',
+    replace: '        const revokedAt = g.revokedAt || null;',
+    test: 'grants-concurrency.test.js', filter: 'revocation is not lost' },
+  { id: 'ckpt1', what: 'the checkpoint counter resets even when the write failed',
+    file: 'src/ledger.js',
+    find: "      result = { ok: false, reason: String(err && err.message ? err.message : err) };\n    }\n    return noteCheckpoint(result);",
+    replace: "      result = { ok: false, reason: String(err && err.message ? err.message : err) };\n    }\n    sinceCheckpoint = 0;\n    return noteCheckpoint(result);",
+    test: 'checkpoint.test.js', filter: 'does not reset the counter' },
+  { id: 'ckpt2', what: 'the checkpoint failure is swallowed',
+    file: 'src/ledger.js',
+    find: "      checkpointFailures.push({ at, reason: result.reason || 'unknown' });",
+    replace: '      void at;',
+    test: 'checkpoint.test.js', filter: 'failure is reported' },
+  { id: 'ckpt3', what: 'the automatic checkpoint never fires',
+    file: 'src/ledger.js',
+    find: '    if (checkpointEvery > 0 && sinceCheckpoint >= checkpointEvery) autoCheckpoint();',
+    replace: '    if (false) autoCheckpoint();',
+    test: 'checkpoint.test.js', filter: 'exactly N appends' },
+  { id: 'ckpt4', what: 'the close-time checkpoint never fires',
+    file: 'src/ledger.js',
+    find: "    if (checkpointEvery === 0) return { ok: false, off: true, reason: 'checkpointing is turned off for this ledger' };\n    return autoCheckpoint();",
+    replace: '    return { ok: true };',
+    test: 'checkpoint.test.js', filter: 'clean close' },
+  { id: 'ckpt5', what: '0 no longer turns checkpointing off',
+    file: 'src/ledger.js',
+    find: 'Number.isFinite(requestedEvery) ? Math.max(0, Math.floor(requestedEvery)) : 50',
+    replace: '50',
+    test: 'checkpoint.test.js', filter: '0 turns it off' },
+  { id: 'docs1', what: 'a false README claim comes back',
+    file: 'README.md',
+    find: '## What tamper-evident means, exactly',
+    replace: '## What tamper-evident means, exactly\n\nThe gate and the signing key live in one process.',
+    test: 'docs-claims.test.js', filter: 'no README still claims' }
+];
+
+function runTest(mutation) {
+  const result = spawnSync(process.execPath, [ONE, mutation.test, mutation.filter], { cwd: ROOT, encoding: 'utf8' });
+  return { code: result.status, out: (result.stdout || '') + (result.stderr || '') };
+}
+
+const wanted = process.argv.slice(2);
+const chosen = wanted.length ? MUTATIONS.filter((m) => wanted.indexOf(m.id) >= 0) : MUTATIONS;
+if (chosen.length !== (wanted.length || MUTATIONS.length)) {
+  console.error('unknown mutation id; known: ' + MUTATIONS.map((m) => m.id).join(' '));
+  process.exit(2);
+}
+
+let survived = 0;
+for (const mutation of chosen) {
+  const target = path.join(ROOT, mutation.file);
+  const original = fs.readFileSync(target, 'utf8');
+  const occurrences = original.split(mutation.find).length - 1;
+  if (occurrences !== 1) {
+    console.log('ABORT  ' + mutation.id + ': the pattern occurs ' + occurrences + ' times in ' + mutation.file);
+    process.exit(2);
+  }
+  fs.writeFileSync(target, original.replace(mutation.find, mutation.replace));
+  let result;
+  try {
+    result = runTest(mutation);
+  } finally {
+    fs.writeFileSync(target, original);
+  }
+  const killed = result.code !== 0;
+  if (!killed) survived += 1;
+  console.log((killed ? 'KILLED  ' : 'SURVIVED') + '  ' + mutation.id + ' - ' + mutation.what);
+  if (killed) {
+    const failLine = result.out.split('\n').filter((line) => line.indexOf('FAIL') === 0)[0] || '';
+    if (failLine) console.log('          ' + failLine.trim());
+  }
+}
+console.log('');
+console.log(chosen.length + ' mutations, ' + (chosen.length - survived) + ' killed, ' + survived + ' survived');
+if (survived > 0) process.exitCode = 1;
