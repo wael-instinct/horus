@@ -719,5 +719,26 @@ module.exports = [
       const state = JSON.parse(fs.readFileSync(file, 'utf8'));
       a.equal(state.corruptBackup, path.join(dir, backups[0]), 'and the rebuilt queue says where they are');
     }
+  },
+  {
+    // Finding 37, low: the returned chain verdict came from the in-memory verifyChain() while the
+    // printed summary used the file-based verify(), so a result could say ok about a file that was
+    // edited underneath it.
+    name: 'AGENT - the_returned_chain_verdict_is_the_file_verification',
+    fn: async () => {
+      const { createAgent } = require('../agent/agent');
+      const dir = tempWorkspace('g37');
+      const lines = [];
+      const agent = createAgent({
+        userId: 'user-wael', workspace: dir, out: (line) => lines.push(String(line)),
+        env: {}, mode: 'scripted', approval: { ask: async () => true }
+      });
+      const run = await agent.run({ request: 'ابحث عن سوق الوكلاء', lang: 'en', authority: HUMAN });
+      a.equal(run.status, 'COMPLETED');
+      const fromFile = agent.horus.ledger.verify();
+      a.deepStrictEqual(run.chain, fromFile, 'the result carries the file verification, not the memory one');
+      a.ok(Object.prototype.hasOwnProperty.call(run.chain, 'anchored'),
+        'and it is the file verdict: it carries the checkpoint answer that verifyChain() does not');
+    }
   }
 ];

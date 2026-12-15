@@ -142,7 +142,7 @@ module.exports = [
     }
   },
   {
-    name: 'PERSIST - an edit in an earlier run is caught, and a broken chain refuses every further append',
+    name: 'PERSIST - an edit in an earlier run is caught, and a ledger opened on a broken chain refuses every further append',
     fn: async () => {
       const workspace = tempWorkspace();
       await makeAgent(workspace).agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
@@ -170,6 +170,32 @@ module.exports = [
       a.throws(() => ledger.append({ type: 'anything', data: {} }), 'LEDGER_CORRUPT');
       a.equal(ledger.verify().ok, false);
       a.equal(ledger.list().length, rows.length, 'nothing was appended to it');
+    }
+  },
+  {
+    // The other half of the sentence above, which the name used to cover and the test did not: a
+    // ledger that is already open checks its tail on append, so an edit in the middle of the chain
+    // does not stop it growing. verify() is what catches that edit. This is the documented limit
+    // ("a tail deletion ... " and the checkpoint section), written as a test rather than a claim.
+    name: 'PERSIST - a live ledger checks its tail, so a mid-chain edit is caught by verify() and not by the next append',
+    fn: async () => {
+      const workspace = tempWorkspace();
+      await makeAgent(workspace).agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
+      const file = statePaths(workspace).ledger;
+      const journal = createJournal({ file, lock: statePaths(workspace).ledgerLock });
+      const ledger = createLedger({ journal });
+      a.ok(ledger.verify().ok, 'the chain verifies before the edit');
+
+      const lines = fs.readFileSync(file, 'utf8').split('\n').filter((line) => line.trim());
+      const forged = JSON.parse(lines[1]);
+      forged.data = Object.assign({}, forged.data, { forged: 'this never happened' });
+      lines[1] = JSON.stringify(forged);
+      fs.writeFileSync(file, lines.join('\n') + '\n');
+
+      const appended = ledger.append({ type: 'test.live_append', data: { note: 'the chain grew' } });
+      a.ok(appended && appended.hash, 'the live ledger still appends: it checks its own tail, not the whole chain');
+      a.equal(ledger.verify().ok, false, 'and verify() reports the edit');
+      a.equal(ledger.verify().reason, 'hash_mismatch');
     }
   },
   {

@@ -817,7 +817,9 @@ function createAgent(opts) {
       executed: seen.executed.slice(),
       failedSteps: seen.failed.slice(),
       ledgerLength: horus.ledger.length,
-      chain: horus.ledger.verifyChain()
+      // The verdict a person reads has to be about the file, not about this process's memory of it:
+      // ledgerSummary prints the file-based verify(), and the returned result used to disagree with it.
+      chain: horus.ledger.verify()
     });
   }
 
