@@ -417,7 +417,13 @@ function createAgent(opts) {
           why: row.step.why || stepWord(ctx.lang, row.step.action),
           riskLevel: row.row.riskLevel || riskOf(row.step.action),
           approvalKind: row.row.approvalKind || approvalOf(row.step.action)
-        }))
+        })),
+        // The trace travels with the entry: an approval given tomorrow runs a plan whose values
+        // were traced today, and re-deriving it at approval time would trace them against nothing.
+        provenance: waiting.map((row) => {
+          const index = ctx.steps.indexOf(row.step);
+          return index >= 0 ? (ctx.provenance || [])[index] || null : null;
+        })
       });
       horus.ledger.append({
         type: 'approval.queued',
@@ -597,7 +603,8 @@ function createAgent(opts) {
         agentId,
         steps,
         text: item.request || '',
-        capability: null
+        capability: null,
+        provenance: item.provenance || undefined
       });
       if (run.status !== 'PENDING_APPROVAL') {
         for (const line of resultLines(lang, run)) out(line);
