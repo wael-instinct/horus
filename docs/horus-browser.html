@@ -3805,9 +3805,12 @@ function loadOrCreateKernelKeys(opts) {
   // First start is a race: two processes starting together must not each write their own key over
   // the other's. The private half is created exclusively, so exactly one of them wins it, and the
   // loser reads the winner's pair instead of overwriting it.
+  // The race is a property of two processes, and a page is one context: the browser port says so
+  // itself (exclusiveLockSupport: 'single-context'), so it keeps the plain write.
+  const exclusiveCreate = typeof storage.writeTextExclusive === 'function' && storage.name === 'node';
   let won = false;
   try {
-    if (typeof storage.writeTextExclusive === 'function') {
+    if (exclusiveCreate) {
       storage.writeTextExclusive(privatePath, port.exportPrivatePem(generated.privateKey), 0o600);
       won = true;
     } else {
@@ -3824,7 +3827,13 @@ function loadOrCreateKernelKeys(opts) {
     }
     throw new Error('KEY_PAIR_RACE: ' + privatePath + ' was created by another process but its public half never appeared');
   }
-  storage.writeText(publicPath, publicPem);
+  try {
+    storage.writeText(publicPath, publicPem);
+  } catch (err) {
+    // A private half with no public half is a workspace that cannot start, so it is not left behind.
+    try { storage.remove(privatePath); } catch (cleanupErr) { /* nothing more to do */ }
+    throw err;
+  }
   return {
     privateKey: generated.privateKey,
     publicKey: generated.publicKey,
