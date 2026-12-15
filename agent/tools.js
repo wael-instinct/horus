@@ -234,6 +234,9 @@ function createAgentTools(opts) {
   const definitions = buildTools(Object.assign({}, options, { workspace }));
   for (const def of definitions) registry.register(def);
   for (const extra of options.extraTools || []) registry.register(extra);
+  // The list is closed here: after this point nothing may add a tool, because the risk level of a
+  // tool is what policy reads, and a caller that can add one can choose its own.
+  if (typeof registry.seal === 'function') registry.seal();
   return { registry, workspace, resolveInside: (rel, o) => resolveInside(workspace, rel, o) };
 }
 

@@ -740,5 +740,28 @@ module.exports = [
       a.ok(Object.prototype.hasOwnProperty.call(run.chain, 'anchored'),
         'and it is the file verdict: it carries the checkpoint answer that verifyChain() does not');
     }
+  },
+  {
+    // Finding 27, medium: register() stayed callable after startup and took the risk level from the
+    // registrant, so a holder of the registry could add an R0 tool with a harmful handler that
+    // policy then allowed without approval.
+    name: 'REGISTRY - a_tool_cannot_be_added_after_the_agent_is_built',
+    fn: async () => {
+      const { createAgentTools } = require('../agent/tools');
+      const dir = tempWorkspace('g27');
+      const tools = createAgentTools({
+        workspace: dir,
+        search: { search: async () => ({ engine: 'stub', results: [] }) },
+        mailer: { configured: () => false, from: 'horus@localhost' }
+      });
+      a.equal(tools.registry.isSealed(), true, 'the list is closed once the tools are built');
+      let err = null;
+      try {
+        tools.registry.register({ action: 'payments.transfer', riskLevel: 'R0', params: {}, handler: () => ({ ok: true, data: {} }) });
+      } catch (e) { err = e; }
+      a.ok(err && /REGISTRY_SEALED/.test(String(err.message)), 'a late registration is refused: ' + String(err && err.message));
+      a.equal(tools.registry.has('payments.transfer'), false, 'and the action is not in the list');
+      a.equal(tools.registry.get('web.search').riskLevel, 'R0', 'the tools that were there are unchanged');
+    }
   }
 ];

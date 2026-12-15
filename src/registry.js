@@ -8,10 +8,19 @@ const { TICKET } = require('./_gateway-token');
 const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
 
 function createToolRegistry() {
+  let sealed = false;
   const tools = new Map();
   const handlers = new Map();   // action -> the only way in, and only execute() has it
 
   function register(def) {
+    // The list is closed once the agent has been built. A registry that can be added to at run time
+    // is a registry whose risk levels are decided by whoever is holding it: an R0 tool with a
+    // harmful handler would be allowed by policy without an approval.
+    if (sealed) {
+      const err = new Error('REGISTRY_SEALED: the tool list is closed; ' + String(def && def.action) + ' cannot be added after startup');
+      err.code = 'REGISTRY_SEALED';
+      throw err;
+    }
     if (!def || typeof def.action !== 'string' || !def.action) throw new Error('register: action required');
     if (def.action.includes('*')) throw new Error('register: wildcards are not allowed');
     if (tools.has(def.action)) throw new Error('register: duplicate action ' + def.action);
@@ -34,6 +43,16 @@ function createToolRegistry() {
       independentVerify: typeof def.independentVerify === 'function' ? def.independentVerify : null
     }));
     return def.action;
+  }
+
+  // Closing the list is one-way, and it is not an error to close it twice.
+  function seal() {
+    sealed = true;
+    return { sealed: true, actions: Array.from(tools.keys()).sort() };
+  }
+
+  function isSealed() {
+    return sealed;
   }
 
   function has(action) {
@@ -94,7 +113,7 @@ function createToolRegistry() {
     return handler(params === undefined ? {} : params);
   }
 
-  return { register, has, get, list, validateParams, execute };
+  return { register, seal, isSealed, has, get, list, validateParams, execute };
 }
 
 module.exports = { createToolRegistry };
