@@ -66,6 +66,10 @@ function createAuthorityServer(opts) {
   const now = options.now || (() => new Date());
 
   fs.mkdirSync(stateDir, { recursive: true });
+  // The private key is made in this process and never written (design 4b). The public half is
+  // persisted so anything that needs to verify what the authority signed can read it without a
+  // round trip: the anchor check, an export, and a second process that outlives this one.
+  const publicKeyPath = path.join(stateDir, 'kernel-public.pem');
 
   const registry = options.registry || catalogueRegistry(options.catalogue);
   const ledger = options.ledger || createLedger({ now, journal: options.journal || null });
@@ -209,6 +213,13 @@ function createAuthorityServer(opts) {
 
   let server = null;
   const pidPath = path.join(stateDir, 'horusd.pid');
+  // Written before the socket is reachable, so a client that connects can always read the key the
+  // authority is about to sign with. A restart with a new key replaces the file, which is the one
+  // thing that tells a reader the key changed.
+  try {
+    const current = fs.existsSync(publicKeyPath) ? fs.readFileSync(publicKeyPath, 'utf8') : null;
+    if (current !== kernel.publicKeyPem) fs.writeFileSync(publicKeyPath, kernel.publicKeyPem, { mode: 0o644 });
+  } catch (err) { /* the socket still works; a reader that needs the key reports the missing file */ }
   const idleTimeoutMs = Number.isFinite(options.idleTimeoutMs) ? options.idleTimeoutMs : 5 * 60 * 1000;
   let idleTimer = null;
 

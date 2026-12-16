@@ -87,7 +87,7 @@ async function main() {
 
   if (command === 'grants') {
     const agent = buildAgent();
-    print({ grants: agent.horus.authority.listStandingGrants(), restored: agent.horus.kernel.restoredGrants });
+    print({ grants: await agent.horus.authority.listStandingGrants(), restored: agent.horus.kernel.restoredGrants });
     return;
   }
 
@@ -127,7 +127,7 @@ async function main() {
     try {
       // No statement: this run is covered by a standing grant a human signed, and the kernel checks
       // that the grant carries that signature.
-      const capsule = agent.horus.authority.authorize({
+      const capsule = await agent.horus.authority.authorize({
         taskId: spec.taskId || ('task-' + process.pid),
         agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } }],

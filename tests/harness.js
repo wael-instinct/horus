@@ -103,13 +103,20 @@ function createHarness(opts) {
   // pipeline calls, and `horus.kernel` is the object behind it, which is what those tests reach for.
   // The seam's own tests (tests/authority-seam.test.js) run the same pipeline over a real socket
   // with no kernel in this process at all.
+  // The stores a test hands to createHorus are the kernel's stores, and the kernel now lives behind
+  // the facade: a grants store that only the facade knew about would be a store nothing wrote. They
+  // go to the authority, which is where the kernel is.
+  const storesFromHorus = {};
+  for (const name of ['grantsStore', 'approvalsStore', 'nonceStore', 'journal', 'stateTransaction']) {
+    if (options.horus && options.horus[name]) storesFromHorus[name] = options.horus[name];
+  }
   const localAuthority = options.authority || createLocalAuthority(Object.assign({
     registry: built.registry,
     now: clock,
     userId: 'user-wael',
     humanPublicKeyPem: human.publicKeyPem,
     humanKeyFingerprint: human.fingerprint
-  }, options.authorityOptions || {}));
+  }, storesFromHorus, options.authorityOptions || {}));
   const horus = createHorus(Object.assign({
     userId: 'user-wael',
     now: clock,

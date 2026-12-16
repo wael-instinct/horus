@@ -229,11 +229,11 @@ module.exports = [
         authority: AUTHORITY,
         lang: 'en'
       });
-      a.equal(first.agent.horus.authority.listStandingGrants().length, 1, 'the grant exists');
+      a.equal((await first.agent.horus.authority.listStandingGrants()).length, 1, 'the grant exists');
 
       // A new page over the same storage: this is the reload.
       const second = browserAgent({ storage, answers: ['n'] });
-      const grants = second.agent.horus.authority.listStandingGrants();
+      const grants = await second.agent.horus.authority.listStandingGrants();
       a.equal(grants.length, 1, 'the grant is still there after the reload');
       a.equal(grants[0].id, 'page-summary');
       a.ok(second.agent.horus.ledger.verifyChain().ok, 'and the chain came with it');

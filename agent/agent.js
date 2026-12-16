@@ -161,6 +161,16 @@ function createAgent(opts) {
   const authorityPublicPem = (authorityConnection.facts && authorityConnection.facts.publicKeyPem)
     || (builtAuthority && builtAuthority.publicKeyPem)
     || null;
+  // The private half never leaves the authority. The public half is written here so a reader with
+  // the workspace in hand can check what the authority signed without asking it (design 4b). The
+  // daemon writes the same file at start; this is the in-process path's copy of that.
+  if (state && authorityPublicPem) {
+    const publicPath = storage.resolve(state.dir, 'kernel-public.pem');
+    try {
+      const current = storage.exists(publicPath) ? storage.readText(publicPath) : null;
+      if (current !== authorityPublicPem) storage.writeText(publicPath, authorityPublicPem, { mode: 0o644 });
+    } catch (err) { /* a read-only workspace still runs; the key is on the socket */ }
+  }
   const kernelKeyInfo = authorityPublicPem
     ? Object.freeze({
       fingerprint: port.sha256(authorityPublicPem).slice(0, 32),
