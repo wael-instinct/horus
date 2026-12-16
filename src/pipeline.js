@@ -63,10 +63,12 @@ function createHorus(opts) {
 
   const tasks = new Map();
 
-  function transition(task, next, data) {
+  // A state change is recorded before it is announced, and the record may be a request to the
+  // authority, so this is async and every caller awaits it.
+  async function transition(task, next, data) {
     const allowed = TASK_TRANSITIONS[task.state] || [];
     if (!allowed.includes(next)) {
-      ledger.append({
+      await ledger.append({
         type: 'security.incident', taskId: task.id, actor: 'pipeline',
         data: { incidentType: 'ILLEGAL_STATE_TRANSITION', from: task.state, to: next }
       });
@@ -75,7 +77,7 @@ function createHorus(opts) {
     const from = task.state;
     task.state = next;
     task.history.push({ from, to: next, at: new Date(now()).toISOString(), data: data || null });
-    ledger.append({ type: 'task.state', taskId: task.id, actor: 'pipeline', data: { from, to: next, detail: data || null } });
+    await ledger.append({ type: 'task.state', taskId: task.id, actor: 'pipeline', data: { from, to: next, detail: data || null } });
     return task.state;
   }
 
@@ -103,7 +105,7 @@ function createHorus(opts) {
     };
     tasks.set(task.id, task);
     task.state = 'CREATED';
-    ledger.append({ type: 'task.created', taskId: task.id, actor: 'user:' + userId, data: { request: task.request, agentId: task.agentId, capability: task.capability } });
+    await ledger.append({ type: 'task.created', taskId: task.id, actor: 'user:' + userId, data: { request: task.request, agentId: task.agentId, capability: task.capability } });
 
     let intent;
     let plan;
@@ -118,12 +120,12 @@ function createHorus(opts) {
       }
       if (plan.steps.length === 0) throw new Error('NO_STEPS: the request did not map to any known action');
     } catch (err) {
-      transition(task, 'FAILED', { reason: String(err.message) });
+      await transition(task, 'FAILED', { reason: String(err.message) });
       return { status: 'FAILED', taskId: task.id, reason: String(err.message) };
     }
     task.plan = plan;
-    ledger.append({ type: 'task.planned', taskId: task.id, actor: 'planning-engine', data: { steps: plan.steps.map((s) => ({ action: s.action, params: s.params })) } });
-    transition(task, 'PLANNED');
+    await ledger.append({ type: 'task.planned', taskId: task.id, actor: 'planning-engine', data: { steps: plan.steps.map((s) => ({ action: s.action, params: s.params })) } });
+    await transition(task, 'PLANNED');
 
     // Provenance travels with the plan: what each parameter came from, as the agent computed it
     // from the request and the tool results it had read. The kernel decides what that means.
@@ -152,11 +154,11 @@ function createHorus(opts) {
       // tainted destination stays distinguishable from an unknown action.
       const denied = assessment.assessments.filter((a) => a.decision === 'DENY');
       const code = denied.length > 0 && denied[0].code ? denied[0].code : 'POLICY_DENY';
-      ledger.append({
+      await ledger.append({
         type: 'kernel.refused', taskId: task.id, actor: 'authority-kernel',
         data: { code, denied }
       });
-      transition(task, 'REJECTED', { code });
+      await transition(task, 'REJECTED', { code });
       return {
         status: 'REJECTED', taskId: task.id, assessments: assessment.assessments,
         code, reason: 'the plan was denied before execution: ' + code
@@ -166,7 +168,7 @@ function createHorus(opts) {
     // can say so. Let authorize() decide; it throws APPROVAL_REQUIRED if the grant does not cover
     // the step, and that path already lands in PENDING_APPROVAL with the missing list.
     if (assessment.decision === 'NEEDS_APPROVAL' && !task.capability) {
-      transition(task, 'PENDING_APPROVAL', { riskLevel: assessment.riskLevel });
+      await transition(task, 'PENDING_APPROVAL', { riskLevel: assessment.riskLevel });
       return {
         status: 'PENDING_APPROVAL',
         taskId: task.id,
@@ -215,42 +217,42 @@ function createHorus(opts) {
     } catch (err) {
       if (err.code === 'APPROVAL_REQUIRED') {
         task.missing = err.missing;
-        if (task.state !== 'PENDING_APPROVAL') transition(task, 'PENDING_APPROVAL', { missing: err.missing });
+        if (task.state !== 'PENDING_APPROVAL') await transition(task, 'PENDING_APPROVAL', { missing: err.missing });
         return { status: 'PENDING_APPROVAL', taskId: task.id, missing: err.missing, assessments: task.assessments };
       }
-      if (task.state === 'PLANNED' || task.state === 'PENDING_APPROVAL') transition(task, 'REJECTED', { code: err.code || 'AUTHORIZE_FAILED', reason: String(err.message) });
+      if (task.state === 'PLANNED' || task.state === 'PENDING_APPROVAL') await transition(task, 'REJECTED', { code: err.code || 'AUTHORIZE_FAILED', reason: String(err.message) });
       return { status: 'REJECTED', taskId: task.id, reason: String(err.message), code: err.code || 'AUTHORIZE_FAILED' };
     }
     task.capsule = capsule;
-    if (task.state === 'PENDING_APPROVAL') transition(task, 'AUTHORIZED', { capsuleId: capsule.id });
-    else transition(task, 'AUTHORIZED', { capsuleId: capsule.id });
+    if (task.state === 'PENDING_APPROVAL') await transition(task, 'AUTHORIZED', { capsuleId: capsule.id });
+    else await transition(task, 'AUTHORIZED', { capsuleId: capsule.id });
     return executeTask(task);
   }
 
   async function executeTask(task) {
-    transition(task, 'EXECUTING');
+    await transition(task, 'EXECUTING');
     const run = await orchestrator.runPlan({ capsule: task.capsule, steps: task.plan.steps });
     task.results = run.results;
     if (!run.ok) {
       const code = run.code || 'FAILED';
       if (code === 'CAPSULE_REVOKED') {
-        transition(task, 'REVOKED', { code });
+        await transition(task, 'REVOKED', { code });
         return { status: 'REVOKED', taskId: task.id, capsule: task.capsule, results: run.results, reason: run.reason };
       }
       if (code === 'VERIFICATION_FAILED') {
-        transition(task, 'FAILED_VERIFICATION', { code });
+        await transition(task, 'FAILED_VERIFICATION', { code });
         return { status: 'FAILED_VERIFICATION', taskId: task.id, capsule: task.capsule, results: run.results, reason: run.reason };
       }
-      transition(task, 'FAILED', { code, reason: run.reason });
+      await transition(task, 'FAILED', { code, reason: run.reason });
       return { status: 'FAILED', taskId: task.id, capsule: task.capsule, results: run.results, code, reason: run.reason };
     }
-    transition(task, 'VERIFYING');
+    await transition(task, 'VERIFYING');
     const allVerified = run.results.every((r) => r.outcome.ok && r.outcome.verification && r.outcome.verification.passed);
     if (!allVerified) {
-      transition(task, 'FAILED_VERIFICATION', { code: 'VERIFICATION_FAILED' });
+      await transition(task, 'FAILED_VERIFICATION', { code: 'VERIFICATION_FAILED' });
       return { status: 'FAILED_VERIFICATION', taskId: task.id, capsule: task.capsule, results: run.results };
     }
-    transition(task, 'COMPLETED');
+    await transition(task, 'COMPLETED');
     return { status: 'COMPLETED', taskId: task.id, capsule: task.capsule, results: run.results };
   }
 
@@ -271,7 +273,7 @@ function createHorus(opts) {
     const task = getTask(req.taskId);
     if (TERMINAL_TASK_STATES.includes(task.state)) return { status: task.state, taskId: task.id };
     await authority.rejectApproval({ taskId: task.id, action: req.action, reason: req.reason, authority: req.authority });
-    transition(task, 'REJECTED', { reason: req.reason || 'rejected by the owner' });
+    await transition(task, 'REJECTED', { reason: req.reason || 'rejected by the owner' });
     return { status: 'REJECTED', taskId: task.id };
   }
 

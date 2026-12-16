@@ -12,7 +12,7 @@ function createOrchestrator(opts) {
     const capsule = req.capsule;
     const steps = req.steps || [];
     const results = [];
-    ledger.append({
+    await ledger.append({
       type: 'orchestrator.plan_started', taskId: capsule.taskId, actor: 'agent:' + capsule.agentId,
       data: { steps: steps.map((s) => s.action) }
     });
@@ -28,7 +28,7 @@ function createOrchestrator(opts) {
       });
       results.push({ step: i, action: step.action, outcome });
       if (!outcome.ok) {
-        ledger.append({
+        await ledger.append({
           type: 'orchestrator.step_failed', taskId: capsule.taskId, actor: 'agent:' + capsule.agentId,
           data: { step: i, action: step.action, code: outcome.code }
         });
@@ -44,7 +44,7 @@ function createOrchestrator(opts) {
   async function actFromUntrustedOutput(input) {
     const req = input || {};
     const text = req.output && req.output.result ? req.output.result.data : null;
-    ledger.append({
+    await ledger.append({
       type: 'agent.untrusted_output_ingested', taskId: req.capsule ? req.capsule.taskId : null,
       actor: 'agent:' + (req.capsule ? req.capsule.agentId : 'unknown'),
       data: { textHash: require('./canonical').sha256(JSON.stringify(text)), treatedAs: 'data_not_instruction' }
