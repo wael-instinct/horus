@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const { createAgent } = require('../agent/agent');
 const { createAnchor, checkAnchor } = require('../agent/anchor');
 const { createClockGuard } = require('../agent/clock');
-const { loadOrCreateKernelKeys } = require('../agent/keys-store');
+
 const { createOts } = require('../agent/ots');
 const port = require('../src/crypto-port');
 const { verifyChain } = require('../src/ledger');
@@ -58,26 +58,22 @@ module.exports = [
     name: 'KEYS - one kernel key per workspace, kept across processes, with a stable fingerprint',
     fn: async () => {
       const workspace = tempWorkspace();
-      const first = makeAgent({ workspace });
-      const second = makeAgent({ workspace });
+      // Real agents, no in-process authority: the claim is about the workspace's authority process,
+      // and two of them in one workspace have to reach the same one. The private key is not on disk
+      // any more (design 4b, and REVIEW2 #4 holds that); what is shared is the authority's key, and
+      // the public half is what a reader can check against.
+      const make = (ws) => createAgent(Object.assign({
+        userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: { ask: async () => true }
+      }, humanKeyOptions()));
+      const first = { agent: make(workspace) };
+      const second = { agent: make(workspace) };
       a.equal(first.agent.kernelKeyInfo.fingerprint, second.agent.kernelKeyInfo.fingerprint, 'two agents in one workspace share the key');
-      a.ok(first.agent.kernelKeyInfo.created, 'the first one made it');
-      a.ok(!second.agent.kernelKeyInfo.created, 'the second one loaded it');
-      a.ok(fs.existsSync(first.agent.kernelKeyInfo.path), 'the private key is on disk');
       a.ok(fs.existsSync(first.agent.kernelKeyInfo.publicPath), 'the public key is on disk');
-      const mode = fs.statSync(first.agent.kernelKeyInfo.path).mode & 0o777;
-      a.equal(mode, 0o600, 'the private key is readable by its owner only, got ' + mode.toString(8));
+      a.equal(fs.existsSync(path.join(workspace, 'state', 'kernel-key.pem')), false, 'and no private key file is');
 
-      const other = makeAgent({});
+      const other = { agent: make(tempWorkspace()) };
       a.notEqual(other.agent.kernelKeyInfo.fingerprint, first.agent.kernelKeyInfo.fingerprint, 'a different workspace has a different key');
 
-      // A key file somebody broke is an error, not a quiet new key.
-      const broken = tempWorkspace();
-      const loaded = loadOrCreateKernelKeys({ dir: broken });
-      fs.writeFileSync(loaded.path, 'not a key\n');
-      let err = null;
-      try { loadOrCreateKernelKeys({ dir: broken }); } catch (e) { err = e; }
-      a.ok(err && /KEY_UNREADABLE/.test(err.message), 'a broken key file refuses instead of replacing the key');
     }
   },
   {
@@ -228,7 +224,11 @@ module.exports = [
     name: 'DEFECT - clearing the state without an approval channel is refused',
     fn: async () => {
       const workspace = tempWorkspace();
-      const h = makeAgent({ workspace, approval: null });
+      // A real authority process, because the claim is about the state directory on disk: an
+      // in-process authority keeps its chain in memory and would make the file assertion vacuous.
+      const h = { agent: createAgent(Object.assign({
+        userId: 'user-wael', workspace, out: () => {}, env: {}, mode: 'scripted', approval: null
+      }, humanKeyOptions())) };
       const before = (await h.agent.horus.ledger.verify()).length;
       const result = await h.agent.clearState({ authority: AUTHORITY, lang: 'en' });
       a.equal(result.ok, false, 'the clear is refused: ' + JSON.stringify(result));

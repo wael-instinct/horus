@@ -65,15 +65,26 @@ authorityFactory: (registry, keys) => require('../src/local-authority').createLo
   {
     // #4: files.read was R0 and resolved any path inside the workspace, and the kernel's private
     // key lives inside the workspace at state/kernel-key.pem.
-    name: 'REVIEW2 #4 - files.read refuses the state directory, including the key file',
+    name: 'REVIEW2 #4 - no private key is ever written, and files.read refuses the state directory all the same',
     fn: async () => {
       const ws = tempWorkspace('state-read');
-      // A real workspace, so state/ holds the real key file the finding names.
+      // A real workspace with a real authority process, because the claim is about what the build
+      // writes: the private key is generated in the authority and never written, so there is no
+      // kernel-key.pem to read. That is the seam's whole point (design 4b), and this test used to
+      // assert the opposite. The public half is on disk, which is what a verifier needs.
       createAgent(Object.assign({
-authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),         userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
+        userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
       }, humanKeyOptions()));
-      const keyFile = path.join(ws, 'state', 'kernel-key.pem');
-      a.ok(fs.existsSync(keyFile), 'the key file is there to be read: ' + keyFile);
+      const privateKeyFile = path.join(ws, 'state', 'kernel-key.pem');
+      a.equal(fs.existsSync(privateKeyFile), false, 'no private key file is written: ' + privateKeyFile);
+      const stateDirFiles = fs.readdirSync(path.join(ws, 'state'));
+      const privateKeys = stateDirFiles.filter((name) => {
+        const full = path.join(ws, 'state', name);
+        try { return fs.statSync(full).isFile() && /BEGIN (PRIVATE|ENCRYPTED PRIVATE) KEY/.test(fs.readFileSync(full, 'utf8')); } catch (err) { return false; }
+      });
+      a.equal(privateKeys.join(','), '', 'no file under state/ holds a private key: ' + privateKeys.join(','));
+      const stateFile = path.join(ws, 'state', 'kernel-public.pem');
+      a.ok(fs.existsSync(stateFile), 'the public half is persisted for a verifier: ' + stateFile);
 
       const tools = buildTools({
         workspace: ws,
@@ -83,8 +94,8 @@ authorityFactory: (registry, keys) => require('../src/local-authority').createLo
       });
       const read = tools.find((tool) => tool.action === 'files.read');
       let refused = null;
-      try { read.handler({ path: 'state/kernel-key.pem' }); } catch (err) { refused = err; }
-      a.ok(refused && /STATE_DIR_REFUSED/.test(String(refused.message)), 'the key file is refused: ' + String(refused && refused.message));
+      try { read.handler({ path: 'state/kernel-public.pem' }); } catch (err) { refused = err; }
+      a.ok(refused && /STATE_DIR_REFUSED/.test(String(refused.message)), 'a file under state/ is refused, key or not: ' + String(refused && refused.message));
       a.ok(refused && /state/i.test(String(refused.message)), 'and the error says which directory and why');
 
       let otherState = null;
@@ -96,13 +107,13 @@ authorityFactory: (registry, keys) => require('../src/local-authority').createLo
       // sides through the filesystem before it compares.
       fs.symlinkSync(path.join(ws, 'state'), path.join(ws, 'link'));
       let linkedDir = null;
-      try { read.handler({ path: 'link/kernel-key.pem' }); } catch (err) { linkedDir = err; }
+      try { read.handler({ path: 'link/kernel-public.pem' }); } catch (err) { linkedDir = err; }
       a.ok(linkedDir && /STATE_DIR_REFUSED/.test(String(linkedDir.message)), 'a link to the state directory is refused: ' + String(linkedDir && linkedDir.message));
 
-      fs.symlinkSync(keyFile, path.join(ws, 'keylink'));
+      fs.symlinkSync(stateFile, path.join(ws, 'keylink'));
       let linkedFile = null;
       try { read.handler({ path: 'keylink' }); } catch (err) { linkedFile = err; }
-      a.ok(linkedFile && /STATE_DIR_REFUSED/.test(String(linkedFile.message)), 'a link straight to the key file is refused: ' + String(linkedFile && linkedFile.message));
+      a.ok(linkedFile && /STATE_DIR_REFUSED/.test(String(linkedFile.message)), 'a link straight to a state file is refused: ' + String(linkedFile && linkedFile.message));
 
       fs.symlinkSync(path.join(ws, 'not-there'), path.join(ws, 'dangling'));
       let dangling = null;
@@ -118,9 +129,9 @@ authorityFactory: (registry, keys) => require('../src/local-authority').createLo
       const write = tools.find((tool) => tool.action === 'files.write');
       fs.symlinkSync(path.join(ws, 'state'), path.join(ws, 'runs', 'state-link'));
       let writeRefused = null;
-      try { write.handler({ path: 'runs/state-link/kernel-key.pem', content: 'overwritten' }); } catch (err) { writeRefused = err; }
+      try { write.handler({ path: 'runs/state-link/kernel-public.pem', content: 'overwritten' }); } catch (err) { writeRefused = err; }
       a.ok(writeRefused && /STATE_DIR_REFUSED/.test(String(writeRefused.message)), 'a write through a link into state/ is refused: ' + String(writeRefused && writeRefused.message));
-      a.ok(fs.readFileSync(keyFile, 'utf8').length > 0 && !fs.readFileSync(keyFile, 'utf8').includes('overwritten'), 'the key file is untouched');
+      a.ok(fs.readFileSync(stateFile, 'utf8').length > 0 && !fs.readFileSync(stateFile, 'utf8').includes('overwritten'), 'the public key file is untouched');
 
       // A file outside state/ still reads, so the guard is about the directory and not about reading.
       fs.writeFileSync(path.join(ws, 'note.txt'), 'hello');
