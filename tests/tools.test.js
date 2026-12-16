@@ -355,7 +355,9 @@ module.exports = [
       const httpUsers = agentFiles
         .filter((file) => /require\('(http|https)'\)/.test(fs.readFileSync(file, 'utf8')))
         .map(rel).sort();
-      a.equal(httpUsers.join(','), 'agent/model.http.js', 'the model transport is the one file that speaks http');
+      // The ui server listens on loopback; it never speaks http to anything. The model transport is
+      // still the only file that opens an outbound request.
+      a.equal(httpUsers.join(','), ['agent/model.http.js', 'agent/ui-server.js'].join(','), 'the model transport speaks http, and the ui server listens on it');
 
       const socketUsers = runtimeFiles
         .filter((file) => /require\('(net|tls)'\)/.test(fs.readFileSync(file, 'utf8')))

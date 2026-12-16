@@ -46,6 +46,10 @@ module.exports = {
     return { isSymbolicLink: st.isSymbolicLink(), isDirectory: st.isDirectory(), isFile: st.isFile(), size: st.size };
   },
   readText(p) { return fs.readFileSync(p, 'utf8'); },
+  // A file that ships with the program rather than living in the workspace: the repo root is this
+  // adapter's own directory, and nothing above the adapter needs to know that. It exists so a
+  // runtime file can read a bundled asset (the page) without importing path or fs itself.
+  asset(name) { return fs.readFileSync(path.join(__dirname, '..', String(name)), 'utf8'); },
   // The last non-empty line, read from the end of the file: one open, one small read, so an
   // append-time check does not have to parse the whole journal. A line longer than the window
   // comes back truncated, so the caller must be ready to fall back to a full read.

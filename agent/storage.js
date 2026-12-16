@@ -4,7 +4,8 @@
 // below with an implementation over memory or IndexedDB; nothing else in agent/ changes.
 //
 // Contract: sep, resolve, dirname, basename, isAbsolute, relative, cwd, exists, readText,
-// writeText, mkdirp, remove, list, realpath, lstat, plus the four primitives persistence needs: writeTextAtomic,
+// writeText, mkdirp, remove, list, realpath, lstat, asset (a file that ships with the program, not
+// the workspace), plus the four primitives persistence needs: writeTextAtomic,
 // appendLine, withLock and sleepSync (and mtimeMs, size and pid beside them). The path helpers are
 // pure string work; only the I/O methods touch storage.
 const implementation = require('./storage.node');

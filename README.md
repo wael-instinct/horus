@@ -4,7 +4,7 @@
 
 [العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [AGPL-3.0](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 260 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 266 tests, all green.
 
 ## Run it in one command
 
@@ -61,7 +61,7 @@ The first two lines say where the search goes and whether the mail really leaves
 The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 260 passed, 0 failed
+node tests/run.js            # 266 passed, 0 failed
 node tools/preflight.js      # the three pre-publish checks: key scan, no email sent, clear is owner-only
 node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
@@ -78,6 +78,15 @@ node agent/cli.js "لخّصلي أخبار حوكمة الوكلاء وابعت�
 ```
 
 The first line of the output says which mode is running. With no key, the scripted planner runs; with a key, the model plans and the gate is unchanged, because the risk level comes from the runtime's own table keyed by the tool and by the parameters in front of it, never from the plan.
+
+## The page, on the phone
+
+`./horus ui` serves one page from a small server on this machine. It is the same authority behind it - the server is a client of `state/horusd.sock` and holds no key of its own, no tool handler, and no way to decide anything - and the page is the gate and the record: what is waiting for you, exactly what it will run, the chain with the authority's verdict, the tasks, and the state.
+
+- **Loopback only.** The server binds `127.0.0.1` and refuses every request whose peer on the connection is not this machine. There is no LAN mode: with the token in the URL, one would hand the ledger and the queue - a recipient address, a message body - to anyone on that network. The phone runs HORUS in Termux and opens `http://127.0.0.1:<port>/?t=...`.
+- **The token.** 32 hex bytes made at start, printed once in that URL, never logged and never written to disk. Every request carries it, compared in constant time. Without it there is no page and no answer.
+- **The passphrase is used once and dropped.** An approval typed on the page is posted to the local server, which unlocks the human key, signs the statement, and hands it to the authority; the authority verifies it like any other. The page holds no key. It crosses loopback in the clear, so this is a defence against a remote attacker, not against root on the machine - the page says so itself.
+- **No route clears the state.** The kernel's clear has no owner or risk check of its own; that gate lives in the agent, so exposing it from this server would be an ungated way to archive the chain. Clearing stays in the terminal.
 
 ## The honest limit, next to the claim
 
@@ -569,7 +578,7 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (260 in total)
+## The other tests (266 in total)
 
 - **GRANTS (11)**: two real processes on one grants file: a grant with capacity 1 is spent once, five processes racing for one use produce one spend, capacity 3 and five processes produce three, a lock left by a dead process is broken, a lock held by a live process fails closed and the refusal is in the ledger, a throw inside the critical section still releases the lock, a lock whose pid was reused is broken at the absolute bound, two processes breaking the same stale lock at once still produce one spend, a pid owned by another user counts as alive, the browser port says its lock is single-context, and a failed rename leaves the grants file as it was.
 - **QUEUE-SCHEDULE (6)**: two processes cannot both approve and run the same queued item; five adds at once keep five entries; an entry is taken once and the second take gets nothing; five daemons cannot both claim the same due task; a holder whose lock was replaced sees it and does not release the new lock; five registrations at once keep all five.

@@ -99,6 +99,9 @@ function helpText(lang) {
   lines.push('');
   lines.push(ar ? 'أوامر:' : 'commands:');
   lines.push('  ./horus schedule add --at "21:05" --capability morning-summary "<الطلب>"   ' + (ar ? 'سجّل مهمة بوقتها' : 'register a task at a time'));
+  lines.push('  ./horus ui                                 ' + (ar
+    ? 'صفحة على 127.0.0.1 بس، بتقرا السجل والطابور وبتوافق بكلمة السر'
+    : 'a page on 127.0.0.1 only: it reads the chain and the queue, and approves with the passphrase'));
   lines.push('  ./horus schedule list | remove <id>');
   lines.push('  ./horus daemon [--tick 5] [--once]   ' + (ar ? 'يفضل شغال ويشغّل اللي معاده جه' : 'stays up and fires what is due'));
   lines.push('  ./horus state   ' + (ar ? 'السجل المستمر والتفويضات والجدول والطابور' : 'the persisted ledger, grants, schedule and queue'));
@@ -716,6 +719,28 @@ async function priceCommand(argv, out) {
   }));
 }
 
+// ./horus ui - the page he actually uses HORUS from. Loopback only, token in the URL, and the
+// server is a client of the authority: it holds no tool handler and decides nothing itself.
+async function uiCommand(argv, out) {
+  const flags = parseArgs(argv);
+  const workspace = flags.workspace || '.horus-workspace';
+  const { createUiServer } = require('./ui-server');
+  const ui = createUiServer({ workspace, userId: flags.user || 'user-wael' });
+  const listening = await ui.listen('127.0.0.1');
+  // The token is printed once, in the URL, and never written to a log or to disk. Anyone who can
+  // read this line can act on this machine's HORUS, which is why it is not logged anywhere else.
+  out('HORUS ui on ' + listening.url);
+  out(flags.lang === 'ar'
+    ? 'افتح الرابط ده على الجهاز ده بس. الصفحة بترد على 127.0.0.1 ومش بتفتح على الشبكة.'
+    : 'Open that URL on this machine only. The page answers 127.0.0.1 and does not open on the network.');
+  out(flags.lang === 'ar' ? 'اقفل بـ Ctrl+C.' : 'Ctrl+C to stop.');
+  await new Promise((resolve) => {
+    const stop = async () => { await ui.close(); resolve(); };
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+  });
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const out = (line) => process.stdout.write(String(line) + '\n');
@@ -726,7 +751,8 @@ async function main() {
     price: priceCommand,
     anchor: anchorCommand,
     key: keyCommand,
-    'verify-export': verifyExportCommand
+    'verify-export': verifyExportCommand,
+    ui: uiCommand
   };
   if (subcommands[argv[0]]) {
     try {

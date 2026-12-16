@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="{{LANG}}" dir="{{DIR}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>HORUS</title>
+<style>
+  /* One column, thumb-sized targets, nothing that needs a horizontal scroll on a phone. */
+  :root {
+    --bg: #0f1115; --card: #171a21; --line: #262b36; --text: #e8eaf0; --dim: #9aa3b2;
+    --accent: #6ea8fe; --ok: #3ddc97; --warn: #ffb020; --bad: #ff6b6b;
+    --pad: 16px; --radius: 14px;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f6f7f9; --card: #ffffff; --line: #e2e5ea; --text: #14161a; --dim: #5c6572; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; padding: var(--pad); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
+  .chip { font-size: 13px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }
+  nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 16px; }
+  nav button {
+    min-height: 48px; font-size: 15px; border-radius: var(--radius); border: 1px solid var(--line);
+    background: var(--card); color: var(--text); font-family: inherit;
+  }
+  nav button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+  section { display: none; }
+  section[data-active="true"] { display: block; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 16px; margin: 0 0 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+  .dim { color: var(--dim); }
+  .params { background: rgba(127,127,127,.10); border-radius: 10px; padding: 10px; margin: 10px 0; overflow-wrap: anywhere; }
+  label { display: block; font-size: 14px; color: var(--dim); margin: 12px 0 6px; }
+  input[type="password"] {
+    width: 100%; min-height: 48px; font-size: 16px; padding: 12px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); font-family: inherit;
+  }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .actions button { min-height: 52px; font-size: 16px; border-radius: var(--radius); border: 1px solid var(--line); font-family: inherit; background: var(--card); color: var(--text); }
+  .actions button.primary { background: var(--accent); color: #08101f; border-color: transparent; font-weight: 700; }
+  .actions button.danger { color: var(--bad); border-color: var(--bad); }
+  .actions button:disabled { opacity: .5; }
+  .badge { font-size: 12px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); }
+  .badge.r3, .badge.r4 { color: var(--warn); border-color: var(--warn); }
+  .empty { color: var(--dim); text-align: center; padding: 24px 8px; }
+  .note { font-size: 13px; color: var(--dim); border-inline-start: 3px solid var(--line); padding-inline-start: 10px; margin: 12px 0; }
+  .toast { position: fixed; inset-inline: 12px; bottom: 12px; padding: 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); display: none; }
+  .toast[data-show="true"] { display: block; }
+  .toast.bad { border-color: var(--bad); }
+  .toast.ok { border-color: var(--ok); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>HORUS</h1>
+  <span class="chip" id="conn">…</span>
+</header>
+
+<p class="note" id="limit-note"></p>
+
+<nav role="tablist">
+  <button role="tab" data-tab="gate" aria-selected="true" id="tab-gate"></button>
+  <button role="tab" data-tab="ledger" aria-selected="false" id="tab-ledger"></button>
+  <button role="tab" data-tab="tasks" aria-selected="false" id="tab-tasks"></button>
+  <button role="tab" data-tab="state" aria-selected="false" id="tab-state"></button>
+</nav>
+
+<section data-tab="gate" data-active="true">
+  <div id="queue-list"></div>
+</section>
+
+<section data-tab="ledger">
+  <div class="card">
+    <div class="row"><h2 id="ledger-title"></h2><span class="badge" id="chain-badge"></span></div>
+    <div class="mono dim" id="chain-head"></div>
+  </div>
+  <div id="ledger-list"></div>
+</section>
+
+<section data-tab="tasks">
+  <div id="task-list"></div>
+</section>
+
+<section data-tab="state">
+  <div class="card" id="state-card"></div>
+  <div class="card" id="grants-card"></div>
+</section>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+// The page holds no key and decides nothing. It reads, and it carries a person's answer back to the
+// local server, which signs with the human key and asks the authority. Nothing here is trusted by
+// anything: the authority verifies every statement it is given.
+(function () {
+  var TOKEN = '{{TOKEN}}';
+  var LANG = '{{LANG}}';
+  var STRINGS = {
+    en: {
+      gate: 'Gate', ledger: 'Ledger', tasks: 'Tasks', state: 'State',
+      emptyQueue: 'Nothing is waiting for you.',
+      emptyLedger: 'The chain is empty.',
+      emptyTasks: 'No task is registered.',
+      approve: 'Approve', reject: 'Reject', passphrase: 'Your passphrase',
+      params: 'Exactly what will run',
+      risk: 'Risk', approval: 'Approval', why: 'Why',
+      refused: 'Refused', approved: 'Approved and recorded on the chain.',
+      rejected: 'Refused, and the refusal is on the chain.',
+      wrongPass: 'That passphrase did not open the key. Nothing was recorded.',
+      chainOk: 'chain verifies', chainBad: 'chain does not verify',
+      limit: 'This page only answers this machine. The passphrase you type here is used once, on the local server, and never stored; it crosses loopback in the clear, so this is safe against a remote attacker and not against root on this machine.',
+      tasksTitle: 'Registered tasks', stateTitle: 'Agent state', grantsTitle: 'Standing grants',
+      noGrants: 'No standing grant.',
+      connected: 'connected', disconnected: 'no authority'
+    },
+    ar: {
+      gate: 'البوابة', ledger: 'السجل', tasks: 'المهام', state: 'الحالة',
+      emptyQueue: 'مفيش حاجة مستنية قرارك.',
+      emptyLedger: 'السجل فاضي.',
+      emptyTasks: 'مفيش مهام مسجلة.',
+      approve: 'موافق', reject: 'رفض', passphrase: 'كلمة السر',
+      params: 'بالظبط اللي هيتنفّذ',
+      risk: 'الخطورة', approval: 'الموافقة', why: 'السبب',
+      refused: 'مرفوض', approved: 'اتسجلت الموافقة على السلسلة.',
+      rejected: 'اترفض، والرفض على السلسلة.',
+      wrongPass: 'كلمة السر دي ما فتحتش المفتاح. مفيش حاجة اتسجلت.',
+      chainOk: 'السلسلة سليمة', chainBad: 'السلسلة مش سليمة',
+      limit: 'الصفحة دي بترد على الجهاز ده بس. كلمة السر اللي بتكتبها هنا بتتستخدم مرة واحدة على السيرفر المحلي وما بتتخزنش؛ وبتعدي على loopback مكشوفة، فده آمن ضد مهاجم من برّه، مش ضد root على الجهاز ده.',
+      tasksTitle: 'المهام المسجلة', stateTitle: 'حالة الوكيل', grantsTitle: 'التفويضات القائمة',
+      noGrants: 'مفيش تفويض قائم.',
+      connected: 'متصل', disconnected: 'مفيش سلطة'
+    }
+  };
+  var t = STRINGS[LANG] || STRINGS.en;
+
+  function el(id) { return document.getElementById(id); }
+  function text(node, value) { node.textContent = value; return node; }
+  function make(tag, className, value) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (value !== undefined) node.textContent = value;
+    return node;
+  }
+
+  function api(method, path, body) {
+    return fetch(path, {
+      method: method,
+      headers: Object.assign({ 'x-horus-token': TOKEN }, body ? { 'content-type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) {
+          var err = new Error(data && data.error ? data.error : ('HTTP ' + res.status));
+          err.payload = data;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  var toastTimer = null;
+  function toast(message, kind) {
+    var node = el('toast');
+    node.textContent = message;
+    node.className = 'toast ' + (kind || '');
+    node.setAttribute('data-show', 'true');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { node.setAttribute('data-show', 'false'); }, 6000);
+  }
+
+  function short(value, n) {
+    var s = String(value === undefined || value === null ? '' : value);
+    return s.length > (n || 12) ? s.slice(0, n || 12) + '…' : s;
+  }
+
+  // ---- the gate: what is waiting for a person, with the exact parameters it will run with.
+  function renderQueue(items) {
+    var host = el('queue-list');
+    host.innerHTML = '';
+    if (!items || items.length === 0) {
+      host.appendChild(make('div', 'empty', t.emptyQueue));
+      return;
+    }
+    items.forEach(function (item) {
+      var card = make('div', 'card');
+      var head = make('div', 'row');
+      head.appendChild(make('h2', '', (item.capability || 'request') + ' · ' + short(item.id, 14)));
+      head.appendChild(make('span', 'badge', String(item.status || 'pending')));
+      card.appendChild(head);
+      if (item.request) card.appendChild(make('div', 'dim', item.request));
+      (item.steps || []).forEach(function (step) {
+        var block = make('div', 'params');
+        var row = make('div', 'row');
+        row.appendChild(make('strong', '', step.action));
+        row.appendChild(make('span', 'badge ' + String(step.riskLevel || '').toLowerCase(), (step.riskLevel || '?') + ' · ' + (step.approvalKind || '?')));
+        block.appendChild(row);
+        if (step.why) block.appendChild(make('div', 'dim', step.why));
+        block.appendChild(make('div', 'mono', t.params + ': ' + JSON.stringify(step.params || {})));
+        card.appendChild(block);
+      });
+
+      var pass = make('input');
+      pass.type = 'password';
+      pass.autocomplete = 'current-password';
+      pass.setAttribute('aria-label', t.passphrase);
+      pass.placeholder = t.passphrase;
+      card.appendChild(make('label', '', t.passphrase));
+      card.appendChild(pass);
+
+      var actions = make('div', 'actions');
+      var yes = make('button', 'primary', t.approve);
+      var no = make('button', 'danger', t.reject);
+      actions.appendChild(yes);
+      actions.appendChild(no);
+      card.appendChild(actions);
+
+      var busy = false;
+      yes.addEventListener('click', function () {
+        if (busy) return;
+        var step = (item.steps || [])[0] || {};
+        if (!pass.value) { toast(t.wrongPass, 'bad'); pass.focus(); return; }
+        busy = true; yes.disabled = true; no.disabled = true;
+        // One approval per gated step, each bound to the task id this run will use. The server
+        // signs each one; nothing about the decision is made in this page.
+        var taskId = item.taskId || ('task-ui-' + item.id);
+        var chain = Promise.resolve();
+        (item.steps || []).forEach(function (s) {
+          chain = chain.then(function () {
+            return api('POST', '/api/approve', {
+              taskId: taskId, action: s.action, riskLevel: s.riskLevel, params: s.params || {}, passphrase: pass.value
+            });
+          });
+        });
+        chain.then(function () {
+          pass.value = '';
+          toast(t.approved, 'ok');
+          return loadQueue();
+        }).catch(function (err) {
+          toast(/APPROVAL_REFUSED|did not open/.test(String(err.message)) ? t.wrongPass : String(err.message), 'bad');
+          yes.disabled = false; no.disabled = false;
+        }).then(function () { busy = false; });
+      });
+      no.addEventListener('click', function () {
+        if (busy) return;
+        busy = true; yes.disabled = true; no.disabled = true;
+        api('POST', '/api/reject', { taskId: item.taskId || ('task-ui-' + item.id), action: (item.steps && item.steps[0] ? item.steps[0].action : 'task'), reason: 'refused from the page' })
+          .then(function () { toast(t.rejected, 'ok'); return loadQueue(); })
+          .catch(function (err) { toast(String(err.message), 'bad'); yes.disabled = false; no.disabled = false; })
+          .then(function () { busy = false; });
+      });
+      host.appendChild(card);
+    });
+  }
+
+  function renderLedger(data) {
+    var verdict = data.verdict || {};
+    el('chain-badge').textContent = verdict.ok ? t.chainOk : t.chainBad;
+    el('chain-badge').className = 'badge ' + (verdict.ok ? '' : 'r4');
+    el('chain-head').textContent = verdict.head ? (String(verdict.length || 0) + ' · ' + verdict.head) : '';
+    var host = el('ledger-list');
+    host.innerHTML = '';
+    var events = (data.events || []).slice().reverse();
+    if (events.length === 0) { host.appendChild(make('div', 'empty', t.emptyLedger)); return; }
+    events.slice(0, 200).forEach(function (event) {
+      var card = make('div', 'card');
+      var row = make('div', 'row');
+      row.appendChild(make('strong', '', String(event.type || 'event')));
+      row.appendChild(make('span', 'badge', '#' + event.seq));
+      card.appendChild(row);
+      if (event.taskId) card.appendChild(make('div', 'mono dim', event.taskId));
+      card.appendChild(make('div', 'mono dim', String(event.at || '')));
+      if (event.data) card.appendChild(make('div', 'mono', JSON.stringify(event.data).slice(0, 400)));
+      host.appendChild(card);
+    });
+  }
+
+  function renderTasks(data) {
+    var host = el('task-list');
+    host.innerHTML = '';
+    var tasks = data.tasks || [];
+    if (tasks.length === 0) { host.appendChild(make('div', 'empty', t.emptyTasks)); return; }
+    var card = make('div', 'card');
+    card.appendChild(make('h2', '', t.tasksTitle));
+    var list = make('ul');
+    tasks.forEach(function (task) {
+      var li = make('li');
+      var row = make('div', 'row');
+      row.appendChild(make('span', '', short(task.request || task.id, 40)));
+      row.appendChild(make('span', 'badge', String(task.status || '')));
+      li.appendChild(row);
+      li.appendChild(make('div', 'mono dim', String(task.runAt || '') + ' · ' + String(task.capability || '')));
+      list.appendChild(li);
+    });
+    card.appendChild(list);
+    host.appendChild(card);
+  }
+
+  function renderState(data, grants) {
+    var card = el('state-card');
+    card.innerHTML = '';
+    card.appendChild(make('h2', '', t.stateTitle));
+    card.appendChild(make('div', 'mono', 'agent-1: ' + String(data.state)));
+    if (data.clock) card.appendChild(make('div', 'mono dim', 'clock: ' + String(data.clock.highestSeen || '')));
+    var g = el('grants-card');
+    g.innerHTML = '';
+    g.appendChild(make('h2', '', t.grantsTitle));
+    var rows = grants.grants || [];
+    if (rows.length === 0) { g.appendChild(make('div', 'dim', t.noGrants)); return; }
+    rows.forEach(function (grant) {
+      var block = make('div', 'params');
+      block.appendChild(make('div', 'row', ''));
+      block.appendChild(make('strong', '', String(grant.id)));
+      block.appendChild(make('div', 'mono', String(grant.capability || '') + ' · ' + String((grant.budget && grant.budget.maxUses) || '?') + ' uses'));
+      g.appendChild(block);
+    });
+  }
+
+  function loadQueue() {
+    return api('GET', '/api/queue').then(function (data) { renderQueue(data.items); }).catch(function (err) { toast(String(err.message), 'bad'); });
+  }
+  function loadLedger() {
+    return api('GET', '/api/ledger').then(renderLedger).catch(function (err) { toast(String(err.message), 'bad'); });
+  }
+  function loadTasks() {
+    return api('GET', '/api/tasks').then(renderTasks).catch(function (err) { toast(String(err.message), 'bad'); });
+  }
+  function loadState() {
+    return Promise.all([api('GET', '/api/state'), api('GET', '/api/grants')])
+      .then(function (out) { renderState(out[0], out[1]); })
+      .catch(function (err) { toast(String(err.message), 'bad'); });
+  }
+
+  function selectTab(name) {
+    var buttons = document.querySelectorAll('nav button');
+    for (var i = 0; i < buttons.length; i += 1) {
+      buttons[i].setAttribute('aria-selected', buttons[i].getAttribute('data-tab') === name ? 'true' : 'false');
+    }
+    var sections = document.querySelectorAll('section');
+    for (var j = 0; j < sections.length; j += 1) {
+      sections[j].setAttribute('data-active', sections[j].getAttribute('data-tab') === name ? 'true' : 'false');
+    }
+    if (name === 'gate') loadQueue();
+    if (name === 'ledger') loadLedger();
+    if (name === 'tasks') loadTasks();
+    if (name === 'state') loadState();
+  }
+
+  el('tab-gate').textContent = t.gate;
+  el('tab-ledger').textContent = t.ledger;
+  el('tab-tasks').textContent = t.tasks;
+  el('tab-state').textContent = t.state;
+  el('limit-note').textContent = t.limit;
+  el('ledger-title').textContent = t.ledger;
+
+  var buttons = document.querySelectorAll('nav button');
+  for (var i = 0; i < buttons.length; i += 1) {
+    buttons[i].addEventListener('click', function (event) { selectTab(event.currentTarget.getAttribute('data-tab')); });
+  }
+
+  api('GET', '/api/ping').then(function (data) {
+    el('conn').textContent = t.connected;
+    if (data.humanKeyFingerprint) el('conn').title = data.humanKeyFingerprint;
+    selectTab('gate');
+  }).catch(function () {
+    el('conn').textContent = t.disconnected;
+    selectTab('gate');
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+'use strict';
+// The page and the server behind it. These tests hold the two rules the server exists to keep:
+// loopback or nothing, and no request without the token. They also hold the claim that the server is
+// a client of the authority rather than a second way into it: it holds no tool handler, and the
+// approval it carries is a signature the authority verifies, not a decision it makes.
+const a = require('./assert');
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { createAgent } = require('../agent/agent');
+const { createUiServer, isLoopback } = require('../agent/ui-server');
+const humanKey = require('../agent/human-key');
+
+const ROOT = path.join(__dirname, '..');
+const tempWorkspace = require('./tmp').tempWorkspace;
+const PASS = 'correct horse battery staple';
+const AUTHORITY = { kind: 'human', userId: 'user-wael' };
+
+// A workspace with an enrolled human key and a running authority, which is what the page needs.
+function rig() {
+  const ws = tempWorkspace('ui');
+  humanKey.enrolHumanKey({ dir: path.join(ws, 'state'), passphrase: PASS });
+  // No humanKeyOptions here: the workspace's own enrolled key is the one the authority verifies
+  // against, and the page signs with the passphrase that opens it.
+  createAgent({
+    userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: { ask: async () => true }
+  });
+  return ws;
+}
+
+function request(url, options) {
+  const opts = options || {};
+  return new Promise((resolve, reject) => {
+    const req = http.request(url, { method: opts.method || 'GET', headers: opts.headers || {} }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        let json = null;
+        try { json = JSON.parse(body); } catch (err) { json = null; }
+        resolve({ status: res.statusCode, headers: res.headers, body, json });
+      });
+    });
+    req.on('error', reject);
+    if (opts.body) req.write(JSON.stringify(opts.body));
+    req.end();
+  });
+}
+
+// Call the server's own request handler with a peer address the way Node would, so the loopback
+// guard can be tested without a second machine.
+function callAsPeer(server, remoteAddress, options) {
+  const opts = options || {};
+  const handler = server.listeners('request')[0];
+  const result = { status: null, body: null };
+  return new Promise((resolve) => {
+    const res = {
+      writeHead(status) { result.status = status; },
+      end(text) { result.body = text; resolve(result); }
+    };
+    const req = {
+      method: opts.method || 'GET',
+      url: opts.url || '/',
+      headers: opts.headers || {},
+      socket: { remoteAddress },
+      on() {},
+      destroy() {}
+    };
+    handler(req, res);
+  });
+}
+
+module.exports = [
+  {
+    name: 'UI - a request without the token is refused, and so is a wrong one',
+    fn: async () => {
+      const ws = rig();
+      const ui = createUiServer({ workspace: ws });
+      const listening = await ui.listen('127.0.0.1');
+      try {
+        const noToken = await request('http://127.0.0.1:' + listening.port + '/api/ping');
+        a.equal(noToken.status, 401, 'no token is a refusal');
+        a.ok(/BAD_TOKEN/.test(noToken.body), 'and it says which rule: ' + noToken.body);
+
+        const wrong = await request('http://127.0.0.1:' + listening.port + '/api/ping', { headers: { 'x-horus-token': 'not-the-token' } });
+        a.equal(wrong.status, 401, 'a wrong token is a refusal too');
+
+        const page = await request('http://127.0.0.1:' + listening.port + '/');
+        a.equal(page.status, 401, 'the page itself is not served without the token');
+
+        const ok = await request('http://127.0.0.1:' + listening.port + '/api/ping', { headers: { 'x-horus-token': ui.token } });
+        a.equal(ok.status, 200, 'with the token it answers: ' + ok.body);
+        a.ok(ok.json && ok.json.ok, 'and the answer is the authority it is talking to');
+        a.ok(ok.json.publicKeyPem, 'it reports the authority public key, not a key of its own');
+      } finally {
+        await ui.close();
+      }
+    }
+  },
+  {
+    name: 'UI - a peer that is not this machine cannot reach the approval route',
+    fn: async () => {
+      const ws = rig();
+      const ui = createUiServer({ workspace: ws });
+      const listening = await ui.listen('127.0.0.1');
+      try {
+        // The guard is on the connection, so the test puts a LAN address on the socket.
+        a.equal(isLoopback({ socket: { remoteAddress: '192.168.1.44' } }), false, 'a LAN address is not loopback');
+        a.equal(isLoopback({ socket: { remoteAddress: '::ffff:127.0.0.1' } }), true, 'the IPv4-mapped form of loopback is loopback');
+        a.equal(isLoopback({ socket: { remoteAddress: '::1' } }), true, 'IPv6 loopback is loopback');
+
+        const lan = await callAsPeer(ui.server, '192.168.1.44', {
+          method: 'POST',
+          url: '/api/approve',
+          headers: { 'x-horus-token': ui.token, 'content-type': 'application/json' }
+        });
+        a.equal(lan.status, 403, 'an approval from a LAN peer is refused: ' + lan.body);
+        a.ok(/LOOPBACK_ONLY/.test(lan.body), 'and it says why: ' + lan.body);
+
+        // Even a GET, even with the right token: the rule is the peer, not the route.
+        const lanRead = await callAsPeer(ui.server, '10.0.0.7', { url: '/api/ledger', headers: { 'x-horus-token': ui.token } });
+        a.equal(lanRead.status, 403, 'a read from a LAN peer is refused too');
+
+        const loop = await callAsPeer(ui.server, '127.0.0.1', { url: '/api/ping', headers: { 'x-horus-token': ui.token } });
+        a.equal(loop.status, 200, 'the same request from this machine is answered');
+      } finally {
+        await ui.close();
+      }
+    }
+  },
+  {
+    name: 'UI - the page is one file, holds no key, and says what it cannot protect',
+    fn: async () => {
+      const ws = rig();
+      const ui = createUiServer({ workspace: ws });
+      const listening = await ui.listen('127.0.0.1');
+      try {
+        const page = await request('http://127.0.0.1:' + listening.port + '/?t=' + ui.token);
+        a.equal(page.status, 200, 'the page is served with the token in the URL');
+        a.ok(/dir="ltr"/.test(page.body), 'the default page is left to right');
+        a.ok(/viewport/.test(page.body), 'it is a real page for a real screen');
+        a.ok(/x-horus-token/.test(page.body), 'the page carries the token in a header, not in every URL');
+        a.ok(/loopback/.test(page.body), 'and it says the passphrase crosses loopback in the clear');
+        a.ok(/root/.test(page.body), 'naming the attacker that limit does not cover');
+        a.ok(!/BEGIN (PRIVATE|OPENSSH) KEY/.test(page.body), 'no key material in the page');
+        a.ok(!/kernelKeyInfo|privateKey/.test(page.body), 'and nothing that could sign');
+
+        const arabic = await request('http://127.0.0.1:' + listening.port + '/?t=' + ui.token + '&lang=ar');
+        a.ok(/dir="rtl"/.test(arabic.body), 'the Arabic page is right to left');
+        a.ok(/البوابة/.test(arabic.body), 'and it is in Arabic: the gate tab is البوابة');
+        const english = await request('http://127.0.0.1:' + listening.port + '/?t=' + ui.token + '&lang=en');
+        a.ok(/dir="ltr"/.test(english.body), 'the English page is left to right');
+      } finally {
+        await ui.close();
+      }
+    }
+  },
+  {
+    name: 'UI - an approval is signed here and verified by the authority, and a wrong passphrase records nothing',
+    fn: async () => {
+      const ws = rig();
+      const ui = createUiServer({ workspace: ws });
+      const listening = await ui.listen('127.0.0.1');
+      const base = 'http://127.0.0.1:' + listening.port;
+      const headers = { 'x-horus-token': ui.token, 'content-type': 'application/json' };
+      try {
+        const params = { to: 'demo@example.com', subject: 's', body: 'b' };
+        const wrong = await request(base + '/api/approve', {
+          method: 'POST',
+          headers,
+          body: { taskId: 'task-ui-1', action: 'email.send', riskLevel: 'R3', params, passphrase: 'not the passphrase' }
+        });
+        a.equal(wrong.status, 401, 'a wrong passphrase is refused: ' + wrong.body);
+        const afterWrong = await request(base + '/api/approvals', { headers });
+        a.equal(afterWrong.json.approvals.length, 0, 'and nothing was recorded');
+
+        const good = await request(base + '/api/approve', {
+          method: 'POST',
+          headers,
+          body: { taskId: 'task-ui-1', action: 'email.send', riskLevel: 'R3', params, passphrase: PASS }
+        });
+        a.equal(good.status, 200, 'the right passphrase records an approval: ' + good.body);
+        a.ok(good.json.approval && good.json.approval.id, 'the authority made the record, not the server');
+
+        const after = await request(base + '/api/approvals', { headers });
+        a.equal(after.json.approvals.length, 1, 'one approval is on record');
+        a.equal(after.json.approvals[0].taskId, 'task-ui-1', 'bound to the task the page named');
+        // The kernel only records an approval when the statement verifies, so a 200 here is the
+        // authority's verification; the record names the human and carries the statement.
+        a.equal(after.json.approvals[0].approvedBy.kind, 'human', 'the record names the human it was given for');
+        // What the record keeps is the hash of the statement it verified, not the signature: a
+        // nonce and a statementHash are there only when the kernel verified a signed statement.
+        a.ok(after.json.approvals[0].statement && after.json.approvals[0].statement.statementHash,
+          'and the record keeps the hash of the statement the authority verified: ' + JSON.stringify(after.json.approvals[0].statement));
+      } finally {
+        await ui.close();
+      }
+    }
+  },
+  {
+    name: 'UI - the ledger route returns the authority\'s verdict with the rows',
+    fn: async () => {
+      const ws = rig();
+      const ui = createUiServer({ workspace: ws });
+      const listening = await ui.listen('127.0.0.1');
+      try {
+        const out = await request('http://127.0.0.1:' + listening.port + '/api/ledger', { headers: { 'x-horus-token': ui.token } });
+        a.equal(out.status, 200);
+        a.ok(Array.isArray(out.json.events), 'the rows are there');
+        a.ok(out.json.verdict && out.json.verdict.ok === true, 'and the verdict is the authority\'s: ' + JSON.stringify(out.json.verdict));
+        a.ok(Object.prototype.hasOwnProperty.call(out.json.verdict, 'anchored'),
+          'it carries the checkpoint answer only the authority can give');
+      } finally {
+        await ui.close();
+      }
+    }
+  },
+  {
+    name: 'UI - the server holds no tool handler and no route that clears the chain',
+    fn: async () => {
+      const source = fs.readFileSync(path.join(ROOT, 'agent', 'ui-server.js'), 'utf8');
+      a.ok(!/require\(['"]\.\/tools['"]\)/.test(source), 'it does not import the tools module');
+      a.ok(!/handler\(/.test(source), 'it never calls a handler');
+      a.ok(!/api\/clear/.test(source), 'there is no route that clears the chain: the gate for that lives in the agent, and a route here would be an ungated way to archive it');
+      a.ok(/timingSafeEqual/.test(source), 'the token is compared in constant time');
+      a.ok(/remoteAddress/.test(source), 'the peer is read from the connection, not from a header');
+      a.ok(!/0\.0\.0\.0/.test(source), 'it does not bind on every interface');
+    }
+  }
+];
