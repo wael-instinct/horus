@@ -11,7 +11,7 @@ const { createAgent, nextDailyAt } = require('../agent/agent');
 const { createScriptedApproval } = require('../agent/approval');
 const { createModelClient } = require('../agent/model');
 const { createModelPlanner } = require('../agent/planner');
-const { humanKeyOptions } = require('./human');
+const { humanKeyOptions, signAuthorize, signGrantStanding } = require('./human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
@@ -270,7 +270,7 @@ module.exports = [
     name: 'AGENT - an unattended run under a standing grant executes, and anything outside it queues',
     fn: async () => {
       const h = makeAgent({ approval: null });
-      h.agent.createStandingGrant({
+      await h.agent.createStandingGrant({
         id: 'morning-summary',
         capability: 'morning-summary',
         actions: ['web.search', 'files.write', 'email.send'],
@@ -291,7 +291,7 @@ module.exports = [
 
       // A second, narrower capability: the send is outside it, so it waits.
       const h2 = makeAgent({ approval: null });
-      h2.agent.createStandingGrant({
+      await h2.agent.createStandingGrant({
         id: 'read-only',
         capability: 'read-only',
         actions: ['web.search', 'files.write'],
@@ -322,7 +322,7 @@ module.exports = [
 
       // And a denial is recorded, never silently skipped.
       const h3 = makeAgent({ approval: null });
-      h3.agent.createStandingGrant({
+      await h3.agent.createStandingGrant({
         id: 'read-only-2', capability: 'read-only-2', actions: ['web.search'], params: {},
         budget: { maxUses: 5, perDay: 1 },
         expiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
@@ -347,7 +347,7 @@ module.exports = [
         handler: () => ({ ok: true, data: { allocated: true } })
       };
       const h = makeAgent({ approval: null, extraTools: [allocate] });
-      h.agent.createStandingGrant({
+      await h.agent.createStandingGrant({
         id: 'shelf',
         capability: 'shelf',
         actions: ['demo.allocate'],
@@ -380,7 +380,7 @@ module.exports = [
 
       // The breached step is refused by the gate: no approval, no capsule, no execution.
       await a.rejects(
-        () => kernel.authorize({
+        () => signAuthorize(kernel, {
           taskId: 't-breach', agentId: 'agent-horus',
           steps: [{ action: 'demo.allocate', params: { units: 9, target: 'shelf-a' } }],
           authority: AUTHORITY, capability: 'shelf'
@@ -390,7 +390,7 @@ module.exports = [
       a.equal(h.agent.horus.ledger.list().filter((e) => e.type === 'tool.executed').length, 0);
 
       // Expiry is a condition too.
-      h.agent.createStandingGrant({
+      await h.agent.createStandingGrant({
         id: 'shelf-old', capability: 'shelf-old', actions: ['demo.allocate'],
         params: { 'demo.allocate': { units: { max: 5 }, target: { allow: ['shelf-a'] } } },
         budget: { maxUses: 10, perDay: 2 },
@@ -416,16 +416,18 @@ module.exports = [
     fn: async () => {
       const h = makeAgent({ approval: null });
       const kernel = h.agent.horus.kernel;
+      // An agent principal with no signature is refused: the authority object is not a credential,
+      // and the signature is what a human holds.
       await a.rejects(
         () => kernel.grantStandingGrant({
           id: 'x', capability: 'x', actions: ['web.search'],
           budget: { maxUses: 1 }, expiresAt: new Date(Date.now() + 1000).toISOString(),
           authority: { kind: 'agent', agentId: 'agent-1' }
         }),
-        'NO_SELF_AUTHORIZATION'
+        'HUMAN_SIGNATURE_REQUIRED'
       );
       await a.rejects(
-        () => kernel.grantStandingGrant({
+        () => signGrantStanding(kernel, {
           id: 'y', capability: 'y', actions: ['web.search'],
           budget: { maxUses: 1 },
           authority: AUTHORITY
@@ -433,7 +435,7 @@ module.exports = [
         'expiresAt'
       );
       await a.rejects(
-        () => kernel.grantStandingGrant({
+        () => signGrantStanding(kernel, {
           id: 'z', capability: 'z', actions: ['email.send'],
           budget: { maxUses: 1 }, expiresAt: new Date(Date.now() + 1000).toISOString(),
           authority: AUTHORITY

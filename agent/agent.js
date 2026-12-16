@@ -57,12 +57,15 @@ async function statementFor(signStatement, ctx) {
     throw err;
   }
   const signed = await signStatement({
+    operation: ctx.operation || 'approve',
     userId: ctx.userId,
     taskId: ctx.taskId,
     action: ctx.action,
     riskLevel: ctx.riskLevel,
     params: ctx.params,
-    policyVersion: ctx.policyVersion
+    policyVersion: ctx.policyVersion,
+    subjectId: ctx.subjectId,
+    subject: ctx.subject
   });
   if (!signed || !signed.statement || !signed.signature) {
     const err = new Error('HUMAN_SIGNATURE_REQUIRED: the signer returned no statement');
@@ -125,7 +128,7 @@ function createAgent(opts) {
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
   const horus = options.horus || createHorus({
     userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
-    stateTransaction, nonceStore, keys: kernelKeys,
+    stateTransaction, nonceStore, keys: kernelKeys, signStatement,
     humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
     humanKeyFingerprint: humanKey ? humanKey.fingerprint : null
   });
@@ -750,10 +753,26 @@ function createAgent(opts) {
     return { id, status: 'denied' };
   }
 
-  function createStandingGrant(input) {
+  async function createStandingGrant(input) {
     const req = input || {};
     const lang = req.lang || 'en';
     try {
+      // A standing grant is the widest thing a human can sign: it runs unattended up to its budget.
+      // The signature names the exact grant, so what is created is what was signed.
+      const signed = await statementFor(signStatement, {
+        userId,
+        taskId: null,
+        action: null,
+        riskLevel: null,
+        params: null,
+        policyVersion: horus.kernel.policyVersion,
+        operation: 'grant-standing',
+        subjectId: req.id,
+        subject: {
+          id: req.id, capability: req.capability, actions: req.actions, params: req.params,
+          budget: req.budget, expiresAt: req.expiresAt
+        }
+      });
       const grant = horus.kernel.grantStandingGrant({
         id: req.id,
         capability: req.capability,
@@ -762,7 +781,7 @@ function createAgent(opts) {
         budget: req.budget,
         expiresAt: req.expiresAt,
         note: req.note,
-        authority: req.authority
+        statement: signed.statement
       });
       out(t(lang, 'grant_created', { id: grant.id }));
       out(t(lang, 'grant_heading', { id: grant.id, capability: grant.capability }));

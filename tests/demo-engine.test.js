@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const a = require('./assert');
+const { signRevokeCapsule } = require('./human');
 
 function loadEngine() {
   const html = fs.readFileSync(path.join(__dirname, '..', 'demo', 'horus-demo.html'), 'utf8');
@@ -90,7 +91,7 @@ module.exports = [
       a.equal(gateway.execute({ capsule: expired, action: 'web.search', params: { query: 'سوق' }, idemKey: 'k4' }).code, 'CAPSULE_EXPIRED');
 
       const revoked = kernel.issue({ taskId: 't3', agentId: 'a', userId: 'u', steps: STEPS, approvals: APPROVALS, now: now });
-      kernel.revoke(revoked.id, 'المالك ألغاها');
+      signRevokeCapsule(kernel, revoked.id, 'المالك ألغاها');
       a.equal(gateway.execute({ capsule: revoked, action: 'web.search', params: { query: 'سوق' }, idemKey: 'k5' }).code, 'CAPSULE_REVOKED');
 
       const oneUse = kernel.issue({ taskId: 't4', agentId: 'a', userId: 'u', steps: STEPS, approvals: APPROVALS, now: now, maxUses: 1 });

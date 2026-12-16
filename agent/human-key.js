@@ -21,7 +21,7 @@ const nodeCrypto = require('crypto');   // scrypt and AES-GCM only; node:crypto 
 const storage = require('./storage');
 const port = require('../src/crypto-port');
 const { canonical } = require('../src/canonical');
-const { STATEMENT_FIELDS, buildStatement, buildApprovalStatement } = require('../src/statement');
+const { STATEMENT_FIELDS, buildStatement, buildApprovalStatement, buildOperationStatement } = require('../src/statement');
 
 const KEY_FILE = 'human-key.pem';
 const PUBLIC_FILE = 'human-public.pem';
@@ -166,7 +166,7 @@ function signApproval(opts) {
   const options = opts || {};
   const statement = options.statement
     ? buildStatement(options.statement)
-    : buildApprovalStatement(options);
+    : buildOperationStatement(Object.assign({ operation: 'approve' }, options));
   const key = options.privateKey
     ? { privateKey: options.privateKey }
     : loadHumanKey({ dir: options.dir, passphrase: options.passphrase });

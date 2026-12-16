@@ -42,6 +42,9 @@ function createHorus(opts) {
     humanKeyFingerprint: options.humanKeyFingerprint || null
   });
   const verification = options.verification || createVerificationEngine({ now });
+  // The human's signer, when the host has one. The kernel is synchronous; this is where an
+  // asynchronous passphrase prompt becomes a statement the kernel can verify.
+  const signStatement = typeof options.signStatement === 'function' ? options.signStatement : null;
   const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });
   // The one handoff: after this the registry can no longer produce a ticket, and the gateway can.
   if (registry && typeof registry.bindGateway === 'function') registry.bindGateway(gateway);
@@ -161,11 +164,27 @@ function createHorus(opts) {
   async function authorizeAndRun(task, authority) {
     let capsule;
     try {
+      // The human's signature names this plan. A run under a standing grant does not need one: the
+      // signature is on the grant, and the kernel checks that (signedGrantCovers).
+      let statement = null;
+      if (!task.capability && typeof signStatement === 'function') {
+        const signed = await signStatement({
+          operation: 'authorize',
+          userId,
+          taskId: task.id,
+          agentId: task.agentId,
+          capability: null,
+          steps: task.plan.steps,
+          policyVersion: kernel.policyVersion
+        });
+        if (signed && signed.statement) statement = Object.assign({}, signed.statement, { signature: signed.signature });
+      }
       capsule = kernel.authorize({
         taskId: task.id,
         agentId: task.agentId,
         steps: task.plan.steps,
         authority,
+        statement,
         capability: task.capability,
         provenance: tracesFor(task.plan.steps, task.provenance),
         maxUses: task.plan.steps.length

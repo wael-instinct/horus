@@ -38,6 +38,14 @@ const FORBIDDEN = [
   {
     phrase: 'البوابة ومفتاح التوقيع في عملية واحدة',
     why: 'same claim, Arabic: the gate is per process and the files are locked across processes'
+  },
+  {
+    phrase: 'still take the authority object',
+    why: 'every method that records a human decision takes a signed statement now; none takes the object'
+  },
+  {
+    phrase: 'the other mutating methods (grants, revocation, agent state)',
+    why: 'same claim, in the review packet: grants, revocation and agent state take a signed statement too'
   }
 ];
 
@@ -49,22 +57,25 @@ const REQUIRED_SOURCES = [
     phrases: [
       'forgery by claim',
       'code executing inside this program',
-      'docs/isolation-design.md'
+      'docs/isolation-design.md',
+      'one statement shape serves all of them'
     ]
   },
   {
     file: 'README.md',
     phrases: [
-      'An approval is a signature, and the signature is only as good as the machine.',
-      'docs/isolation-design.md'
+      'A human decision is a signature, and the signature is only as good as the machine.',
+      'docs/isolation-design.md',
+      'a method does not take either form'
     ]
   },
   {
     file: 'docs/review-packet.md',
     phrases: [
-      'An approval is a signature now, and the signature is only as good as the machine.',
+      'A human decision is a signature now, and the signature is only as good as the machine.',
       'docs/isolation-design.md',
-      'reachable by `require()` from any module in the same Node process'
+      'reachable by `require()` from any module in the same Node process',
+      'no method takes either form'
     ]
   }
 ];

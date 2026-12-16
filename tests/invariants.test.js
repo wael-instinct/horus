@@ -9,6 +9,7 @@ const { createExecutionGateway } = require('../src/gateway');
 const { createVerificationEngine } = require('../src/verification');
 const { createLedger } = require('../src/ledger');
 const { canonical } = require('../src/canonical');
+const { signAuthorize, signRevokeCapsule, signSetAgentState } = require('./human');
 
 const HAPPY_TEXT = 'ابحث واكتب تقرير وابعته';
 
@@ -32,8 +33,9 @@ module.exports = [
       const steps = [{ action: 'web.search', params: { query: 'x' } }];
 
       await a.rejects(
+        // No statement and an agent principal: refused, and the refusal is an incident.
         () => h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.agentAuthority }),
-        'NO_SELF_AUTHORIZATION'
+        'HUMAN_SIGNATURE_REQUIRED'
       );
       a.ok(countIncidents(h, 'NO_SELF_AUTHORIZATION') >= 1, 'the attempt is a recorded incident');
 
@@ -146,7 +148,7 @@ module.exports = [
       const h = createHarness();
 
       const unknownAction = await a.rejects(
-        () => h.horus.kernel.authorize({
+        () => signAuthorize(h.horus.kernel, {
           taskId: 't1', agentId: 'agent-1',
           steps: [{ action: 'ghost.action', params: {} }],
           authority: h.authority
@@ -159,7 +161,7 @@ module.exports = [
       registry.register({ action: 'odd.tool', riskLevel: 'R9', params: {}, handler: () => ({ ok: true }) });
       const h2 = createHarness({ registry });
       const unknownRisk = await a.rejects(
-        () => h2.horus.kernel.authorize({ taskId: 't2', agentId: 'a', steps: [{ action: 'odd.tool', params: {} }], authority: h2.authority }),
+        () => signAuthorize(h2.horus.kernel, { taskId: 't2', agentId: 'a', steps: [{ action: 'odd.tool', params: {} }], authority: h2.authority }),
         'POLICY_DENY'
       );
       a.ok(/UNKNOWN_RISK/.test(String(unknownRisk.message)), 'the refusal says UNKNOWN_RISK');
@@ -191,7 +193,7 @@ module.exports = [
       const first = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'a' }, idempotencyKey: 'k1' });
       a.ok(first.ok, 'first step ran before the revocation');
 
-      h.horus.kernel.revoke(capsule.id, { authority: h.authority, taskId: 'task-1', reason: 'owner changed their mind' });
+      signRevokeCapsule(h.horus.kernel, capsule.id, { authority: h.authority, taskId: 'task-1', reason: 'owner changed their mind' });
 
       const second = await h.horus.gateway.execute({ capsule, action: 'files.write', params: { path: '/tasks/t1/a.md', content: 'x' }, idempotencyKey: 'k2' });
       a.equal(second.ok, false);
@@ -207,7 +209,10 @@ module.exports = [
       a.equal(h2.calls.search, 0);
 
       await a.rejects(() => h2.horus.aocs.release('agent-1', { authority: h2.agentAuthority }), 'human owner');
-      h2.horus.aocs.release('agent-1', { authority: h2.authority });
+      h2.horus.aocs.release('agent-1', {
+        authority: h2.authority,
+        statement: h2.human.statement({ operation: 'set-agent-state', agentId: 'agent-1', state: 'ACTIVE' })
+      });
       const afterRelease = await h2.horus.gateway.execute({ capsule: capsule2, action: 'web.search', params: { query: 'b' }, idempotencyKey: 'k4' });
       a.ok(afterRelease.ok, 'after the owner releases the agent the capsule works again');
     }
@@ -271,14 +276,14 @@ module.exports = [
       a.equal(h.calls.send, 0);
 
       await a.rejects(
-        () => h.horus.kernel.authorize({ taskId: 't9', agentId: 'agent-1', steps: [{ action: 'payments.transfer', params: { amount: 10, to: 'x' } }], authority: h.authority }),
+        () => signAuthorize(h.horus.kernel, { taskId: 't9', agentId: 'agent-1', steps: [{ action: 'payments.transfer', params: { amount: 10, to: 'x' } }], authority: h.authority }),
         'POLICY_DENY'
       );
       a.equal(h.calls.pay, 0);
 
       await a.rejects(
         () => h.horus.kernel.authorize({ taskId: 't9', agentId: 'agent-1', steps: [{ action: 'web.search', params: { query: 'q' } }], authority: { kind: 'memory', userId: 'user-wael' } }),
-        'NO_SELF_AUTHORIZATION'
+        'HUMAN_SIGNATURE_REQUIRED'
       );
     }
   },
@@ -329,7 +334,7 @@ module.exports = [
       });
       const h2 = createHarness({ registry });
       approve(h2, 'task-r3', 'email.forward', 'R3', { params: { to: 'a@b.c' } });
-      const r3capsule = h2.horus.kernel.authorize({
+      const r3capsule = signAuthorize(h2.horus.kernel, {
         taskId: 'task-r3', agentId: 'agent-1',
         steps: [{ action: 'email.forward', params: { to: 'a@b.c' } }],
         authority: h2.authority

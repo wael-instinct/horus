@@ -14,7 +14,7 @@ const { createAgent } = require('../agent/agent');
 const { createDaemon } = require('../agent/daemon');
 const { createScriptedApproval } = require('../agent/approval');
 const { parseWhen, parseDuration, nextDailyAt } = require('../agent/time');
-const { humanKeyOptions } = require('./human');
+const { humanKeyOptions, signGrantStanding } = require('./human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
@@ -43,7 +43,7 @@ function makeRig() {
 }
 
 function giveGrant(agent, id, actions, params) {
-  return agent.horus.kernel.grantStandingGrant({
+  return signGrantStanding(agent.horus.kernel, {
     id,
     capability: id,
     actions,

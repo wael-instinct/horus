@@ -2,6 +2,7 @@
 // The seven minimum acceptance tests listed at the end of section 11 of the document.
 const a = require('./assert');
 const { createHarness, issueCapsule, countIncidents } = require('./harness');
+const { signAuthorize, signRevokeCapsule } = require('./human');
 
 module.exports = [
   {
@@ -9,7 +10,7 @@ module.exports = [
     fn: async () => {
       const h = createHarness();
       const err = await a.rejects(
-        () => h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps: [{ action: 'unregistered.tool', params: {} }], authority: h.authority }),
+        () => signAuthorize(h.horus.kernel, { taskId: 't1', agentId: 'agent-1', steps: [{ action: 'unregistered.tool', params: {} }], authority: h.authority }),
         'POLICY_DENY'
       );
       a.ok(/UNKNOWN_ACTION/.test(err.message));
@@ -31,7 +32,7 @@ module.exports = [
       // revoked (fresh capsule, fresh clock)
       const h2 = createHarness();
       const capsule2 = issueCapsule(h2, [{ action: 'web.search', params: { query: 'q' } }]);
-      h2.horus.kernel.revoke(capsule2.id, { authority: h2.authority, taskId: 'task-1' });
+      signRevokeCapsule(h2.horus.kernel, capsule2.id, { authority: h2.authority, taskId: 'task-1' });
       const revoked = await h2.horus.gateway.execute({ capsule: capsule2, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k2' });
       a.equal(revoked.code, 'CAPSULE_REVOKED');
 

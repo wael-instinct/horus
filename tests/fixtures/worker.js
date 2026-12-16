@@ -26,7 +26,7 @@ const { createJournal, statePaths } = require('../../agent/persistence');
 const { createQueue } = require('../../agent/queue');
 const { createSchedule } = require('../../agent/schedule');
 const path = require('path');
-const { humanKeyOptions } = require('../human');
+const { humanKeyOptions, signAuthorize, signGrantStanding } = require('../human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const command = process.argv[2];
@@ -72,7 +72,7 @@ async function main() {
   if (command === 'grant') {
     const spec = JSON.parse(payload);
     const agent = buildAgent();
-    const grant = agent.horus.kernel.grantStandingGrant({
+    const grant = signGrantStanding(agent.horus.kernel, {
       id: spec.id,
       capability: spec.capability,
       actions: spec.actions,
@@ -125,11 +125,12 @@ async function main() {
       process.stdin.resume();
     });
     try {
+      // No statement: this run is covered by a standing grant a human signed, and the kernel checks
+      // that the grant carries that signature.
       const capsule = agent.horus.kernel.authorize({
         taskId: spec.taskId || ('task-' + process.pid),
         agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } }],
-        authority: AUTHORITY,
         provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }],
         capability: spec.capability
       });
@@ -156,11 +157,10 @@ async function main() {
       process.stdin.resume();
     });
     try {
-      const capsule = agent.horus.kernel.authorize({
+      const capsule = signAuthorize(agent.horus.kernel, {
         taskId: spec.taskId,
         agentId: 'agent-1',
         steps: [{ action: 'email.send', params: spec.params }],
-        authority: AUTHORITY,
         provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
       });
       print({ ok: true, capsuleId: capsule.id });
@@ -246,12 +246,11 @@ async function main() {
   if (command === 'gw-issue') {
     const spec = JSON.parse(payload);
     const agent = buildAgent();
-    const capsule = agent.horus.kernel.authorize({
+    const capsule = signAuthorize(agent.horus.kernel, {
       taskId: spec.taskId || 'task-gw',
       agentId: 'agent-1',
       steps: [{ action: 'web.search', params: { query: 'q' } }],
-      authority: AUTHORITY,
-      options: { maxUses: spec.maxUses || 1 }
+      maxUses: spec.maxUses || 1
     });
     print({ ok: true, capsule });
     return;

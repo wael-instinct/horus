@@ -16,9 +16,10 @@
 //   4. It records "running" before it runs, not after, so a crash leaves evidence instead of a
 //      task that looks untouched.
 //
-// The honest limit, stated here as well as in the README: the daemon holds the owner's authority
-// object the same way the CLI does. The kernel cannot tell a scripted authority object from a
-// person, so "unattended" means "the grant decided", not "someone was watching".
+// The honest limit, stated here as well as in the README: the daemon cannot approve anything. It
+// holds no passphrase and no signer, so a step that needs an approval queues for a person, and what
+// lets it act unattended is a standing grant the human signed once. "Unattended" means "the signed
+// grant decided", not "someone was watching".
 const port = require('../src/crypto-port');
 const storage = require('./storage');
 const { t } = require('./i18n');

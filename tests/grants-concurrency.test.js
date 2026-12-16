@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { createGrantStore } = require('../agent/persistence');
 const { createHarness } = require('./harness');
+const { signAuthorize, signGrantStanding } = require('./human');
 
 const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
@@ -150,7 +151,7 @@ function brokenLeftovers(store) {
 function kernelHarness(workspace, storeOptions) {
   const store = storeAt(workspace, storeOptions);
   const h = createHarness({ horus: { grantsStore: store } });
-  h.horus.kernel.grantStandingGrant({
+  signGrantStanding(h.horus.kernel, {
     id: 'g1', capability: 'cap-y', actions: ['email.send'],
     params: { 'email.send': { to: { allow: [SEND.to] }, subject: { any: true }, body: { any: true } } },
     budget: { maxUses: 5 }, expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
@@ -160,7 +161,7 @@ function kernelHarness(workspace, storeOptions) {
 }
 
 function authorizeOnce(h, taskId) {
-  return h.horus.kernel.authorize({
+  return signAuthorize(h.horus.kernel, {
     taskId: taskId || ('task-' + Math.random().toString(16).slice(2)),
     agentId: 'agent-1',
     steps: [{ action: 'email.send', params: SEND }],

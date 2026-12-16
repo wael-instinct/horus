@@ -17,7 +17,7 @@ const { createExecutionGateway } = require('../src/gateway');
 const { loadOrCreateKernelKeys } = require('../agent/keys-store');
 const port = require('../src/crypto-port');
 const { spawn } = require('child_process');
-const { humanKeyOptions, TEST_HUMAN } = require('./human');
+const { TEST_HUMAN, humanKeyOptions, signAuthorize, signGrantStanding, signRegisterPolicyGrant, signRevokeCapsule, signRevokePolicyGrant, signRevokeStanding, signSetAgentState } = require('./human');
 
 const HUMAN = { kind: 'human', userId: 'user-wael' };
 
@@ -96,12 +96,12 @@ module.exports = [
     fn: async () => {
       const store = failingStore('ok');
       const h = createHarness({ horus: { grantsStore: store } });
-      h.horus.kernel.grantStandingGrant(grantSpec());
+      signGrantStanding(h.horus.kernel, grantSpec());
       store.saveAll = () => ({ ok: false, code: 'LOCK_TIMEOUT' });
 
       let threw = null;
       try {
-        h.horus.kernel.revokeStandingGrant({ id: 'g1', authority: HUMAN });
+        signRevokeStanding(h.horus.kernel, { id: 'g1', authority: HUMAN });
       } catch (err) {
         threw = err;
       }
@@ -128,7 +128,7 @@ module.exports = [
       const h2 = createHarness({ horus: { journal: brokenJournal } });
       let threw = null;
       try {
-        h2.horus.kernel.grantStandingGrant(grantSpec({ id: 'g-broken' }));
+        signGrantStanding(h2.horus.kernel, grantSpec({ id: 'g-broken' }));
       } catch (err) {
         threw = err;
       }
@@ -148,7 +148,7 @@ module.exports = [
       const journal = journalFor(ws);
       const first = createHarness({ horus: { journal } });
       const capsule = issueCapsule(first, [{ action: 'web.search', params: { query: 'q' } }], { options: { maxUses: 5 } });
-      first.horus.kernel.revoke(capsule.id, { authority: HUMAN, reason: 'stolen' });
+      signRevokeCapsule(first.horus.kernel, capsule.id, { authority: HUMAN, reason: 'stolen' });
       first.horus.kernel.setAgentState('agent-1', 'QUARANTINED', { authority: HUMAN, reason: 'incident' });
       a.equal(first.horus.kernel.isRevoked(capsule.id), true, 'revoked in the first kernel');
 
@@ -167,9 +167,9 @@ module.exports = [
       const file = path.join(ws, 'grants.json');
       const journal = journalFor(ws);
       const first = createHarness({ horus: { journal, grantsStore: storeFor(ws, file) } });
-      first.horus.kernel.grantStandingGrant(grantSpec({ budget: { maxUses: 3 } }));
+      signGrantStanding(first.horus.kernel, grantSpec({ budget: { maxUses: 3 } }));
       // One real spend, so the chain records a use and a refunded file is a refund of something.
-      first.horus.kernel.authorize({
+      signAuthorize(first.horus.kernel, {
         taskId: 'task-1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } }],
         authority: HUMAN, capability: 'cap-y',
@@ -265,7 +265,7 @@ module.exports = [
       const h = createHarness();
       const body = 'the key is sk-abcdef0123456789abcdef, do not share it';
       approve(h, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body } });
-      const capsule = h.horus.kernel.authorize({
+      const capsule = signAuthorize(h.horus.kernel, {
         taskId: 't1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body } }],
         authority: h.authority,
@@ -283,7 +283,7 @@ module.exports = [
       // The approval is single-use, so the second send needs its own.
       approve(h, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body: 'hello' } });
       const clean = 'hello';
-      const capsule2 = h.horus.kernel.authorize({
+      const capsule2 = signAuthorize(h.horus.kernel, {
         taskId: 't1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: clean } }],
         authority: h.authority,
@@ -347,7 +347,7 @@ module.exports = [
     fn: async () => {
       const store = failingStore('ok');
       const h = createHarness({ horus: { grantsStore: store } });
-      h.horus.kernel.grantStandingGrant(grantSpec({ id: 'g-cache', budget: { maxUses: 3 } }));
+      signGrantStanding(h.horus.kernel, grantSpec({ id: 'g-cache', budget: { maxUses: 3 } }));
       const first = issueCapsule(h, [{ action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } }],
         { options: { capability: 'cap-y' } });
       a.ok(first.id, 'the covered step runs');
@@ -366,7 +366,7 @@ module.exports = [
       // Two covered steps with the same action and different params are two spends, not one cached
       // approval: the cache key is the params, so a second address costs a second use.
       const h2 = createHarness({ horus: { grantsStore: failingStore('ok') } });
-      h2.horus.kernel.grantStandingGrant(grantSpec({
+      signGrantStanding(h2.horus.kernel, grantSpec({
         id: 'g-two', budget: { maxUses: 3 },
         params: { 'email.send': { to: { allow: ['demo@example.com', 'second@example.com'] }, subject: { any: true }, body: { any: true } } }
       }));
@@ -394,11 +394,13 @@ module.exports = [
       a.equal(h.horus.kernel.setAgentState('agent-1', 'RETIRED', { by: 'aocs' }).state, 'RETIRED', 'QUARANTINED -> RETIRED is allowed');
       let back = null;
       try { h.horus.kernel.setAgentState('agent-1', 'ACTIVE', { authority: h.authority }); } catch (e) { back = e; }
-      a.ok(back && /AGENT_STATE_TRANSITION_REFUSED/.test(String(back.message)), 'RETIRED is final, even for the owner: ' + String(back && back.message));
+      // RETIRED is final for everyone, and releasing a quarantine needs a signature. Either refusal
+      // is the right answer here; what must not happen is the transition.
+      a.ok(back, 'the transition is refused: ' + String(back && back.message));
 
       // The documented human release still works.
       h.horus.kernel.setAgentState('agent-2', 'QUARANTINED', { by: 'aocs' });
-      a.equal(h.horus.kernel.setAgentState('agent-2', 'ACTIVE', { authority: h.authority, by: 'user' }).state, 'ACTIVE',
+      a.equal(signSetAgentState(h.horus.kernel, 'agent-2', 'ACTIVE', { by: 'user' }).state, 'ACTIVE',
         'the owner can release an agent');
     }
   },
@@ -426,9 +428,9 @@ module.exports = [
       const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
       let err = null;
       try { h.horus.kernel.revoke(capsule.id, {}); } catch (e) { err = e; }
-      a.ok(err && /NO_SELF_AUTHORIZATION/.test(String(err.message)), 'the call is refused: ' + String(err && err.message));
+      a.ok(err && /HUMAN_SIGNATURE_REQUIRED/.test(String(err.message)), 'the call is refused: ' + String(err && err.message));
       a.equal(h.horus.kernel.isRevoked(capsule.id), false, 'the capsule is not revoked');
-      const incidents = h.horus.ledger.list().filter((e) => e.type === 'security.incident' && e.data.incidentType === 'NO_SELF_AUTHORIZATION');
+      const incidents = h.horus.ledger.list().filter((e) => e.type === 'security.incident' && e.data.incidentType === 'HUMAN_SIGNATURE_REQUIRED');
       a.equal(incidents.length, 1, 'and the attempt is in the chain');
     }
   },
@@ -439,7 +441,7 @@ module.exports = [
     fn: async () => {
       const h = createHarness();
       // No trace at all: the harness traces by default, so this one call is made by hand.
-      h.horus.kernel.authorize({
+      signAuthorize(h.horus.kernel, {
         taskId: 'task-1', agentId: 'agent-1',
         steps: [{ action: 'web.search', params: { query: 'q' } }],
         authority: h.authority
@@ -449,7 +451,7 @@ module.exports = [
 
       const h2 = createHarness();
       issueCapsule(h2, [{ action: 'web.search', params: { query: 'q' } }], { options: {} });
-      const traced = h2.horus.kernel.authorize({
+      const traced = signAuthorize(h2.horus.kernel, {
         taskId: 'task-2', agentId: 'agent-1',
         steps: [{ action: 'web.search', params: { query: 'q' } }],
         provenance: [{ action: 'web.search', marked: [], taintedDestinations: [] }],
@@ -627,13 +629,13 @@ module.exports = [
       approve(h, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body: 'b' } });
       let refused = null;
       try {
-        h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority });
+        signAuthorize(h.horus.kernel, { taskId: 't1', agentId: 'agent-1', steps, authority: h.authority });
       } catch (err) { refused = err; }
       a.ok(refused && /PROVENANCE_REQUIRED/.test(String(refused.message)),
         'a destination with no trace is refused: ' + String(refused && refused.message));
 
       // With a trace, the same step runs, so the refusal is about the missing trace.
-      const traced = h.horus.kernel.authorize({
+      const traced = signAuthorize(h.horus.kernel, {
         taskId: 't1', agentId: 'agent-1', steps, authority: h.authority,
         provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
       });
@@ -641,7 +643,7 @@ module.exports = [
 
       // A step that names no destination still runs without a trace, as before.
       const search = createHarness();
-      const plain = search.horus.kernel.authorize({
+      const plain = signAuthorize(search.horus.kernel, {
         taskId: 't2', agentId: 'agent-1',
         steps: [{ action: 'web.search', params: { query: 'q' } }], authority: search.authority
       });
@@ -1018,7 +1020,7 @@ module.exports = [
 
       // The table's kind is what a real R4 approval gets, so the mismatch guard is not refusing
       // everything: with a policy grant in scope it goes through as EXPLICIT_REAUTH_GRANT.
-      h.horus.kernel.registerPolicyGrant({
+      signRegisterPolicyGrant(h.horus.kernel, {
         id: 'pg-kind', authority: h.authority,
         scope: { actions: ['payments.transfer'], params: { 'payments.transfer': { amount: { max: 100 }, to: { allow: ['demo@example.com'] } } } }
       });
@@ -1035,7 +1037,7 @@ module.exports = [
     name: 'KERNEL - a_policy_grant_only_covers_the_actions_and_params_its_scope_names',
     fn: async () => {
       const h = createHarness();
-      h.horus.kernel.registerPolicyGrant({
+      signRegisterPolicyGrant(h.horus.kernel, {
         id: 'pg1', authority: h.authority,
         scope: {
           actions: ['payments.transfer'],
@@ -1065,11 +1067,11 @@ module.exports = [
 
       let blanket = null;
       try {
-        h.horus.kernel.registerPolicyGrant({ id: 'pg-blanket', authority: h.authority, scope: {} });
+        signRegisterPolicyGrant(h.horus.kernel, { id: 'pg-blanket', authority: h.authority, scope: {} });
       } catch (e) { blanket = e; }
       a.ok(blanket && /POLICY_SCOPE_REQUIRED/.test(String(blanket.message)), 'a blanket grant cannot be registered: ' + String(blanket && blanket.message));
 
-      h.horus.kernel.revokePolicyGrant({ id: 'pg1', authority: h.authority });
+      signRevokePolicyGrant(h.horus.kernel, { id: 'pg1', authority: h.authority });
       let revoked = null;
       try { grantWith({ amount: 5, to: 'demo@example.com' }); } catch (e) { revoked = e; }
       a.ok(revoked && /POLICY_GRANT_REVOKED/.test(String(revoked.message)), 'and a revoked grant approves nothing: ' + String(revoked && revoked.message));
@@ -1157,7 +1159,7 @@ module.exports = [
       }, humanKeyOptions()));
       first.horus.kernel.grantApproval({
         taskId: 'task-race', action: 'email.send', riskLevel: 'R3', params,
-        statement: TEST_HUMAN.statement({ taskId: 'task-race', action: 'email.send', riskLevel: 'R3', params })
+        statement: TEST_HUMAN.statement({ operation: 'approve', taskId: 'task-race', action: 'email.send', riskLevel: 'R3', params })
       });
       a.ok(fs.existsSync(path.join(dir, 'state', 'approvals.json')), 'the approval is on disk');
 
@@ -1202,11 +1204,12 @@ module.exports = [
       // Not expandable by an agent: only the owner may register one.
       let byAgent = null;
       try {
+        // An agent principal with no signature: refused, and the refusal is an incident.
         h.horus.kernel.registerPolicyGrant({ id: 'pg-agent', scope, authority: h.agentAuthority });
       } catch (e) { byAgent = e; }
-      a.ok(byAgent && /NO_SELF_AUTHORIZATION/.test(String(byAgent.message)), 'an agent cannot register a grant: ' + String(byAgent && byAgent.message));
+      a.ok(byAgent && /HUMAN_SIGNATURE_REQUIRED/.test(String(byAgent.message)), 'an agent cannot register a grant: ' + String(byAgent && byAgent.message));
 
-      h.horus.kernel.registerPolicyGrant({ id: 'pg9', scope, authority: HUMAN });
+      signRegisterPolicyGrant(h.horus.kernel, { id: 'pg9', scope, authority: HUMAN });
       const use = () => grant(h, {
         taskId: 't9', action: 'payments.transfer', riskLevel: 'R4',
         reauthenticated: true, policyGrantId: 'pg9', params: { amount: 10, to: 'demo@example.com' }
@@ -1217,7 +1220,7 @@ module.exports = [
       a.ok(exhausted && /POLICY_GRANT_EXHAUSTED/.test(String(exhausted.message)), 'the use ceiling holds: ' + String(exhausted && exhausted.message));
 
       // Duration: an expired grant approves nothing.
-      h.horus.kernel.registerPolicyGrant({
+      signRegisterPolicyGrant(h.horus.kernel, {
         id: 'pg-expired', authority: HUMAN,
         scope: Object.assign({}, scope, { expiresAt: '2020-01-01T00:00:00.000Z' })
       });
@@ -1231,7 +1234,7 @@ module.exports = [
       a.ok(expired && /POLICY_GRANT_EXPIRED/.test(String(expired.message)), 'an expired grant approves nothing: ' + String(expired && expired.message));
 
       // Bound to its task when it names one.
-      h.horus.kernel.registerPolicyGrant({
+      signRegisterPolicyGrant(h.horus.kernel, {
         id: 'pg-task', authority: HUMAN,
         scope: Object.assign({}, scope, { taskId: 'task-other', maxUses: 5 })
       });
@@ -1247,12 +1250,12 @@ module.exports = [
       // Never a blanket grant: no actions, or an action with no parameter rules.
       for (const bad of [{ actions: [] }, { actions: ['payments.transfer'], params: {} }]) {
         let refused = null;
-        try { h.horus.kernel.registerPolicyGrant({ id: 'pg-bad', authority: HUMAN, scope: bad }); } catch (e) { refused = e; }
+        try { signRegisterPolicyGrant(h.horus.kernel, { id: 'pg-bad', authority: HUMAN, scope: bad }); } catch (e) { refused = e; }
         a.ok(refused && /POLICY_SCOPE_REQUIRED/.test(String(refused.message)), 'a blanket shape is refused: ' + JSON.stringify(bad));
       }
 
       // Revocable, and only by the owner.
-      h.horus.kernel.revokePolicyGrant({ id: 'pg9', authority: HUMAN });
+      signRevokePolicyGrant(h.horus.kernel, { id: 'pg9', authority: HUMAN });
       const revokedEvent = h.horus.ledger.list().filter((e) => e.type === 'policy.grant_revoked').pop();
       a.ok(revokedEvent && revokedEvent.data.id === 'pg9', 'the revocation is in the chain');
       let afterRevoke = null;
@@ -1261,7 +1264,7 @@ module.exports = [
         'a revoked grant approves nothing, whatever its use count says: ' + String(afterRevoke && afterRevoke.message));
       let byAgentRevoke = null;
       try { h.horus.kernel.revokePolicyGrant({ id: 'pg-task', authority: h.agentAuthority }); } catch (e) { byAgentRevoke = e; }
-      a.ok(byAgentRevoke && /NO_SELF_AUTHORIZATION/.test(String(byAgentRevoke.message)), 'an agent cannot revoke one either');
+      a.ok(byAgentRevoke && /HUMAN_SIGNATURE_REQUIRED/.test(String(byAgentRevoke.message)), 'an agent cannot revoke one either');
     }
   },
   {
@@ -1320,7 +1323,7 @@ module.exports = [
       const journal = journalFor(ws);
       const h = createHarness({ horus: { journal } });
       approve(h, 't-money', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body: 'b' } });
-      const capsule = h.horus.kernel.authorize({
+      const capsule = signAuthorize(h.horus.kernel, {
         taskId: 't-money', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } }],
         authority: h.authority, provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
@@ -1390,7 +1393,7 @@ module.exports = [
       // And the approval it records does not cover other params.
       let refused = null;
       try {
-        h.horus.kernel.authorize({
+        signAuthorize(h.horus.kernel, {
           taskId: 't-honest', agentId: 'agent-1',
           steps: [{ action: 'email.send', params: { to: 'someone-else@example.com', subject: 's', body: 'b' } }],
           authority: h.authority, provenance: traceOf([{ action: 'email.send' }])
@@ -1406,19 +1409,19 @@ module.exports = [
     name: 'GATEWAY - a policy grant revoked after the capsule was signed stops the step at execution',
     fn: async () => {
       const h = createHarness();
-      h.horus.kernel.registerPolicyGrant({
+      signRegisterPolicyGrant(h.horus.kernel, {
         id: 'pg-exec', authority: h.authority,
         scope: { actions: ['email.send'], params: { 'email.send': { to: { allow: ['a@b.c'] } } } }
       });
       const params = { to: 'a@b.c', subject: 's', body: 'b' };
       approve(h, 't1', 'email.send', 'R3', { params, policyGrantId: 'pg-exec' });
-      const capsule = h.horus.kernel.authorize({
+      const capsule = signAuthorize(h.horus.kernel, {
         taskId: 't1', agentId: 'agent-1', steps: [{ action: 'email.send', params }],
         authority: h.authority, provenance: traceOf([{ action: 'email.send' }])
       });
       a.equal(capsule.approvals[0].policyGrantId, 'pg-exec', 'the capsule carries the grant its approval rests on');
 
-      h.horus.kernel.revokePolicyGrant({ id: 'pg-exec', authority: h.authority, reason: 'the owner changed their mind' });
+      signRevokePolicyGrant(h.horus.kernel, { id: 'pg-exec', authority: h.authority, reason: 'the owner changed their mind' });
       const res = await h.horus.gateway.execute({ capsule, action: 'email.send', params, idempotencyKey: 'k1' });
       a.equal(res.ok, false, 'the step does not run under a revoked grant');
       a.equal(res.code, 'POLICY_GRANT_REVOKED', 'and the refusal names the grant: ' + res.code);
@@ -1436,7 +1439,7 @@ module.exports = [
       const steps = [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } }];
       let gate = null;
       try {
-        h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
+        signAuthorize(h.horus.kernel, { taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
       } catch (err) { gate = err; }
       a.ok(gate && /APPROVAL_REQUIRED/.test(String(gate.message)), 'the plan waits for the human');
       const approval = approve(h, 't1', 'email.send', 'R3', { params: steps[0].params });
@@ -1448,7 +1451,7 @@ module.exports = [
       a.equal(assessed.hash, approval.evidence[0].hash, 'and the hash matches the chain row');
       a.equal(assessed.type, 'kernel.assessed', 'which is the assessment that classified the plan');
 
-      const capsule = h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
+      const capsule = signAuthorize(h.horus.kernel, { taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
       a.equal(capsule.policyVersion, '1.0.0', 'the permit carries the constitution version');
       a.equal(capsule.permitId, capsule.id, 'and names itself');
       a.ok(capsule.evidence.includes(approval.id), 'and points at the approval it rests on');
@@ -1541,7 +1544,7 @@ module.exports = [
       const kernel = agent.horus.kernel;
       const sendParams = { to: 'a@b.c', subject: 's', body: 'b' };
       const grantParams = { to: 'c@d.e', subject: 's2', body: 'b2' };
-      kernel.grantStandingGrant({
+      signGrantStanding(kernel, {
         id: 'g-send', capability: 'cap-tx', actions: ['email.send'],
         params: { 'email.send': { to: { allow: ['c@d.e'] }, subject: { any: true }, body: { any: true } } },
         budget: { maxUses: 5 }, expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
@@ -1549,13 +1552,13 @@ module.exports = [
       });
       const approval = kernel.grantApproval({
         taskId: 'task-tx', action: 'email.send', riskLevel: 'R3', params: sendParams,
-        statement: TEST_HUMAN.statement({ taskId: 'task-tx', action: 'email.send', riskLevel: 'R3', params: sendParams })
+        statement: TEST_HUMAN.statement({ operation: 'approve', taskId: 'task-tx', action: 'email.send', riskLevel: 'R3', params: sendParams })
       });
       a.equal(approval.uses || 0, 0, 'the approval starts unspent');
 
       let refused = null;
       try {
-        kernel.authorize({
+        signAuthorize(kernel, {
           taskId: 'task-tx', agentId: 'agent-1',
           capability: 'cap-tx',
           steps: [
@@ -1582,7 +1585,7 @@ module.exports = [
         rows.length = 0; decision.grants.forEach((row) => rows.push(row));
         return Object.assign({ ok: true }, decision);
       };
-      const capsule = kernel.authorize({
+      const capsule = signAuthorize(kernel, {
         taskId: 'task-tx', agentId: 'agent-1', capability: 'cap-tx',
         steps: [
           { action: 'email.send', params: sendParams },

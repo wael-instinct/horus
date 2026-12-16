@@ -21,6 +21,7 @@
 // the walk leaves this test green, which is why the list is spelled out here.
 const a = require('./assert');
 const { createHarness, issueCapsule, countIncidents } = require('./harness');
+const { signRevokeCapsule } = require('./human');
 
 module.exports = [
   {
@@ -129,7 +130,7 @@ module.exports = [
       {
         const h = createHarness();
         const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
-        h.horus.kernel.revoke(capsule.id, { authority: h.authority, taskId: 'task-1' });
+        signRevokeCapsule(h.horus.kernel, capsule.id, { authority: h.authority, taskId: 'task-1' });
         cases.push({ name: 'CAPSULE_REVOKED', h, action: 'web.search', detail: 'capsule is revoked; revocation wins over any earlier authorization', run: () => h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k' }) });
       }
       // binding

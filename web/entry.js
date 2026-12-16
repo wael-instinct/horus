@@ -8,7 +8,7 @@ const { createMailer } = require('../agent/mailer');
 const { createScriptedPlanner } = require('../agent/planner');
 const port = require('../src/crypto-port');
 const { canonical } = require('../src/canonical');
-const { buildApprovalStatement } = require('../src/statement');
+const { buildOperationStatement } = require('../src/statement');
 const storage = require('../agent/storage');
 const { RISK_TABLE } = require('../src/contracts');
 
@@ -31,7 +31,7 @@ function demoHumanKey() {
 
 function demoSigner(human) {
   return async (fields) => {
-    const body = buildApprovalStatement(Object.assign({ now: new Date() }, fields));
+    const body = buildOperationStatement(Object.assign({ operation: 'approve', now: new Date() }, fields));
     return { statement: body, signature: port.sign(canonical(body), human.privateKey) };
   };
 }

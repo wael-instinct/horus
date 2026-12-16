@@ -253,10 +253,19 @@ function askPassphrase(prompt) {
 // that one signature, and hands the statement back. One passphrase per approval, by design.
 function makeHumanSigner(opts) {
   const options = opts || {};
+  // One unlock per run. A task asks for a signature several times (a capsule per stage, then the
+  // approval at the gate), and asking for the passphrase each time teaches people to type it without
+  // reading. The key stays in this closure for the life of the command and is never written
+  // anywhere. A cross-run session is a separate decision and is not built.
+  let unlocked = null;
   return async (fields) => {
-    const passphrase = options.secretPrompt
-      ? String(await options.secretPrompt(options.prompt || 'passphrase: '))
-      : await askPassphrase(options.prompt || 'passphrase: ');
+    if (!unlocked) {
+      const passphrase = options.secretPrompt
+        ? String(await options.secretPrompt(options.prompt || 'passphrase: '))
+        : await askPassphrase(options.prompt || 'passphrase: ');
+      unlocked = passphrase || null;
+    }
+    const passphrase = unlocked;
     if (!passphrase) {
       const err = new Error('HUMAN_KEY_NO_PASSPHRASE: no passphrase was entered, so nothing was signed');
       err.code = 'HUMAN_KEY_NO_PASSPHRASE';
@@ -265,12 +274,18 @@ function makeHumanSigner(opts) {
     const signed = humanKey.signApproval({
       dir: options.dir,
       passphrase,
+      operation: fields.operation || 'approve',
       userId: options.userId || fields.userId,
       taskId: fields.taskId,
       action: fields.action,
       riskLevel: fields.riskLevel,
       params: fields.params,
-      policyVersion: fields.policyVersion
+      policyVersion: fields.policyVersion,
+      subjectId: fields.subjectId,
+      subject: fields.subject,
+      steps: fields.steps,
+      agentId: fields.agentId,
+      capability: fields.capability
     });
     const body = Object.assign({}, signed.statement);
     delete body.signature;
@@ -808,9 +823,10 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  // The human's authority object belongs to the session, not to the agent: the CLI builds it from
-  // the owner id. In one process the kernel cannot verify that this object came from a person,
-  // which is the same honest limit the README states.
+  // Who is asking, and what proves it. `authority` names the caller for the kernel's
+  // self-authorization check; the statements the signer produces are what actually carry a human
+  // decision, and they need the passphrase this command asks for. In one process the kernel cannot
+  // tell code that can read the key from a person, which is the honest limit the README states.
   const authority = { kind: 'human', userId: flags.user || 'user-wael' };
 
   if (flags.queue) {
@@ -861,7 +877,7 @@ async function main() {
       };
     }
     try {
-      agent.createStandingGrant({
+      await agent.createStandingGrant({
         id: flags['grant-id'] || capability,
         capability,
         actions,

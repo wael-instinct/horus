@@ -5,6 +5,7 @@ const a = require('./assert');
 const { createHarness, issueCapsule, approve, traceOf } = require('./harness');
 const { createToolRegistry } = require('../src/registry');
 const { CAPSULE_FIELDS, TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('../src/contracts');
+const { signAuthorize } = require('./human');
 
 module.exports = [
   {
@@ -38,7 +39,7 @@ module.exports = [
       }
       const h = createHarness();
       const err = await a.rejects(
-        () => h.horus.kernel.authorize({
+        () => signAuthorize(h.horus.kernel, {
           taskId: 't1', agentId: 'agent-1',
           steps: [{ action: 'payments.transfer', params: { amount: 1, to: 'x' } }],
           authority: h.authority,
@@ -83,13 +84,13 @@ module.exports = [
       const steps = [{ action: 'email.send', params: { to: 'client@example.com', subject: 's', body: 'b' } }];
 
       await a.rejects(
-        () => h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) }),
+        () => signAuthorize(h.horus.kernel, { taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) }),
         'APPROVAL_REQUIRED'
       );
       a.equal(h.calls.send, 0);
 
       const approval = approve(h, 't1', 'email.send', 'R3', { params: { to: 'client@example.com', subject: 's', body: 'b' } });
-      const capsule = h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
+      const capsule = signAuthorize(h.horus.kernel, { taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
       a.equal(capsule.riskLevel, 'R3');
       a.equal(capsule.approvals.length, 1);
       a.equal(capsule.approvals[0].id, approval.id);
@@ -144,7 +145,7 @@ module.exports = [
       registry.register({ action: 'external.call', riskLevel: 'R2', params: { url: { type: 'string', required: true } }, handler: () => ({ ok: true, data: {} }) });
       const h2 = createHarness({ registry });
       approve(h2, 't1', 'external.call', 'R2', { kind: 'NOTICE', params: { url: 'https://x.example' } });
-      const capsule2 = h2.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps: [{ action: 'external.call', params: { url: 'https://x.example' } }], authority: h2.authority });
+      const capsule2 = signAuthorize(h2.horus.kernel, { taskId: 't1', agentId: 'agent-1', steps: [{ action: 'external.call', params: { url: 'https://x.example' } }], authority: h2.authority });
       const call = await h2.horus.gateway.execute({ capsule: capsule2, action: 'external.call', params: { url: 'https://x.example' }, idempotencyKey: 'k2' });
       a.equal(call.ok, false);
       a.equal(call.code, 'VERIFICATION_FAILED');
@@ -162,7 +163,7 @@ module.exports = [
       const h3 = createHarness();
       const body = 'الرقم 4111 1111 1111 1111';
       approve(h3, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body } });
-      const capsule3 = h3.horus.kernel.authorize({
+      const capsule3 = signAuthorize(h3.horus.kernel, {
         taskId: 't1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body } }],
         authority: h3.authority,

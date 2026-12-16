@@ -7,7 +7,7 @@
 // shape the CLI wires to a passphrase prompt.
 const port = require('../src/crypto-port');
 const { canonical } = require('../src/canonical');
-const { buildApprovalStatement } = require('../agent/human-key');
+const { buildOperationStatement } = require('../src/statement');
 
 const pair = port.generateKeyPair();
 const publicKeyPem = port.publicKeyPem(pair.publicKey);
@@ -18,8 +18,9 @@ const TEST_HUMAN = {
   publicKeyPem,
   fingerprint,
   // The statement for one step, signed. Same fields, same canonical form, same key type as the CLI.
-  statement(fields) {
-    const body = buildApprovalStatement(Object.assign({ userId: 'user-wael', policyVersion: '1.0.0', now: new Date() }, fields));
+  statement(fields, overrides) {
+    const o = overrides || {};
+    const body = buildOperationStatement(Object.assign({ userId: 'user-wael', policyVersion: '1.0.0', now: new Date() }, fields, o.now ? { now: o.now } : {}));
     return Object.assign({}, body, { signature: port.sign(canonical(body), pair.privateKey) });
   }
 };
@@ -39,4 +40,72 @@ function humanKeyOptions(human) {
   };
 }
 
-module.exports = { TEST_HUMAN, humanKeyOptions };
+// The authority's clock, when the kernel exposes one: a statement has to be issued inside its
+// window against that clock, not against the test runner's.
+function kernelNow(kernel) {
+  try { return typeof kernel.now === 'function' ? kernel.now() : undefined; } catch (err) { return undefined; }
+}
+
+// Sign-then-call helpers for the tests that drive the kernel directly. They add the statement the
+// kernel now requires and keep the call site readable; nothing here skips a check, the statement is
+// the same one the CLI builds.
+function signGrantStanding(kernel, input, human) {
+  const fields = Object.assign({}, input);
+  delete fields.authority;
+  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'grant-standing' }, fields), { now: kernelNow(kernel) });
+  return kernel.grantStandingGrant(fields);
+}
+
+function signRevokeStanding(kernel, input, human) {
+  const fields = Object.assign({}, input);
+  delete fields.authority;
+  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-standing' }, fields), { now: kernelNow(kernel) });
+  return kernel.revokeStandingGrant(fields);
+}
+
+function signRegisterPolicyGrant(kernel, input, human) {
+  const fields = Object.assign({}, input);
+  delete fields.authority;
+  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'register-policy-grant' }, fields), { now: kernelNow(kernel) });
+  return kernel.registerPolicyGrant(fields);
+}
+
+function signRevokePolicyGrant(kernel, input, human) {
+  const fields = Object.assign({}, input);
+  delete fields.authority;
+  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-policy-grant' }, fields), { now: kernelNow(kernel) });
+  return kernel.revokePolicyGrant(fields);
+}
+
+function signRevokeCapsule(kernel, capsuleId, input, human) {
+  const fields = Object.assign({}, input || {});
+  delete fields.authority;
+  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-capsule', capsuleId }, fields), { now: kernelNow(kernel) });
+  return kernel.revoke(capsuleId, fields);
+}
+
+function signAuthorize(kernel, input, human) {
+  const fields = Object.assign({}, input);
+  delete fields.authority;
+  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'authorize' }, fields), { now: kernelNow(kernel) });
+  return kernel.authorize(fields);
+}
+
+function signSetAgentState(kernel, agentId, state, input, human) {
+  const fields = Object.assign({}, input || {});
+  delete fields.authority;
+  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'set-agent-state', agentId, state }, fields), { now: kernelNow(kernel) });
+  return kernel.setAgentState(agentId, state, fields);
+}
+
+module.exports = {
+  TEST_HUMAN,
+  humanKeyOptions,
+  signGrantStanding,
+  signRevokeStanding,
+  signRegisterPolicyGrant,
+  signRevokePolicyGrant,
+  signRevokeCapsule,
+  signAuthorize,
+  signSetAgentState
+};

@@ -4,14 +4,17 @@
 //
 // No Self-Authorization (invariant 2), in two strengths, and the difference is worth being exact
 // about:
-//   - granting an approval at any level that needs one takes a statement signed with the human key
-//     enrolled for this workspace (verifyStatement below). The signature covers the task, the action,
-//     the risk level, the params hash, the policy version and a nonce that is spent once, so an
-//     object literal cannot stand in for a person any more.
-//   - the other mutating methods still take the authority object: registering or revoking a grant,
-//     revoking a capsule, moving an agent's state, rejecting a queued approval. Those refuse an agent
-//     that says it is an agent, and they do not distinguish a person from code in the same process
-//     that constructs the human object.
+//   - every method that records a human decision takes a statement signed with the human key
+//     enrolled for this workspace (verifyStatement below), and none of them takes an authority
+//     object: granting an approval at a level that needs one, registering or revoking a policy
+//     grant, granting or revoking a standing grant, revoking a capsule, issuing a capsule, moving an
+//     agent out of quarantine. The signature covers the operation, the task, the action, the risk
+//     level, the params hash, the policy version, the subject and a nonce that is spent once, so an
+//     object literal cannot stand in for a person.
+//   - one statement shape serves all of them (src/statement.js). A method does not accept either
+//     form, and a statement for one operation does not satisfy another.
+//   - two things stay ungated on purpose: attest() mints no authority, and refusing an approval
+//     takes nothing away. Both are noted where they are defined.
 // What the signature closes: forgery by claim, which is what a tool result, a model plan or a queue
 // entry can produce. What it does not close: code executing inside this program, which can sign with
 // a key it reads or skip this check. Moving the kernel behind a process boundary is what closes
@@ -25,6 +28,7 @@ const { RISK_TABLE, maxRisk, validateCapsuleShape, AGENT_TRANSITIONS } = require
 const { checkParamScope } = require('./scope');
 const { DESTINATION_FIELDS } = require('./provenance');
 const { DEFAULT_CONSTITUTION } = require('./policy');
+const { subjectHashOf, STATEMENT_FIELDS } = require('./statement');
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
@@ -137,36 +141,50 @@ function createAuthorityKernel(opts) {
   })();
   const humanFingerprint = options && options.humanKeyFingerprint ? String(options.humanKeyFingerprint) : null;
 
-  // A signed statement is the only thing that grants an approval at a level that needs one. What it
+  // A signed statement is the only thing that records a human decision, for every operation. What it
   // closes: forgery by claim. An authority object can be written by anything that can run code in
   // this process, including a tool result or a model plan; a statement cannot be produced without the
   // human's key. What it does not close: code execution inside this process, which can sign with a
   // key it reads or skip this check entirely. That is the process seam's job and it is not built.
-  function verifyStatement(req, level) {
+  // One verifier for every operation. `expect` says what this call is: the operation, the subject
+  // id, the subject hash the kernel computed itself, and the fields the statement has to name.
+  // There is no path here that accepts an authority object instead.
+  function verifyStatement(req, expect) {
     const st = req.statement;
     const refuse = (code, reason) => {
-      incident(code, { taskId: req.taskId, action: req.action, riskLevel: level, reason: reason || null });
+      incident(code, { taskId: expect.taskId || req.taskId || null, action: expect.action || req.action || null, operation: expect.operation, reason: reason || null });
       const err = new Error(code + ': ' + (reason || 'the statement is not acceptable'));
       err.code = code;
       throw err;
     };
     if (!st || typeof st !== 'object') {
-      refuse('HUMAN_SIGNATURE_REQUIRED', 'a ' + level + ' approval needs a statement signed by the human key, not an authority object');
+      const claim = req.authority && req.authority.kind ? String(req.authority.kind) : 'none';
+      if (claim !== 'human') {
+        incident('NO_SELF_AUTHORIZATION', {
+          taskId: expect.taskId || req.taskId || null, attemptedBy: claim, attempted: expect.operation,
+          note: 'authority must be the human owner; agents hold no authority'
+        });
+      }
+      refuse('HUMAN_SIGNATURE_REQUIRED', expect.operation + ' needs a statement signed by the human key, not an authority object');
     }
     if (st.v !== 1) refuse('STATEMENT_VERSION', 'unknown statement version ' + String(st.v));
     if (st.decision === 'deny') refuse('APPROVAL_DECLINED', 'the human signed a denial');
     if (st.decision !== 'approve') refuse('STATEMENT_DECISION', 'decision must be approve or deny');
     if (!humanPublicKey) refuse('HUMAN_KEY_NOT_ENROLLED', 'no human key is enrolled for this workspace, so nothing can be verified');
+    if (String(st.operation) !== String(expect.operation)) {
+      refuse('STATEMENT_WRONG_OPERATION', 'the statement authorises ' + String(st.operation) + ', not ' + expect.operation);
+    }
     if (String(st.userId) !== String(userId)) refuse('STATEMENT_WRONG_USER', 'the statement is for ' + String(st.userId));
-    if (String(st.taskId) !== String(req.taskId)) refuse('STATEMENT_WRONG_TASK', 'the statement is for task ' + String(st.taskId));
-    if (String(st.action) !== String(req.action)) refuse('STATEMENT_WRONG_ACTION', 'the statement is for action ' + String(st.action));
-    // The level is the table's, and the statement has to name the same one. A statement signed for
-    // R2 cannot be presented for an R4 step.
-    if (String(st.riskLevel) !== String(level)) refuse('STATEMENT_WRONG_LEVEL', 'the statement is for ' + String(st.riskLevel));
+    const wantTask = expect.taskId === undefined || expect.taskId === null ? '' : String(expect.taskId);
+    if (String(st.taskId) !== wantTask) refuse('STATEMENT_WRONG_TASK', 'the statement is for task ' + String(st.taskId));
+    const wantAction = expect.action === undefined || expect.action === null ? '' : String(expect.action);
+    if (String(st.action) !== wantAction) refuse('STATEMENT_WRONG_ACTION', 'the statement is for action ' + String(st.action));
+    const wantLevel = expect.riskLevel === undefined || expect.riskLevel === null ? '' : String(expect.riskLevel);
+    if (String(st.riskLevel) !== wantLevel) refuse('STATEMENT_WRONG_LEVEL', 'the statement is for ' + String(st.riskLevel));
+    const wantSubject = expect.subjectId === undefined || expect.subjectId === null ? '' : String(expect.subjectId);
+    if (String(st.subjectId) !== wantSubject) refuse('STATEMENT_WRONG_SUBJECT', 'the statement names ' + String(st.subjectId));
     if (String(st.policyVersion) !== String(POLICY_VERSION)) refuse('STATEMENT_WRONG_POLICY', 'the statement was signed under policy ' + String(st.policyVersion));
-    if (req.params === undefined || req.params === null) refuse('APPROVAL_PARAMS_REQUIRED', 'the params are not supplied, so the statement cannot be matched to them');
-    const paramsHash = sha256(canonical(req.params));
-    if (String(st.paramsHash) !== paramsHash) refuse('STATEMENT_PARAMS_MISMATCH', 'the statement was signed for different params');
+    if (String(st.paramsHash) !== String(expect.subjectHash)) refuse('STATEMENT_PARAMS_MISMATCH', 'the statement was signed for different ' + (expect.operation === 'approve' ? 'params' : 'content'));
     const nowMs = new Date(now()).getTime();
     const issuedMs = new Date(st.issuedAt).getTime();
     const expiresMs = new Date(st.expiresAt).getTime();
@@ -175,14 +193,23 @@ function createAuthorityKernel(opts) {
     if (nowMs >= expiresMs) refuse('STATEMENT_EXPIRED', 'the statement expired at ' + st.expiresAt);
     if (!st.nonce || typeof st.nonce !== 'string' || st.nonce.length < 16) refuse('STATEMENT_NONCE_MISSING', 'a nonce is required');
     if (!st.signature) refuse('STATEMENT_UNSIGNED', 'the statement carries no signature');
-    const signedBody = {
-      v: st.v, userId: st.userId, taskId: st.taskId, action: st.action, riskLevel: st.riskLevel,
-      paramsHash: st.paramsHash, policyVersion: st.policyVersion, nonce: st.nonce,
-      issuedAt: st.issuedAt, expiresAt: st.expiresAt, decision: st.decision
-    };
+    const signedBody = {};
+    for (const name of STATEMENT_FIELDS) signedBody[name] = st[name];
     const good = port.verify(canonical(signedBody), humanPublicKey, String(st.signature));
     if (!good) refuse('STATEMENT_BAD_SIGNATURE', 'the signature does not verify against the enrolled human key');
-    return { statement: signedBody, paramsHash };
+    const nonceSpent = spendNonce(signedBody, expect.taskId || req.taskId || null);
+    if (nonceSpent.ok !== true) {
+      refuse(nonceSpent.code || 'NONCE_REFUSED', nonceSpent.reason || 'the nonce could not be spent');
+    }
+    return { statement: signedBody, paramsHash: signedBody.paramsHash };
+  }
+
+  // The one way in for a human operation: build what this call means, hand it to the verifier, and
+  // record the fingerprint of the key that signed it.
+  function requireHumanStatement(req, expect) {
+    const hash = expect.subjectHash !== undefined ? expect.subjectHash : subjectHashOf(expect.operation, expect.subject || {});
+    const verified = verifyStatement(req, Object.assign({}, expect, { subjectHash: hash }));
+    return { statement: verified.statement, fingerprint: humanFingerprint };
   }
 
   function spendNonce(statement, taskId) {
@@ -212,11 +239,7 @@ function createAuthorityKernel(opts) {
     if (!req.action) throw new Error('grantApproval: action required');
     const level = req.riskLevel;
     if (!RISK_TABLE[level]) throw new Error('grantApproval: riskLevel must be R0..R4');
-    // A level that needs an approval needs a signature, checked below once the level's own gates have
-    // run. A level that needs none is not granted here on anyone's word either, so the object check
-    // stays for that path and grants nothing.
     const needsApproval = RISK_TABLE[level].approval !== 'NONE';
-    if (!needsApproval) requireHuman(req.authority, 'grant approval', req);
     // The kind is the risk table's, not the caller's. Taking it from the caller let an R4 approval be
     // recorded as a plain EXPLICIT one, which set needsReauth to false and skipped both the
     // re-authentication and the policy-grant conditions that R4 exists for.
@@ -259,7 +282,11 @@ function createAuthorityKernel(opts) {
       incident('APPROVAL_PARAMS_REQUIRED', { taskId: req.taskId, action: req.action, riskLevel: level });
       throw new Error('APPROVAL_PARAMS_REQUIRED: a ' + level + ' approval has to name the params it covers');
     }
-    const verified = needsApproval ? verifyStatement(req, level) : null;
+    // The signature comes after the level's own gates, so each refusal still means what it says.
+    const verified = requireHumanStatement(req, {
+      operation: 'approve', taskId: req.taskId, action: req.action, riskLevel: level,
+      subject: { params: req.params }
+    });
     const limits = req.limits || null;
     if (limits) {
       const unsupported = Object.keys(limits).filter((k) => k !== 'maxUses' && k !== 'expiresAt');
@@ -300,19 +327,6 @@ function createAuthorityKernel(opts) {
       expiresAt: req.expiresAt || (limits && limits.expiresAt) || null
     };
     approvals.set(approval.id, approval);
-    // The nonce is spent before the approval is written. If the write fails the nonce is lost, which
-    // refuses a retry rather than granting two approvals from one signature.
-    if (verified) {
-      const nonceSpent = spendNonce(verified.statement, req.taskId);
-      if (nonceSpent.ok !== true) {
-        incident('STATEMENT_NONCE_REFUSED', {
-          taskId: req.taskId, action: req.action, nonce: verified.statement.nonce, code: nonceSpent.code || null
-        });
-        const err = new Error((nonceSpent.code || 'NONCE_REFUSED') + ': ' + (nonceSpent.reason || 'the nonce could not be spent'));
-        err.code = nonceSpent.code || 'NONCE_REFUSED';
-        throw err;
-      }
-    }
     approval.permitId = approval.id;
     if (approvalsStore) {
       const saved = approvalsStore.save(Object.assign({}, approval));
@@ -330,12 +344,26 @@ function createAuthorityKernel(opts) {
 
   function rejectApproval(input) {
     const req = input || {};
-    requireHuman(req.authority, 'reject approval', req);
+    // A refusal takes nothing away from anyone, so it is not gated behind a passphrase: the human's
+    // signature is used when it is there, and without one the record says the request was dropped by
+    // the caller rather than signed off by a person. The object literal is never accepted either way.
+    let rejectedBy = { kind: 'agent', id: (req.authority && req.authority.agentId) || (req.by ? String(req.by) : 'agent') };
+    if (req.statement) {
+      const verifiedReject = requireHumanStatement(req, {
+        operation: 'reject', taskId: req.taskId, action: req.action,
+        subject: { taskId: req.taskId, action: req.action, reason: req.reason }
+      });
+      rejectedBy = { kind: 'human-key', fingerprint: verifiedReject.fingerprint };
+    }
     ledger.append({
       type: 'approval.rejected',
       taskId: req.taskId,
-      actor: 'user:' + userId,
-      data: { action: req.action, reason: req.reason || 'rejected by the owner' }
+      actor: rejectedBy.kind === 'human-key' ? 'user:' + userId : 'agent:' + rejectedBy.id,
+      data: {
+        action: req.action,
+        reason: req.reason || (rejectedBy.kind === 'human-key' ? 'rejected by the owner' : 'dropped by the caller'),
+        rejectedBy
+      }
     });
     return { taskId: req.taskId, action: req.action, rejected: true };
   }
@@ -374,7 +402,10 @@ function createAuthorityKernel(opts) {
 
   function registerPolicyGrant(input) {
     const req = input || {};
-    requireHuman(req.authority, 'register policy grant', req);
+    requireHumanStatement(req, {
+      operation: 'register-policy-grant', subjectId: req.id,
+      subject: { id: req.id, scope: req.scope }
+    });
     if (!req.id) throw new Error('registerPolicyGrant: id required');
     const scope = normalisePolicyScope(req.scope);
     policyGrants.set(req.id, {
@@ -390,7 +421,10 @@ function createAuthorityKernel(opts) {
 
   function revokePolicyGrant(input) {
     const req = input || {};
-    requireHuman(req.authority, 'revoke a policy grant', req);
+    requireHumanStatement(req, {
+      operation: 'revoke-policy-grant', subjectId: req.id,
+      subject: { id: req.id, reason: req.reason }
+    });
     const grant = policyGrants.get(req.id);
     if (!grant) throw new Error('revokePolicyGrant: unknown grant ' + req.id);
     grant.revokedAt = new Date(now()).toISOString();
@@ -684,6 +718,10 @@ function createAuthorityKernel(opts) {
       expiresAt: new Date(raw.expiresAt).toISOString(),
       note: raw.note || null,
       createdBy: raw.createdBy || { kind: 'human', userId },
+      // The signature the grant was created with travels with it: authorize() accepts a signed grant
+      // in place of a per-run statement, so a loaded grant that lost its signature would stop
+      // covering unattended runs (which is the safe direction, but it would be a silent one).
+      signedBy: raw.signedBy && raw.signedBy.kind === 'human-key' ? { kind: 'human-key', fingerprint: raw.signedBy.fingerprint || null } : null,
       createdAt: raw.createdAt || new Date(now()).toISOString(),
       revokedAt: raw.revokedAt || null,
       uses: Array.isArray(raw.uses) ? raw.uses.slice() : []
@@ -775,7 +813,10 @@ function createAuthorityKernel(opts) {
 
   function grantStandingGrant(input) {
     const req = input || {};
-    requireHuman(req.authority, 'grant a standing approval', req);
+    requireHumanStatement(req, {
+      operation: 'grant-standing', subjectId: req.id,
+      subject: { id: req.id, capability: req.capability, actions: req.actions, params: req.params, budget: req.budget, expiresAt: req.expiresAt }
+    });
     const id = String(req.id || '').trim();
     if (!id) throw new Error('grantStandingGrant: id required');
     if (standingGrants.has(id)) throw new Error('grantStandingGrant: duplicate grant id ' + id);
@@ -814,6 +855,9 @@ function createAuthorityKernel(opts) {
       expiresAt: new Date(req.expiresAt).toISOString(),
       note: req.note || null,
       createdBy: { kind: 'human', userId },
+      // The signature that created it. authorize() accepts this grant in place of a per-run
+      // statement, so the fingerprint has to travel with the grant.
+      signedBy: { kind: 'human-key', fingerprint: humanFingerprint },
       createdAt: new Date(now()).toISOString(),
       revokedAt: null,
       uses: []
@@ -844,7 +888,6 @@ function createAuthorityKernel(opts) {
   // something a person can hand to somebody else.
   function attest(input) {
     const req = input || {};
-    requireHuman(req.authority, 'attest the ledger', req);
     // The kernel says what the chain looked like. It reads the head and length itself, so the
     // signature is about the ledger and not about a number the caller passed in; a caller that
     // supplies its own has to match what the kernel sees.
@@ -863,8 +906,13 @@ function createAuthorityKernel(opts) {
     if (req.length !== undefined && req.length !== null && Number(req.length) !== Number(seen.length)) {
       throw new Error('ATTEST_MISMATCH: the caller attested length ' + String(req.length) + ' but the ledger has ' + String(seen.length) + ' events');
     }
+    // No human signature here, on purpose. An attestation mints no authority and grants nothing: the
+    // signature on it is the kernel's own, and it says only what the kernel can see, so there is
+    // nothing for a caller to forge by asking for one. Gating it behind a passphrase would have put a
+    // prompt on the end of every run and taught people to type it without reading.
+    const what = req.what || 'ledger-head';
     const payload = {
-      what: req.what || 'ledger-head',
+      what,
       head: String(seen.head || ''),
       length: Number(seen.length || 0),
       at: String(req.at || now()),
@@ -884,7 +932,10 @@ function createAuthorityKernel(opts) {
 
   function revokeStandingGrant(input) {
     const req = input || {};
-    requireHuman(req.authority, 'revoke a standing approval', req);
+    requireHumanStatement(req, {
+      operation: 'revoke-standing', subjectId: req.id,
+      subject: { id: req.id, reason: req.reason }
+    });
     const grant = standingGrants.get(req.id);
     if (!grant) throw new Error('revokeStandingGrant: unknown grant ' + req.id);
     const previousRevokedAt = grant.revokedAt || null;
@@ -1114,9 +1165,21 @@ function createAuthorityKernel(opts) {
     return port.verify(canonical(body), publicKey, signature);
   }
 
+  // A standing grant the human signed can stand in for a per-run statement: the signature is on the
+  // grant, and the grant names exactly what may run. A grant created before this rule has no
+  // signature on record and does not count.
+  function signedGrantCovers(capability, steps) {
+    for (const grant of standingGrants.values()) {
+      if (!grant || grant.capability !== capability || grant.revokedAt) continue;
+      if (!grant.signedBy || grant.signedBy.kind !== 'human-key') continue;
+      const actions = new Set(grant.actions || []);
+      if ((steps || []).every((step) => step && actions.has(step.action))) return true;
+    }
+    return false;
+  }
+
   function authorize(input) {
     const req = input || {};
-    requireHuman(req.authority, 'issue an authorization capsule', req);
     const taskId = req.taskId;
     if (!taskId) throw new Error('authorize: taskId required');
     if (!req.agentId) throw new Error('authorize: agentId required');
@@ -1151,6 +1214,29 @@ function createAuthorityKernel(opts) {
       err.code = 'APPROVAL_REQUIRED';
       err.missing = missing;
       err.assessments = plan.assessments;
+      throw err;
+    }
+
+    // A capsule is issued to a human request. The human's signature names the plan: the task, the
+    // agent, the capability and the steps, hashed. For an unattended run the human signed the
+    // standing grant instead, and that signed grant is what the capsule rests on; the object literal
+    // that used to be enough here is gone.
+    if (req.statement) {
+      requireHumanStatement(req, {
+        operation: 'authorize', taskId: req.taskId, subjectId: req.taskId,
+        subject: { taskId: req.taskId, agentId: req.agentId, capability: req.capability || null, steps: req.steps }
+      });
+    } else if (!req.capability || !signedGrantCovers(req.capability, req.steps || [])) {
+      const claim = req.authority && req.authority.kind ? String(req.authority.kind) : 'none';
+      if (claim !== 'human') {
+        incident('NO_SELF_AUTHORIZATION', {
+          taskId: req.taskId || null, attemptedBy: claim, attempted: 'issue an authorization capsule',
+          note: 'authority must be the human owner; agents hold no authority'
+        });
+      }
+      incident('HUMAN_SIGNATURE_REQUIRED', { taskId: req.taskId || null, action: null, operation: 'authorize', reason: 'no statement and no signed standing grant' });
+      const err = new Error('HUMAN_SIGNATURE_REQUIRED: issuing a capsule needs a statement signed by the human key, or a standing grant a human signed');
+      err.code = 'HUMAN_SIGNATURE_REQUIRED';
       throw err;
     }
     // Batch 1(c): the approvals file and the grants file are spent inside one lock, and if a step
@@ -1250,10 +1336,12 @@ function createAuthorityKernel(opts) {
 
   function revoke(capsuleId, input) {
     const req = input || {};
-    // No default authority: an absent one is a refusal, not the owner. Defaulting it made the
-    // header's "every mutating method requires authority.kind === 'human'" untrue for this method.
-    requireHuman(req.authority, 'revoke a capsule', { taskId: req.taskId });
+    // No default: an absent statement is a refusal, not the owner.
     if (!capsuleId) throw new Error('revoke: capsuleId required');
+    requireHumanStatement(req, {
+      operation: 'revoke-capsule', taskId: req.taskId || null, subjectId: capsuleId,
+      subject: { capsuleId, reason: req.reason }
+    });
     const record = { capsuleId, at: new Date(now()).toISOString(), by: 'user:' + userId, reason: req.reason || 'revoked' };
     revocations.set(capsuleId, record);
     ledger.append({ type: 'capsule.revoked', taskId: req.taskId || null, actor: 'user:' + userId, data: record });
@@ -1295,19 +1383,27 @@ function createAuthorityKernel(opts) {
     }
     const current = agentStates.get(agentId) || 'ACTIVE';
     if (current === state) return { agentId, state };
-    const human = req.authority && req.authority.kind === 'human' && req.authority.userId === userId;
-    if (current === 'QUARANTINED' && state === 'ACTIVE') {
-      if (!human) {
+    const releasing = current === 'QUARANTINED' && state === 'ACTIVE';
+    if (releasing) {
+      // Releasing a quarantine is the human's decision and nobody else's, and a decision is a
+      // signature now: an object literal is not a person.
+      if (!req.statement) {
         incident('QUARANTINE_RELEASE_BY_AGENT', { agentId, from: current, to: state, by: req.by || 'unknown' });
-        throw new Error('only the human owner may move an agent from QUARANTINED back to ACTIVE');
+        const err = new Error('HUMAN_SIGNATURE_REQUIRED: only the human owner may move an agent from QUARANTINED back to ACTIVE');
+        err.code = 'HUMAN_SIGNATURE_REQUIRED';
+        throw err;
       }
+      requireHumanStatement(req, {
+        operation: 'set-agent-state', subjectId: agentId,
+        subject: { agentId, state }
+      });
     } else {
       // The table in contracts.js is the state machine. Anything outside it is refused, so a
       // quarantined agent cannot be walked down to WARNING by whoever calls this, and RETIRED is
       // the end of the line for everyone.
       const allowed = AGENT_TRANSITIONS[current] || [];
       if (!allowed.includes(state)) {
-        incident('AGENT_STATE_TRANSITION_REFUSED', { agentId, from: current, to: state, by: req.by || 'unknown', human });
+        incident('AGENT_STATE_TRANSITION_REFUSED', { agentId, from: current, to: state, by: req.by || 'unknown' });
         throw new Error('AGENT_STATE_TRANSITION_REFUSED: ' + current + ' -> ' + state + ' is not a transition' +
           (allowed.length ? ' (allowed: ' + allowed.join(', ') + ')' : ' (this state is final)'));
       }
@@ -1335,6 +1431,9 @@ function createAuthorityKernel(opts) {
   return {
     userId,
     publicKey,
+    // The authority's clock. A statement has to be issued inside its window against this clock, not
+    // against the caller's, so a caller that builds one needs to be able to read it.
+    now,
     // Read-only: the version of the constitution this kernel judges under. The agent needs it to
     // build a statement, and it is not a secret.
     policyVersion: POLICY_VERSION,

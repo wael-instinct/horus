@@ -76,7 +76,12 @@ function createAocs(opts) {
   function release(agentId, input) {
     const req = input || {};
     // Only a human may release. The kernel refuses anything else, so AOCS just passes it through.
-    return kernel.setAgentState(agentId, 'ACTIVE', { authority: req.authority, by: 'user', reason: req.reason || 'released by owner' });
+    return kernel.setAgentState(agentId, 'ACTIVE', {
+      authority: req.authority,
+      statement: req.statement,
+      by: 'user',
+      reason: req.reason || 'released by owner'
+    });
   }
 
   return { review, killSwitch, release, scan };

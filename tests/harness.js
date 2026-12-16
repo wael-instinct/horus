@@ -5,7 +5,7 @@ const { createHorus } = require('../src/pipeline');
 const { createToolRegistry } = require('../src/registry');
 const port = require('../src/crypto-port');
 const { canonical } = require('../src/canonical');
-const { buildApprovalStatement } = require('../agent/human-key');
+const { buildOperationStatement } = require('../src/statement');
 
 function buildRegistry() {
   const registry = createToolRegistry();
@@ -102,9 +102,18 @@ function createHarness(opts) {
     now: clock,
     registry: built.registry,
     humanPublicKeyPem: human.publicKeyPem,
-    humanKeyFingerprint: human.fingerprint
+    humanKeyFingerprint: human.fingerprint,
+    signStatement: options.signStatement || (async (fields) => {
+      const signed = human.statement(fields);
+      const signature = signed.signature;
+      const body = Object.assign({}, signed);
+      delete body.signature;
+      return { statement: body, signature };
+    })
   }, options.horus || {}));
 
+  // Test-only: the helpers in tests/human.js sign with the same key this kernel verifies against.
+  horus.kernel.testHuman = human;
   return {
     horus,
     human,
@@ -124,13 +133,15 @@ function traceOf(steps) {
 }
 
 function issueCapsule(h, steps, extra) {
+  const taskId = (extra && extra.taskId) || 'task-1';
+  const agentId = (extra && extra.agentId) || 'agent-1';
+  const options = Object.assign({}, extra && extra.options ? extra.options : {});
+  const statement = options.statement || h.human.statement({
+    operation: 'authorize', taskId, agentId, capability: options.capability || null, steps
+  });
   return h.horus.kernel.authorize(Object.assign({
-    taskId: (extra && extra.taskId) || 'task-1',
-    agentId: (extra && extra.agentId) || 'agent-1',
-    steps,
-    authority: h.authority,
-    provenance: traceOf(steps)
-  }, extra && extra.options ? extra.options : {}));
+    taskId, agentId, steps, authority: h.authority, statement, provenance: traceOf(steps)
+  }, options));
 }
 
 // A human key pair for a test: the private half signs, the public half is what the kernel verifies
@@ -147,7 +158,7 @@ function createTestHuman(opts) {
     // The same statement the terminal builds, signed the same way.
     statement(fields, overrides) {
       const o = overrides || {};
-      const body = buildApprovalStatement(Object.assign({
+      const body = buildOperationStatement(Object.assign({
         userId: options.userId || 'user-wael',
         policyVersion: options.policyVersion || '1.0.0',
         now: options.now ? options.now() : new Date(),
@@ -161,7 +172,7 @@ function createTestHuman(opts) {
 
 // Sign a statement for this step with the harness's human key, or with the key a test passes.
 function signFor(h, fields, overrides) {
-  return h.human.statement(fields, overrides);
+  return h.human.statement(Object.assign({ operation: 'approve' }, fields), overrides);
 }
 
 // The approval names the params it covers, because the kernel refuses one that does not, and it is
@@ -169,7 +180,7 @@ function signFor(h, fields, overrides) {
 // runs a step passes the same params to both.
 function approve(h, taskId, action, riskLevel, extra) {
   const e = Object.assign({}, extra || {});
-  const statement = e.statement || (e.params === undefined ? null : signFor(h, { taskId, action, riskLevel, params: e.params }, e.statementOverrides));
+  const statement = e.statement || (e.params === undefined ? null : signFor(h, { operation: 'approve', taskId, action, riskLevel, params: e.params }, e.statementOverrides));
   delete e.statementOverrides;
   if (statement) e.statement = statement;
   return h.horus.kernel.grantApproval(Object.assign({
@@ -181,7 +192,7 @@ function approve(h, taskId, action, riskLevel, extra) {
 function grant(h, fields) {
   const f = Object.assign({}, fields || {});
   if (!f.statement && f.params !== undefined) {
-    f.statement = signFor(h, { taskId: f.taskId, action: f.action, riskLevel: f.riskLevel, params: f.params }, f.statementOverrides);
+    f.statement = signFor(h, { operation: 'approve', taskId: f.taskId, action: f.action, riskLevel: f.riskLevel, params: f.params }, f.statementOverrides);
   }
   delete f.statementOverrides;
   return h.horus.kernel.grantApproval(f);
