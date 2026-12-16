@@ -1,0 +1,313 @@
+'use strict';
+// Stage 1 of the seam: the authority process exists beside the old path and answers over a unix
+// socket. Nothing in the agent calls it yet, so these tests are the only client.
+//
+// What is asserted here is the protocol and the failure behaviour, because those are the two things
+// that decide whether the seam is worth having: a frame boundary that cannot be lost, a deadline
+// that refuses instead of waiting, and a retry that returns the answer already paid for instead of
+// spending a second approval.
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const path = require('path');
+const { spawn } = require('child_process');
+const a = require('./assert');
+const protocol = require('../authority/protocol');
+const { createAuthorityServer } = require('../authority/server');
+const { createAuthorityClient } = require('../authority/client');
+const { canonical, sha256 } = require('../src/canonical');
+const { TEST_HUMAN } = require('./human');
+
+const SEND = { to: 'a@example.com', subject: 's', body: 'b' };
+
+function tempWorkspace(tag) {
+  const dir = path.join(os.tmpdir(), 'horus-seam-' + tag + '-' + require('../src/crypto-port').randomHex(4));
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function catalogue() {
+  return [
+    { action: 'web.search', riskLevel: 'R0', description: 'search', params: { query: { type: 'string', required: true } } },
+    { action: 'email.send', riskLevel: 'R3', description: 'send', params: { to: { type: 'string', required: true }, subject: { type: 'string', required: true }, body: { type: 'string', required: true } } }
+  ];
+}
+
+async function withAuthority(tag, extra) {
+  const ws = tempWorkspace(tag);
+  const server = createAuthorityServer(Object.assign({
+    workspace: ws,
+    catalogue: catalogue(),
+    humanPublicKeyPem: TEST_HUMAN.publicKeyPem,
+    humanKeyFingerprint: TEST_HUMAN.fingerprint
+  }, extra || {}));
+  await server.start();
+  const client = createAuthorityClient({ socketPath: server.socketPath });
+  return { ws, server, client };
+}
+
+// A socket that answers nothing, for the deadline test. It tracks its connections so closing it
+// does not wait on a peer that is deliberately not talking.
+function silentServer(socketPath, onAccept) {
+  const sockets = new Set();
+  return new Promise((resolve) => {
+    const server = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
+      socket.on('error', () => {});
+      if (onAccept) onAccept(socket);
+    });
+    server.closeAll = () => new Promise((done) => {
+      for (const socket of sockets) socket.destroy();
+      server.close(() => done());
+    });
+    server.listen(socketPath, () => resolve(server));
+  });
+}
+
+module.exports = [
+  {
+    name: 'SEAM - a frame survives a split read, and a frame that is too large is refused',
+    fn: async () => {
+      const reader = protocol.createFrameReader();
+      const one = protocol.encodeFrame({ id: 'a', op: 'ping' });
+      const two = protocol.encodeFrame({ id: 'b', op: 'ping' });
+      const all = Buffer.concat([one, two]);
+      a.equal(reader.push(all.slice(0, 3)).length, 0, 'three bytes of a header is not a message');
+      a.equal(reader.push(all.slice(3, 7)).length, 0, 'still nothing: the body has not arrived');
+      const first = reader.push(all.slice(7, one.length));
+      a.equal(first.length, 1, 'the first frame completes');
+      a.equal(first[0].id, 'a', 'and it is the first message');
+      const second = reader.push(all.slice(one.length));
+      a.equal(second.length, 1, 'the second frame was already buffered');
+      a.equal(second[0].id, 'b');
+      a.equal(reader.pending(), 0, 'nothing left over');
+
+      let tooLarge = null;
+      try { protocol.encodeFrame({ id: 'c', pad: 'x'.repeat(protocol.MAX_FRAME) }); } catch (err) { tooLarge = err; }
+      a.ok(tooLarge && /FRAME_TOO_LARGE/.test(tooLarge.message), 'an oversized request is refused: ' + String(tooLarge && tooLarge.message));
+
+      let badLength = null;
+      const header = Buffer.alloc(4);
+      header.writeUInt32BE(protocol.MAX_FRAME + 1, 0);
+      try { protocol.createFrameReader().push(header); } catch (err) { badLength = err; }
+      a.ok(badLength && /FRAME_TOO_LARGE/.test(badLength.message), 'a declared length over the limit is refused before the body arrives');
+    }
+  },
+  {
+    name: 'SEAM - the socket is mode 0600 and answers over the wire',
+    fn: async () => {
+      const { server, client } = await withAuthority('ping');
+      try {
+        const mode = fs.statSync(server.socketPath).mode & 0o777;
+        a.equal(mode, 0o600, 'the socket is owner-only, got ' + mode.toString(8));
+        a.ok(server.socketPath.endsWith(path.join('state', 'horusd.sock')), 'at state/horusd.sock: ' + server.socketPath);
+        const reply = await client.call('ping');
+        a.equal(reply.ok, true, 'the authority answered');
+        a.equal(reply.result.pong, true);
+        a.ok(/BEGIN PUBLIC KEY/.test(reply.result.publicKeyPem), 'and it offers its public key, which is not the private one');
+      } finally {
+        await server.stop();
+      }
+    }
+  },
+  {
+    name: 'SEAM - an unknown op and a request without an id are refused, not ignored',
+    fn: async () => {
+      const { server } = await withAuthority('unknown-op');
+      try {
+        const send = (message) => new Promise((resolve, reject) => {
+          const socket = net.createConnection(server.socketPath);
+          const reader = protocol.createFrameReader();
+          socket.on('connect', () => socket.write(protocol.encodeFrame(message)));
+          socket.on('data', (chunk) => {
+            const messages = reader.push(chunk);
+            if (messages.length > 0) { socket.destroy(); resolve(messages[0]); }
+          });
+          socket.on('error', reject);
+        });
+        const unknown = await send({ id: protocol.makeId(), op: 'shutdown-everything' });
+        a.equal(unknown.ok, false, 'an op outside the list is refused');
+        a.equal(unknown.code, 'OP_UNKNOWN', 'with its own code: ' + unknown.code);
+        const noId = await send({ op: 'ping' });
+        a.equal(noId.ok, false, 'a request without an id is refused');
+        a.equal(noId.code, 'FRAME_NO_ID');
+      } finally {
+        await server.stop();
+      }
+    }
+  },
+  {
+    name: 'SEAM - a retried request returns the answer already paid for, and appends once',
+    fn: async () => {
+      const { server, client } = await withAuthority('replay');
+      try {
+        const id = protocol.makeId();
+        const first = await client.call('append', { id, event: { type: 'test.event', taskId: 't1', data: { n: 1 } } });
+        a.equal(first.ok, true, 'the first append worked');
+        const before = server.ledger.list().length;
+        // The same id again: a client that lost the reply retries with it.
+        const again = await client.call('append', { id, event: { type: 'test.event', taskId: 't1', data: { n: 1 } } });
+        a.equal(again.ok, true, 'the retry is answered');
+        a.equal(again.result.seq, first.result.seq, 'with the same sequence number, not a second one');
+        a.equal(server.ledger.list().length, before, 'and nothing was appended twice');
+        a.equal(server.stats.replayed >= 1, true, 'the cache is what answered: ' + JSON.stringify(server.stats));
+        a.ok(server.replaySize() <= 256, 'the cache is bounded: ' + server.replaySize());
+      } finally {
+        await server.stop();
+      }
+    }
+  },
+  {
+    name: 'SEAM - no authority, a silent authority and a half-written reply all fail closed',
+    fn: async () => {
+      const ws = tempWorkspace('failclosed');
+      const missing = path.join(ws, 'nothing-here.sock');
+      const dead = createAuthorityClient({ socketPath: missing, deadlineMs: 300 });
+      let deadErr = null;
+      try { await dead.call('assess', { taskId: 't', steps: [] }); } catch (err) { deadErr = err; }
+      a.ok(deadErr && /AUTHORITY_UNAVAILABLE/.test(deadErr.message), 'no socket is a refusal: ' + String(deadErr && deadErr.message));
+
+      // Accepts the connection and never answers.
+      const silentPath = path.join(ws, 'silent.sock');
+      const silent = await silentServer(silentPath);
+      try {
+        const client = createAuthorityClient({ socketPath: silentPath, deadlineMs: 250 });
+        const started = Date.now();
+        let silentErr = null;
+        try { await client.call('permit', { capsuleId: 'cap-x', action: 'email.send', paramsHash: 'a'.repeat(64) }); } catch (err) { silentErr = err; }
+        const elapsed = Date.now() - started;
+        a.ok(silentErr && /AUTHORITY_UNAVAILABLE/.test(silentErr.message), 'a silent authority is a refusal: ' + String(silentErr && silentErr.message));
+        a.ok(elapsed < 2000, 'and it refuses at the deadline, not later: ' + elapsed + 'ms');
+      } finally {
+        await silent.closeAll();
+      }
+
+      // Writes three bytes of a frame and closes: a half-written reply.
+      const partialPath = path.join(ws, 'partial.sock');
+      const partial = await silentServer(partialPath, (socket) => {
+        socket.write(Buffer.from([0, 0, 0, 40, 123]));
+        setTimeout(() => socket.destroy(), 20);
+      });
+      try {
+        const client = createAuthorityClient({ socketPath: partialPath, deadlineMs: 500 });
+        let partialErr = null;
+        try { await client.call('ping'); } catch (err) { partialErr = err; }
+        a.ok(partialErr && /AUTHORITY_UNAVAILABLE/.test(partialErr.message), 'a half-written reply is a refusal: ' + String(partialErr && partialErr.message));
+      } finally {
+        await partial.closeAll();
+      }
+    }
+  },
+  {
+    name: 'SEAM - a capsule and a permit are minted by the authority, and a permit is single use',
+    fn: async () => {
+      const { server, client } = await withAuthority('permit');
+      try {
+        const steps = [{ action: 'email.send', params: SEND }];
+        // The gate's answer first: an R3 step needs an approval record, and the statement is what
+        // makes it a person's.
+        const approval = await client.callOrThrow('approve', {
+          taskId: 't-seam', action: 'email.send', riskLevel: 'R3', params: SEND, channel: 'test',
+          statement: TEST_HUMAN.statement({
+            operation: 'approve', taskId: 't-seam', action: 'email.send', riskLevel: 'R3', params: SEND
+          })
+        });
+        a.ok(approval && approval.id, 'the authority recorded the approval: ' + JSON.stringify(approval && approval.id));
+        const noStatement = await client.call('approve', {
+          taskId: 't-seam-2', action: 'email.send', riskLevel: 'R3', params: SEND, channel: 'test'
+        });
+        a.equal(noStatement.ok, false, 'an approval without a signature is refused across the seam too');
+        a.equal(noStatement.code, 'HUMAN_SIGNATURE_REQUIRED', 'with the signature code: ' + noStatement.code);
+
+        const statement = TEST_HUMAN.statement({
+          operation: 'authorize', taskId: 't-seam', agentId: 'agent-1', steps
+        });
+        const authorized = await client.callOrThrow('authorize', {
+          taskId: 't-seam', agentId: 'agent-1', steps, statement,
+          provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
+        });
+        a.ok(authorized && authorized.id, 'the authority issued a capsule: ' + JSON.stringify(authorized && authorized.id));
+        a.equal(authorized.maxUses, 1, 'with one use');
+
+        const paramsHash = sha256(canonical(SEND));
+        const permit = await client.callOrThrow('permit', { capsuleId: authorized.id, action: 'email.send', paramsHash });
+        a.ok(permit.permitId && permit.signature, 'a permit comes back signed');
+        a.equal(permit.useIndex, 0, 'the first use');
+        a.ok(new Date(permit.expiresAt).getTime() > new Date(permit.issuedAt).getTime(), 'with a window');
+        a.equal(permit.action, 'email.send');
+        a.equal(permit.paramsHash, paramsHash);
+
+        const second = await client.call('permit', { capsuleId: authorized.id, action: 'email.send', paramsHash });
+        a.equal(second.ok, false, 'the second permit is refused');
+        a.equal(second.code, 'PERMIT_EXHAUSTED', 'because the capsule is spent: ' + second.code);
+
+        const unknown = await client.call('permit', { capsuleId: 'cap-nope', action: 'email.send', paramsHash });
+        a.equal(unknown.code, 'PERMIT_UNKNOWN_CAPSULE', 'a capsule the authority never issued is refused');
+
+        const noHash = await client.call('permit', { capsuleId: authorized.id, action: 'email.send' });
+        a.equal(noHash.ok, false, 'a permit without a params hash is refused: ' + noHash.code);
+      } finally {
+        await server.stop();
+      }
+    }
+  },
+  {
+    name: 'SEAM - the authority holds a catalogue and no tools, and appending needs an event',
+    fn: async () => {
+      const { server, client } = await withAuthority('catalogue');
+      try {
+        const tool = server.registry.get('email.send');
+        a.ok(tool && tool.riskLevel === 'R3', 'the risk table is authority-side: ' + JSON.stringify(tool && tool.riskLevel));
+        a.equal(Object.prototype.hasOwnProperty.call(tool, 'handler'), false, 'the tool object carries no handler');
+        let ran = null;
+        // execute() is async, so a refusal is a rejected promise: it has to be awaited to be seen.
+        try { await server.registry.execute('email.send', SEND, null); } catch (err) { ran = err; }
+        a.ok(ran, 'a call without a ticket does not run: ' + String(ran && ran.message).slice(0, 60));
+
+        const noType = await client.call('append', { event: { data: { x: 1 } } });
+        a.equal(noType.ok, false, 'an event with no type is refused');
+        a.equal(noType.code, 'APPEND_NO_TYPE');
+
+        const appended = await client.callOrThrow('append', { event: { type: 'agent.note', taskId: 't1', data: { note: 'hello' } } });
+        a.equal(typeof appended.seq, 'number', 'an append returns a sequence number');
+        const chain = await client.callOrThrow('chain', { from: 0 });
+        a.ok(chain.events.length >= 1, 'and the chain reads back: ' + chain.events.length);
+        a.equal(chain.events[chain.events.length - 1].type, 'agent.note', 'the event is the one appended');
+      } finally {
+        await server.stop();
+      }
+    }
+  },
+  {
+    name: 'SEAM - bin/horusd starts, says where it listens, and stops on a signal',
+    fn: async () => {
+      const ws = tempWorkspace('daemon');
+      const child = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'horusd'), '--workspace', ws], {
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      let out = '';
+      let errOut = '';
+      child.stdout.on('data', (chunk) => { out += chunk; });
+      child.stderr.on('data', (chunk) => { errOut += chunk; });
+      const line = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('horusd did not report listening: ' + errOut.slice(0, 300))), 8000);
+        child.stdout.on('data', () => {
+          const found = out.split('\n').find((row) => row.trim().startsWith('{'));
+          if (found) { clearTimeout(timer); resolve(found); }
+        });
+        child.on('exit', (code) => { clearTimeout(timer); reject(new Error('horusd exited early: ' + code + ' ' + errOut.slice(0, 300))); });
+      });
+      const info = JSON.parse(line);
+      a.ok(info.listening && fs.existsSync(info.listening), 'the socket exists where it said: ' + info.listening);
+      const client = createAuthorityClient({ socketPath: info.listening });
+      const reply = await client.call('ping');
+      a.equal(reply.ok, true, 'and it answers a ping');
+      a.ok(reply.result.publicKeyPem === info.publicKeyPem, 'with the key it printed');
+      child.kill('SIGTERM');
+      const code = await new Promise((resolve) => child.on('exit', (value) => resolve(value)));
+      a.equal(code, 0, 'it stops cleanly on SIGTERM');
+      a.equal(fs.existsSync(info.listening), false, 'and removes its socket');
+    }
+  }
+];

@@ -274,3 +274,24 @@ yes, that is a bigger project than this one and should be its own note.
 
 If you want my read: build the seam, take 4(b), keep the browser page as a labelled demo, and leave
 the tools where they are. That is the version that is honest about what it buys.
+
+---
+
+## 9. As built, stage 1: two corrections to this document
+
+Both were found by the structural tests the moment the code existed, which is the point of having
+them.
+
+**The files are in `authority/`, not `src/authority/`.** `src/` is the runtime-agnostic core: no node
+built-in, no `Buffer`, no `process`, and one socket-free zone that the runtime tests enforce. A unix
+socket, `net` and `fs` are runtime, so the transport lives in a runtime layer beside `agent/`. The
+test that names every file opening a socket now scans `authority/` as well, and it names three:
+`agent/mailer.smtp.js`, `authority/client.js`, `authority/server.js`.
+
+**The op table was missing `approve` and `reject`.** Section 3 lists `assess`, `authorize`, `permit`,
+`append`, `chain`, `state`, `revoke`, `approvals`. With the kernel in the agent process the gate
+writes the approval itself, so nothing was missing. With the kernel out of the process there is no
+way to record a human's answer, and every R2+ step would be unauthorizable: the plan is assessed,
+the approval can never exist, `authorize` refuses for ever. Both ops carry the statement, and the
+kernel verifies it on the authority side exactly as it does in-process, so an agent that asks the
+authority to approve still gets nothing without a signature.

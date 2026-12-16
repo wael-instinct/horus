@@ -1369,6 +1369,80 @@ function createAuthorityKernel(opts) {
     return record;
   }
 
+  // ---- permits (the seam) --------------------------------------------------
+  // A permit is the execution-time ticket the agent process holds for one call: the capsule it
+  // spends a use of, the action, the hash of the params, which use this is, and a 30 second window.
+  // It is signed with the kernel key, so a registry in another process can check it without holding
+  // the key, and it is single use, so a replay inside its window buys nothing.
+  //
+  // This is the counter the authority keeps. The gateway keeps its own use counter today
+  // (state/gateway.json) and the two agree only once the gateway asks for permits instead of
+  // counting for itself; until then a permit is a second opinion, not the only one.
+  const permitUses = new Map(); // capsuleId -> uses already permitted
+  const issuedPermits = new Map(); // permitId -> permit
+
+  function permit(input) {
+    const req = input || {};
+    const capsuleId = String(req.capsuleId || '');
+    const action = String(req.action || '');
+    if (!capsuleId) throw new Error('PERMIT_NO_CAPSULE: a permit names the capsule it spends');
+    if (!action) throw new Error('PERMIT_NO_ACTION: a permit names the action it covers');
+    const capsule = issuedCapsules.get(capsuleId);
+    if (!capsule) {
+      incident('PERMIT_UNKNOWN_CAPSULE', { taskId: req.taskId || null, action, capsuleId });
+      throw new Error('PERMIT_UNKNOWN_CAPSULE: ' + capsuleId + ' is not a capsule this authority issued');
+    }
+    if (revocations.has(capsuleId)) {
+      incident('PERMIT_REVOKED', { taskId: capsule.taskId || null, action, capsuleId });
+      throw new Error('PERMIT_REVOKED: ' + capsuleId + ' was revoked');
+    }
+    if (new Date(capsule.expiresAt).getTime() <= new Date(now()).getTime()) {
+      throw new Error('PERMIT_EXPIRED: ' + capsuleId + ' expired at ' + capsule.expiresAt);
+    }
+    if (!(capsule.allowedActions || []).includes(action)) {
+      incident('PERMIT_ACTION_NOT_ALLOWED', { taskId: capsule.taskId || null, action, capsuleId });
+      throw new Error('PERMIT_ACTION_NOT_ALLOWED: ' + action + ' is not in ' + capsuleId);
+    }
+    const paramsHash = String(req.paramsHash || '');
+    if (!/^[0-9a-f]{64}$/.test(paramsHash)) {
+      throw new Error('PERMIT_NO_PARAMS_HASH: a permit is bound to the hash of the params it covers');
+    }
+    const used = permitUses.get(capsuleId) || 0;
+    const maxUses = Number.isInteger(capsule.maxUses) ? capsule.maxUses : 1;
+    if (used >= maxUses) {
+      incident('PERMIT_EXHAUSTED', { taskId: capsule.taskId || null, action, capsuleId });
+      throw new Error('PERMIT_EXHAUSTED: ' + capsuleId + ' has no uses left (' + used + '/' + maxUses + ')');
+    }
+    const issuedAt = new Date(now()).toISOString();
+    const ttlMs = Number.isInteger(req.ttlMs) && req.ttlMs > 0 ? Math.min(req.ttlMs, 60000) : 30000;
+    const body = {
+      permitId: 'pmt-' + port.randomHex(9),
+      capsuleId,
+      action,
+      paramsHash,
+      useIndex: used,
+      issuedAt,
+      expiresAt: new Date(new Date(now()).getTime() + ttlMs).toISOString()
+    };
+    const signed = Object.assign({}, body, { signature: sign(body), publicKeyPem: keys.publicKeyPem });
+    permitUses.set(capsuleId, used + 1);
+    issuedPermits.set(signed.permitId, signed);
+    ledger.append({
+      type: 'permit.issued', taskId: capsule.taskId || null, actor: 'authority-kernel',
+      data: { permitId: signed.permitId, capsuleId, action, paramsHash, useIndex: used, expiresAt: signed.expiresAt }
+    });
+    return signed;
+  }
+
+  // Read-only, and the only thing a caller learns about permits it did not mint.
+  function getPermit(permitId) {
+    return issuedPermits.get(String(permitId || '')) || null;
+  }
+
+  function permitsUsed(capsuleId) {
+    return permitUses.get(String(capsuleId || '')) || 0;
+  }
+
   // Live check. The gateway calls this on every tool call, never a snapshot.
   // A revocation and a quarantine are decisions, and a decision that lives only in one process's
   // memory is undone by a restart. Both are rebuilt from the chain at construction, the same way the
@@ -1472,6 +1546,9 @@ function createAuthorityKernel(opts) {
     listStandingGrants,
     standingCoverage,
     authorize,
+    permit,
+    getPermit,
+    permitsUsed,
     revoke,
     isRevoked,
     recheckApproval,

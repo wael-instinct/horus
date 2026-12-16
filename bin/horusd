@@ -1,0 +1,84 @@
+#!/usr/bin/env node
+'use strict';
+// horusd - the authority process.
+//
+//   node bin/horusd --workspace <dir> [--state <dir>] [--socket <path>] [--once]
+//
+// It holds the kernel, the policy, the risk table, the ledger and AOCS, and serves them on a unix
+// socket at <state>/horusd.sock, mode 0600. It runs no tools: the registry here is a catalogue, and
+// a handler in this process throws.
+//
+// It prints one line when it is listening and one line when it stops, so a supervisor (or a test)
+// can wait for a fact rather than a sleep.
+const path = require('path');
+const fs = require('fs');
+const { createAuthorityServer } = require('../authority/server');
+const { loadOrCreateKernelKeys } = require('../agent/keys-store');
+const { createJournal, createGrantStore, createApprovalStore, createNonceStore, statePaths } = require('../agent/persistence');
+const { buildTools } = require('../agent/tools');
+const port = require('../src/crypto-port');
+
+// The catalogue: the same action names, risk levels and parameter schemas the agent's registry has,
+// without the handlers, because the tools run where the files are. One source of truth for the risk
+// table, so the authority cannot be told a step is worth less than it is.
+function catalogueFor(workspace) {
+  const definitions = buildTools({ workspace, search: {}, mailer: {} });
+  return definitions.map((def) => ({
+    action: def.action, riskLevel: def.riskLevel, description: def.description, params: def.params
+  }));
+}
+
+function flag(argv, name, fallback) {
+  const index = argv.indexOf('--' + name);
+  if (index < 0) return fallback;
+  const value = argv[index + 1];
+  return value && !value.startsWith('--') ? value : true;
+}
+
+async function main(argv) {
+  const workspace = path.resolve(String(flag(argv, 'workspace', process.cwd())));
+  const state = String(flag(argv, 'state', statePaths(workspace).dir));
+  const paths = statePaths(workspace);
+  const socketPath = String(flag(argv, 'socket', path.join(state, 'horusd.sock')));
+
+  // The keys are the workspace's kernel key for now: the design's 4(b), a key that lives only in
+  // this process, is the next stage and it changes what a restart means.
+  const keys = loadOrCreateKernelKeys({ dir: state });
+  const humanPublicPath = path.join(state, 'human-public.pem');
+  const humanPublicKeyPem = fs.existsSync(humanPublicPath) ? fs.readFileSync(humanPublicPath, 'utf8') : null;
+  const humanKeyFingerprint = humanPublicKeyPem ? port.sha256(humanPublicKeyPem).slice(0, 32) : null;
+
+  const server = createAuthorityServer({
+    workspace,
+    stateDir: state,
+    socketPath,
+    keys,
+    humanPublicKeyPem,
+    humanKeyFingerprint,
+    catalogue: catalogueFor(workspace),
+    journal: createJournal({ file: paths.ledger, lock: paths.ledgerLock }),
+    grantsStore: createGrantStore({ file: paths.grants, lock: paths.stateLock }),
+    approvalsStore: createApprovalStore({ file: paths.approvals, lock: paths.stateLock }),
+    nonceStore: createNonceStore({ file: paths.nonces, lock: paths.stateLock })
+  });
+
+  const listening = await server.start();
+  process.stdout.write(JSON.stringify({ listening: listening.socketPath, publicKeyPem: listening.publicKeyPem, pid: process.pid }) + '\n');
+
+  const shutdown = async () => {
+    await server.stop();
+    process.stdout.write(JSON.stringify({ stopped: true }) + '\n');
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+
+  if (flag(argv, 'once', false) === true) {
+    await shutdown();
+  }
+}
+
+main(process.argv.slice(2)).catch((err) => {
+  process.stderr.write(String(err && err.stack ? err.stack : err) + '\n');
+  process.exit(1);
+});

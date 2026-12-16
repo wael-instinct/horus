@@ -343,6 +343,9 @@ module.exports = [
     fn: async () => {
       const agentFiles = walk(path.join(ROOT, 'agent'));
       const coreFiles = walk(path.join(ROOT, 'src'));
+      // The authority is a runtime layer of its own now (the seam), so it is scanned with the
+      // agent: every file that opens a socket has to be named, wherever it lives.
+      const runtimeFiles = agentFiles.concat(walk(path.join(ROOT, 'authority')));
       const rel = (file) => path.relative(ROOT, file);
 
       const fetchUsers = agentFiles
@@ -357,10 +360,11 @@ module.exports = [
         .map(rel).sort();
       a.equal(httpUsers.join(','), 'agent/model.http.js', 'the model transport is the one file that speaks http');
 
-      const socketUsers = agentFiles
+      const socketUsers = runtimeFiles
         .filter((file) => /require\('(net|tls)'\)/.test(fs.readFileSync(file, 'utf8')))
         .map(rel).sort();
-      a.equal(socketUsers.join(','), 'agent/mailer.smtp.js', 'one file opens a socket by hand');
+      a.equal(socketUsers.join(','), ['agent/mailer.smtp.js', 'authority/client.js', 'authority/server.js'].join(','),
+        'three files open a socket by hand: the SMTP client, and the two ends of the authority seam');
 
       const coreOffenders = coreFiles.filter((file) => /fetch\(|require\('(net|tls|http|https)'\)/.test(fs.readFileSync(file, 'utf8')));
       a.equal(coreOffenders.map(rel).join(','), '', 'the core still knows nothing about a network');

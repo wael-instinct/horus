@@ -1,0 +1,253 @@
+'use strict';
+// The authority process: the kernel, the policy, the risk table, the ledger and AOCS, behind a
+// unix socket. Nothing in the agent process holds the signing key once this is the only authority.
+//
+// The design this implements is docs/isolation-design.md. What it deliberately does not do is run
+// tools: the registry here is a catalogue of action names, risk levels and parameter schemas, with
+// no handlers, because the tools run where the files are. A handler registered here throws, so an
+// authority that ever tries to run one fails loudly instead of quietly doing the agent's work.
+const net = require('net');
+const fs = require('fs');
+const path = require('path');
+const protocol = require('./protocol');
+const { createLedger } = require('../src/ledger');
+const { createToolRegistry } = require('../src/registry');
+const { createPolicyEngine } = require('../src/policy');
+const { createRiskEngine } = require('../src/risk');
+const { createAuthorityKernel } = require('../src/kernel');
+const { createAocs } = require('../src/aocs');
+
+const SOCKET_NAME = 'horusd.sock';
+const REPLAY_CACHE_SIZE = 256;
+
+function noHandler(action) {
+  return function () {
+    throw new Error('AUTHORITY_HAS_NO_TOOLS: the authority does not run ' + action + '; tools run in the agent process');
+  };
+}
+
+// A registry built from a catalogue: the same action names, risk levels and schemas the agent's
+// registry has, with a handler that refuses. Policy and risk read it; nothing executes through it.
+function catalogueRegistry(catalogue) {
+  const registry = createToolRegistry();
+  for (const def of catalogue || []) {
+    registry.register({
+      action: def.action,
+      riskLevel: def.riskLevel,
+      description: def.description || '',
+      params: def.params || {},
+      handler: noHandler(def.action)
+    });
+  }
+  registry.seal();
+  return registry;
+}
+
+function errorResponse(id, err) {
+  const code = (err && err.code) || (/^([A-Z_]{3,}):/.exec(String(err && err.message)) || [])[1] || 'AUTHORITY_ERROR';
+  return {
+    id,
+    ok: false,
+    code,
+    message: String(err && err.message ? err.message : err),
+    // The kernel's refusal codes carry data the agent needs to act (which steps are missing an
+    // approval), so it travels with the refusal rather than being re-derived on the other side.
+    missing: err && err.missing ? err.missing : undefined
+  };
+}
+
+function createAuthorityServer(opts) {
+  const options = opts || {};
+  if (!options.workspace) throw new Error('createAuthorityServer: workspace required');
+  const workspace = path.resolve(options.workspace);
+  const stateDir = options.stateDir || path.join(workspace, 'state');
+  const socketPath = options.socketPath || path.join(stateDir, SOCKET_NAME);
+  const now = options.now || (() => new Date());
+
+  fs.mkdirSync(stateDir, { recursive: true });
+
+  const registry = options.registry || catalogueRegistry(options.catalogue);
+  const ledger = options.ledger || createLedger({ now, journal: options.journal || null });
+  const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
+  const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
+  const kernel = options.kernel || createAuthorityKernel({
+    ledger, registry, policy, risk,
+    userId: options.userId || 'user-wael',
+    now,
+    ttlMs: options.capsuleTtlMs,
+    keys: options.keys,
+    grantsStore: options.grantsStore || null,
+    approvalsStore: options.approvalsStore || null,
+    stateTransaction: options.stateTransaction || null,
+    nonceStore: options.nonceStore || null,
+    humanPublicKeyPem: options.humanPublicKeyPem || null,
+    humanKeyFingerprint: options.humanKeyFingerprint || null
+  });
+  const aocs = options.aocs || createAocs({ ledger, kernel, now });
+
+  // The replay cache. A caller that loses a reply retries with the same id; the answer it gets is
+  // the answer it already paid for, not a second approval. Bounded, oldest out first, because an
+  // unbounded cache of anything is a memory leak with a nicer name.
+  const replay = new Map();
+  const stats = { requests: 0, refused: 0, replayed: 0 };
+
+  function remember(id, response) {
+    replay.set(id, response);
+    while (replay.size > REPLAY_CACHE_SIZE) {
+      const oldest = replay.keys().next().value;
+      replay.delete(oldest);
+    }
+    return response;
+  }
+
+  // Every op is one function over the kernel. No op reaches the filesystem itself: the kernel and
+  // the ledger own that, which is why the authority can be handed a journal and a grants store.
+  const handlers = {
+    ping: () => ({ pong: true, at: new Date(now()).toISOString(), publicKeyPem: kernel.publicKeyPem }),
+    assess: (req) => kernel.assessPlan({
+      taskId: req.taskId, steps: req.steps, advisory: req.advisory, provenance: req.provenance
+    }),
+    authorize: (req) => kernel.authorize({
+      taskId: req.taskId, agentId: req.agentId, steps: req.steps, provenance: req.provenance,
+      capability: req.capability, advisory: req.advisory, statement: req.statement
+    }),
+    // The gate's two answers. `statement` is the human's signature; the kernel verifies it and
+    // refuses the object literal, so an agent that asks the authority to approve gets nothing
+    // without a person.
+    approve: (req) => kernel.grantApproval({
+      taskId: req.taskId, action: req.action, riskLevel: req.riskLevel, params: req.params,
+      statement: req.statement, channel: req.channel, limits: req.limits, reauthenticated: req.reauthenticated
+    }),
+    reject: (req) => kernel.rejectApproval({
+      taskId: req.taskId, action: req.action, reason: req.reason, statement: req.statement, authority: req.authority
+    }),
+    permit: (req) => kernel.permit({
+      capsuleId: req.capsuleId, action: req.action, paramsHash: req.paramsHash, ttlMs: req.ttlMs, taskId: req.taskId
+    }),
+    append: (req) => {
+      const event = req.event || {};
+      // An appended event is an event, never a sequence number, a file or a rewrite: the chain is
+      // the record, and the only thing a caller may do to it is add to the end.
+      if (!event.type) throw new Error('APPEND_NO_TYPE: an appended event needs a type');
+      const row = ledger.append({
+        type: String(event.type),
+        taskId: event.taskId === undefined ? null : event.taskId,
+        actor: event.actor ? String(event.actor) : 'agent',
+        data: event.data === undefined ? null : event.data
+      });
+      return { seq: row.seq, hash: row.hash, at: row.at };
+    },
+    chain: (req) => {
+      const from = Number.isInteger(req.from) ? req.from : 0;
+      return { events: ledger.list().slice(from) };
+    },
+    state: (req) => {
+      const agentId = String(req.agentId || '');
+      if (!agentId) throw new Error('STATE_NO_AGENT: state names an agent');
+      return { agentId, state: kernel.agentState(agentId), quarantined: kernel.isAgentQuarantined(agentId) };
+    },
+    revoke: (req) => kernel.revoke(String(req.capsuleId || ''), {
+      reason: req.reason, statement: req.statement, taskId: req.taskId
+    }),
+    approvals: () => ({ approvals: kernel.listApprovals() })
+  };
+
+  function handle(message) {
+    const req = message && typeof message === 'object' ? message : {};
+    const id = req.id;
+    if (!id || typeof id !== 'string') {
+      stats.refused += 1;
+      return errorResponse(null, Object.assign(new Error('FRAME_NO_ID: a request carries its id'), { code: 'FRAME_NO_ID' }));
+    }
+    if (replay.has(id)) {
+      stats.replayed += 1;
+      return replay.get(id);
+    }
+    stats.requests += 1;
+    const handler = handlers[req.op];
+    if (!handler) {
+      stats.refused += 1;
+      const err = new Error('OP_UNKNOWN: ' + String(req.op) + ' is not an op this authority serves');
+      err.code = 'OP_UNKNOWN';
+      return remember(id, errorResponse(id, err));
+    }
+    let response;
+    try {
+      response = { id, ok: true, result: handler(req) };
+    } catch (err) {
+      stats.refused += 1;
+      response = errorResponse(id, err);
+    }
+    return remember(id, response);
+  }
+
+  let server = null;
+
+  function start() {
+    return new Promise((resolve, reject) => {
+      // A socket file left by a process that died is not a running authority. The pid is not
+      // recorded anywhere trustworthy, so the file is removed and the bind decides: if another
+      // authority is live, its bind holds the path and this one fails rather than stealing it.
+      try { fs.unlinkSync(socketPath); } catch (err) { /* nothing there is the normal case */ }
+      server = net.createServer((socket) => {
+        socket.setNoDelay(true);
+        const reader = protocol.createFrameReader();
+        let closed = false;
+        const close = () => {
+          if (closed) return;
+          closed = true;
+          try { socket.destroy(); } catch (err) { /* already gone */ }
+        };
+        socket.on('data', (chunk) => {
+          let messages;
+          try {
+            messages = reader.push(chunk);
+          } catch (err) {
+            // A frame that cannot be parsed ends the connection: there is no resynchronisation
+            // point in a length-prefixed stream, and guessing one would be inventing a boundary.
+            close();
+            return;
+          }
+          for (const message of messages) {
+            const response = handle(message);
+            try { socket.write(protocol.encodeFrame(response)); } catch (err) { close(); return; }
+          }
+        });
+        socket.on('error', () => close());
+        socket.on('close', () => { closed = true; });
+      });
+      server.on('error', (err) => reject(err));
+      server.listen(socketPath, () => {
+        try { fs.chmodSync(socketPath, 0o600); } catch (err) { /* the mode is set below too */ }
+        resolve({ socketPath, publicKeyPem: kernel.publicKeyPem });
+      });
+    });
+  }
+
+  function stop() {
+    return new Promise((resolve) => {
+      if (!server) return resolve({ stopped: false });
+      server.close(() => {
+        try { fs.unlinkSync(socketPath); } catch (err) { /* already gone */ }
+        server = null;
+        resolve({ stopped: true });
+      });
+    });
+  }
+
+  return {
+    kernel,
+    ledger,
+    aocs,
+    registry,
+    socketPath,
+    stateDir,
+    start,
+    stop,
+    handle,
+    stats,
+    replaySize: () => replay.size
+  };
+}
+
+module.exports = { createAuthorityServer, catalogueRegistry, SOCKET_NAME };
