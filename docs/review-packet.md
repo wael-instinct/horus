@@ -568,7 +568,7 @@ No hedging. If it is not on this list, it is either built and tested or it is no
 - No Pi Network, no blockchain, no wallet in the core (a test fails if any appears).
 - R4 is not implemented: refused by policy, no re-authentication behind it.
 - AOCS is not a separate process: it is an object inside the same process, so the separation requirement is not met.
-- Module boundaries are not isolation: JavaScript is not a sandbox, and the boundaries are enforced by structural tests and review.
+- Module boundaries are not isolation: JavaScript is not a sandbox, and the boundaries are enforced by structural tests and review. Concretely: the execution ticket in `src/_gateway-token.js` and the kernel's private key are reachable by `require()` from any module in the same Node process, so code running there with project access can mint a ticket or sign a capsule. `tests/structure.test.js` proves that no project file imports the ticket except the gateway and the registry; it does not prove that code outside the project cannot. Isolation would need a separate process or a separate key holder, and that is not built.
 - The browser build has no relay, no live search without a CORS endpoint, and its mail writes a file instead of sending.
 - The scripted planner is rules matching keywords, not understanding.
 

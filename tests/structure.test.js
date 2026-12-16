@@ -1,6 +1,12 @@
 'use strict';
 // Structural rules from section 10 of the document, plus the build constraints:
 // no dependencies, no build step, no network at run time, no Pi in Core v1.
+//
+// What these scans prove and what they do not: they are text scans over the project's own files, so
+// they catch a new import written the ordinary way and they prove nothing about code outside the
+// project. The execution ticket and the kernel key are ordinary modules, so anything running in the
+// same Node process can require() them. The separation here is a design boundary enforced by these
+// scans and by review, not a sandbox. The review packet says both things in its limits.
 const a = require('./assert');
 const fs = require('fs');
 const path = require('path');
