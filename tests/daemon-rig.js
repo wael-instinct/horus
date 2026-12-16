@@ -13,13 +13,30 @@ const { TEST_HUMAN } = require('./human');
 const ROOT = path.join(__dirname, '..');
 const HORUSD = path.join(ROOT, 'bin', 'horusd');
 
-function startAuthority(workspace) {
+async function startAuthority(workspace) {
   const stateDir = path.join(workspace, 'state');
   fs.mkdirSync(stateDir, { recursive: true });
   // The authority verifies a human statement against the workspace's enrolled key, and it reads
   // that key once, at start. Writing it here means a grant signed by the test's human verifies.
   fs.writeFileSync(path.join(stateDir, 'human-public.pem'), TEST_HUMAN.publicKeyPem);
   const socketPath = path.join(stateDir, 'horusd.sock');
+  // A daemon that is already listening is the authority for this workspace, whoever started it: the
+  // test process's own agent starts one as its child. Starting a second is refused by the lock, and
+  // reusing this one is also what the design says - one authority per workspace.
+  if (fs.existsSync(socketPath)) {
+    const live = await answering(socketPath);
+    if (live) {
+      const publicPath = path.join(stateDir, 'kernel-public.pem');
+      return {
+        socketPath,
+        pid: null,
+        adopted: true,
+        publicKeyPem: fs.existsSync(publicPath) ? fs.readFileSync(publicPath, 'utf8') : null,
+        output: () => '',
+        stop: async () => ({ stopped: false })
+      };
+    }
+  }
   const child = spawn(process.execPath, [HORUSD, '--workspace', workspace], { cwd: ROOT });
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
@@ -79,5 +96,13 @@ function stopAll() {
 process.on('exit', () => {
   for (const rig of RUNNING.values()) { rig.then((r) => r.stop()).catch(() => {}); }
 });
+
+// Does something actually answer on this socket? A file is not an authority: a killed daemon
+// leaves one behind.
+function answering(socketPath) {
+  const { createAuthorityClient } = require('../authority/client');
+  const client = createAuthorityClient({ socketPath, deadlineMs: 2000 });
+  return client.callOrThrow('ping', {}).then(() => true).catch(() => false);
+}
 
 module.exports = { startAuthority, ensureAuthority, stopAll };

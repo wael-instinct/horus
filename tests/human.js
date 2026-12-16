@@ -9,7 +9,20 @@ const port = require('../src/crypto-port');
 const { canonical } = require('../src/canonical');
 const { buildOperationStatement } = require('../src/statement');
 
-const pair = port.generateKeyPair();
+// A fixed key, not a generated one. Every test process signs as this human, and since the seam the
+// authority that verifies the signature is a *different* process: a key generated at require time
+// would give each process its own human, and a grant signed in one would never verify in the other.
+// This is a fixture. It is in the test tree, it is worthless outside it, and nothing in the product
+// reads it.
+const FIXTURE_PRIVATE_PEM = `-----BEGIN PRIVATE KEY-----
+MC4CAQAwBQYDK2VwBCIEIP/SEFGOjwvqXpA/hgpSAj6r2uP+BQJaBtVo2Z+hJ+Ze
+-----END PRIVATE KEY-----
+`;
+const pair = { privateKey: port.importPrivatePem(FIXTURE_PRIVATE_PEM) };
+pair.publicKey = port.publicKeyFromPem(`-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAfn7ZaA1TQGml5fQoC7Ai0x3pDCJUtpA0yFsEpfwG9lU=
+-----END PUBLIC KEY-----
+`);
 const publicKeyPem = port.publicKeyPem(pair.publicKey);
 const fingerprint = port.sha256(publicKeyPem).slice(0, 32);
 

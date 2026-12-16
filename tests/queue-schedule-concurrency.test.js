@@ -25,12 +25,14 @@ const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
+const { ensureAuthority } = require('./daemon-rig');
 
 // The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
 const tempWorkspace = require('./tmp').tempWorkspace;
 
 // One child, start to finish, for the setup steps that are not part of the race.
-function runWorker(args) {
+async function runWorker(args) {
+  await ensureAuthority(args[1]);
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [WORKER].concat(args), { cwd: ROOT });
     let out = '';
@@ -48,7 +50,8 @@ function runWorker(args) {
 }
 
 // A child that loads its file, says ready, and waits for "go" before it writes.
-function racer(args) {
+async function racer(args) {
+  await ensureAuthority(args[1]);
   const child = spawn(process.execPath, [WORKER].concat(args), { cwd: ROOT });
   const state = { ready: null, result: null, stderr: '' };
   const waiting = { ready: [], result: [] };
@@ -85,7 +88,8 @@ function racer(args) {
 }
 
 async function race(argsList) {
-  const workers = argsList.map(racer);
+  const workers = [];
+  for (const args of argsList) workers.push(await racer(args));
   // A child that never reports ready would hang the whole suite, so every wait has a deadline.
   // The timer stays referenced while the wait is open, so a child that dies without a result fails
   // the test instead of letting node exit quietly; and it is cleared as soon as the wait settles, so
@@ -118,6 +122,7 @@ function scheduleTask(overrides) {
 }
 
 function writeSchedule(ws, tasks) {
+  fs.mkdirSync(path.join(ws, 'state'), { recursive: true });
   fs.writeFileSync(path.join(ws, 'state', 'schedule.json'), JSON.stringify({ version: 1, tasks }, null, 2));
 }
 

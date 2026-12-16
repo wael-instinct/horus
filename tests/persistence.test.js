@@ -21,6 +21,7 @@ const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
 const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
+const { ensureAuthority } = require('./daemon-rig');
 
 // The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
 const tempWorkspace = require('./tmp').tempWorkspace;
@@ -38,7 +39,8 @@ function makeAgent(workspace, extra) {
   return { agent, lines, text: () => lines.join('\n') };
 }
 
-function runWorker(args) {
+async function runWorker(args) {
+  await ensureAuthority(args[1]);
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [WORKER].concat(args), { cwd: ROOT });
     let out = '';
@@ -201,8 +203,8 @@ module.exports = [
     fn: async () => {
       const workspace = tempWorkspace();
       const [left, right] = await Promise.all([
-        runWorker(['append', workspace, '20']),
-        runWorker(['append', workspace, '20'])
+        await runWorker(['append', workspace, '20']),
+        await runWorker(['append', workspace, '20'])
       ]);
       a.equal(left.code, 0, left.err);
       a.equal(right.code, 0, right.err);

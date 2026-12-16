@@ -18,11 +18,13 @@ const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
+const { ensureAuthority } = require('./daemon-rig');
 
 // The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
 const tempWorkspace = require('./tmp').tempWorkspace;
 
-function runWorker(args) {
+async function runWorker(args) {
+  await ensureAuthority(args[1]);
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [WORKER].concat(args), { cwd: ROOT });
     let out = '';
@@ -38,7 +40,8 @@ function runWorker(args) {
   });
 }
 
-function racer(args) {
+async function racer(args) {
+  await ensureAuthority(args[1]);
   const child = spawn(process.execPath, [WORKER].concat(args), { cwd: ROOT });
   const state = { ready: null, result: null, stderr: '' };
   const waiting = { ready: [], result: [] };
@@ -75,7 +78,8 @@ function racer(args) {
 }
 
 async function race(argsList) {
-  const workers = argsList.map(racer);
+  const workers = [];
+  for (const args of argsList) workers.push(await racer(args));
   const deadline = (promise, what) => {
     let timer = null;
     const guard = new Promise((resolve, reject) => {
