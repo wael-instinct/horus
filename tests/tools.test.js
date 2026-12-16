@@ -357,7 +357,7 @@ module.exports = [
         .map(rel).sort();
       // The ui server listens on loopback; it never speaks http to anything. The model transport is
       // still the only file that opens an outbound request.
-      a.equal(httpUsers.join(','), ['agent/model.http.js', 'agent/ui-server.js'].join(','), 'the model transport speaks http, and the ui server listens on it');
+      a.equal(httpUsers.join(','), ['agent/model.http.js', 'agent/remote-signer.js', 'agent/ui-server.js'].join(','), 'the model transport speaks http, the child asks its server over http, and the ui server listens on it');
 
       const socketUsers = runtimeFiles
         .filter((file) => /require\('(net|tls)'\)/.test(fs.readFileSync(file, 'utf8')))

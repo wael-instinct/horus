@@ -104,7 +104,7 @@ module.exports = [
         }
         // The ui server is a listener on loopback and nothing else: it opens no outbound
         // connection, and the page it serves talks only to it.
-        const mayUseNetwork = ['agent/model.js', 'agent/model.http.js', 'agent/search.js', 'agent/anchor.js', 'agent/mailer.relay.js', 'agent/ots.js', 'agent/ui-server.js'].includes(rel);
+        const mayUseNetwork = ['agent/model.js', 'agent/model.http.js', 'agent/search.js', 'agent/anchor.js', 'agent/mailer.relay.js', 'agent/ots.js', 'agent/ui-server.js', 'agent/remote-signer.js'].includes(rel);
         if (!mayUseNetwork) {
           for (const banned of ['fetch(', 'XMLHttpRequest', 'WebSocket', "require('https')", "require('http')"]) {
             if (text.includes(banned)) netOffenders.push(rel + ' uses ' + banned);

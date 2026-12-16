@@ -35,6 +35,8 @@ const { ensureAuthority } = require('../authority/spawn');
 const { createQueue } = require('./queue');
 const { createSchedule } = require('./schedule');
 const { signApproval } = require('./human-key');
+const { createRunGuard } = require('./run-guard');
+const { spawn } = require('child_process');
 const { canonical, sha256 } = require('../src/canonical');
 const { statePaths } = require('./persistence');
 
@@ -119,6 +121,81 @@ function createUiServer(opts) {
 
   const queue = createQueue({ file: storage.resolve(workspace, 'queue.json'), lock: storage.resolve(workspace, 'queue.lock'), now });
   const schedule = createSchedule({ file: state.schedule, lock: state.stateLock, now });
+
+  // The run route. `guard` decides what a signature may cover (agent/run-guard.js); this server only
+  // signs what the guard allows, and only while the person's passphrase is in hand for that one
+  // operation. `runs` holds one record per run this server started, keyed by the task id it minted,
+  // and each record holds the run-scoped token the child carries.
+  const guard = createRunGuard({});
+  const runs = new Map();
+  // The run token comes from the crypto port; a test may supply its own so it can try the wrong
+  // things with a token it knows.
+  const mintRunToken = typeof options.runToken === 'function' ? options.runToken : () => port.randomHex(32);
+  let listening = null;
+
+  function runNotePath(taskId) {
+    return storage.resolve(state.dir, 'run-' + taskId + '.json');
+  }
+
+  // The child's own account of the run. It is written as the agent's note and marked as not the
+  // authority's: nothing in it is verified by the kernel, and the chain stays the record of what was
+  // authorized and executed.
+  function writeRunNote(run) {
+    const line = run.stdout.split('\n').find((l) => l.indexOf('HORUS_CHILD_RESULT ') === 0);
+    let result = null;
+    if (line) {
+      try { result = JSON.parse(line.slice('HORUS_CHILD_RESULT '.length)); } catch (err) { result = null; }
+    }
+    const note = {
+      source: 'agent',
+      authority: false,
+      taskId: run.taskId,
+      exitCode: run.exitCode,
+      result,
+      stderr: run.stderr.slice(0, 4000),
+      at: now().toISOString()
+    };
+    try { storage.writeText(runNotePath(run.taskId), JSON.stringify(note, null, 2)); } catch (err) { /* a read-only workspace still runs */ }
+    return note;
+  }
+
+  function spawnChild(run) {
+    if (!listening) throw new Error('RUN_NOT_LISTENING: the server has to be listening before it starts a child');
+    const child = spawn(process.execPath, [
+      // Resolved through the module system rather than assembled from a directory constant: the
+      // agent layer reaches the filesystem through the storage port, and this is the one place it
+      // needs the path of a file in its own package.
+      require.resolve('./cli.js'), 'run-remote',
+      '--workspace', workspace,
+      '--user', userId
+    ], {
+      // The run token travels in the environment, which this machine's own user can read and nobody
+      // else can. The passphrase is not here and never will be: it arrives on a loopback request and
+      // is used for one signing operation in this process.
+      env: Object.assign({}, process.env, {
+        HORUS_RUN_URL: listening.url,
+        HORUS_RUN_TOKEN: run.token
+      }),
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+    run.child = child;
+    child.stdout.on('data', (chunk) => { run.stdout += chunk.toString('utf8'); });
+    child.stderr.on('data', (chunk) => { run.stderr += chunk.toString('utf8'); });
+    child.on('error', (err) => { run.stderr += String(err && err.message ? err.message : err); });
+    child.on('close', (code) => { run.exitCode = code; writeRunNote(run); });
+    // The request goes on the child's stdin, not in its arguments: a request can name a person and a
+    // message body, and this machine's process list is readable by every user on it.
+    child.stdin.end(JSON.stringify({
+      request: run.request, lang: run.lang, taskId: run.taskId, mode: 'scripted', workspace
+    }));
+    return child;
+  }
+
+  function runForToken(given) {
+    if (!given) return null;
+    for (const run of runs.values()) if (tokenMatches(run.token, given)) return run;
+    return null;
+  }
 
   function page(lang) {
     // Read through the storage port every time: the page is small, and a server that serves a
@@ -218,6 +295,138 @@ function createUiServer(opts) {
       });
       return { ok: true, approval: record, taskId };
     },
+    'POST /api/run': async (req, url, body) => {
+      const request = String(body.request || '').trim();
+      if (!request) {
+        const err = new Error('RUN_NO_REQUEST: a run needs a request');
+        err.status = 400;
+        throw err;
+      }
+      const taskId = 'task-ui-' + port.randomHex(6);
+      guard.begin(taskId);
+      const run = {
+        taskId,
+        // Minted for this run, held only by this run's child, accepted only by the statement route.
+        // It is not the page's token and it does not open any other route.
+        token: mintRunToken(),
+        request,
+        lang: body.lang === 'ar' ? 'ar' : 'en',
+        agentId: null,
+        child: null,
+        stdout: '',
+        stderr: '',
+        exitCode: null,
+        startedAt: now().toISOString()
+      };
+      runs.set(taskId, run);
+      spawnChild(run);
+      return { ok: true, taskId, stage: guard.state(taskId).stage };
+    },
+    'GET /api/run': async (req, url) => {
+      const taskId = String(url.searchParams.get('taskId') || '');
+      const run = runs.get(taskId);
+      if (!run) {
+        const err = new Error('RUN_UNKNOWN_TASK: this server did not start task ' + taskId);
+        err.status = 404;
+        throw err;
+      }
+      const current = guard.state(taskId);
+      // The plan is read back from the guard, not planned again: a reload mid-run has to show the
+      // same steps the person was looking at, or the signature they are about to give covers
+      // something they have not read.
+      let note = null;
+      if (storage.exists(runNotePath(taskId))) {
+        try { note = JSON.parse(storage.readText(runNotePath(taskId))); } catch (err) { note = null; }
+      }
+      return {
+        ok: true, taskId, stage: current.stage, status: current.status,
+        shown: current.shown, stages: current.stages, gates: current.gates,
+        running: run.exitCode === null, exitCode: run.exitCode, note,
+        // The child's own output, which is the same reporting the terminal prints. It is the agent's
+        // words, not the authority's, and the page labels it that way.
+        log: run.stdout.slice(-8000)
+      };
+    },
+    'POST /api/run/approve': async (req, url, body) => {
+      const taskId = String(body.taskId || '');
+      const run = runs.get(taskId);
+      if (!run) {
+        const err = new Error('RUN_UNKNOWN_TASK: this server did not start task ' + taskId);
+        err.status = 404;
+        throw err;
+      }
+      const passphrase = body.passphrase;
+      if (!passphrase || typeof passphrase !== 'string') {
+        const err = new Error('RUN_NO_PASSPHRASE: approving a stage needs the passphrase');
+        err.status = 400;
+        throw err;
+      }
+      // Guard first: a stage that was never shown, or was already handed to a child, is refused
+      // before the key is touched.
+      const approved = guard.approve(taskId, Number(body.stage || guard.state(taskId).stage));
+      const facts = authority().facts || {};
+      let signed;
+      try {
+        signed = signApproval({
+          dir: state.dir,
+          passphrase,
+          operation: 'authorize',
+          userId,
+          // The stage's own task id, which is what the kernel will check the statement against.
+          taskId: run.stageTaskId || taskId,
+          agentId: run.agentId,
+          capability: null,
+          steps: approved.steps,
+          policyVersion: facts.policyVersion
+        });
+      } catch (err) {
+        const refused = new Error('RUN_APPROVAL_REFUSED: the key did not open with that passphrase');
+        refused.status = 401;
+        throw refused;
+      }
+      // The passphrase is not stored: it was used for this one signature and goes out of scope here.
+      guard.attachStatement(taskId, approved.stage, Object.assign({}, signed.statement, { signature: signed.signature }));
+      return { ok: true, taskId, stage: approved.stage, digest: approved.digest };
+    },
+    'POST /api/run/approve-step': async (req, url, body) => {
+      const taskId = String(body.taskId || '');
+      const run = runs.get(taskId);
+      if (!run) {
+        const err = new Error('RUN_UNKNOWN_TASK: this server did not start task ' + taskId);
+        err.status = 404;
+        throw err;
+      }
+      const passphrase = body.passphrase;
+      if (!passphrase || typeof passphrase !== 'string') {
+        const err = new Error('RUN_NO_PASSPHRASE: approving a step needs the passphrase');
+        err.status = 400;
+        throw err;
+      }
+      const step = body.step && typeof body.step === 'object' ? body.step : {};
+      const approved = guard.approveStep(taskId, step);
+      const facts = authority().facts || {};
+      let signed;
+      try {
+        signed = signApproval({
+          dir: state.dir,
+          passphrase,
+          operation: 'approve',
+          userId,
+          taskId: run.gateTaskId || run.stageTaskId || taskId,
+          agentId: run.agentId,
+          action: step.action,
+          riskLevel: step.riskLevel,
+          params: step.params || {},
+          policyVersion: facts.policyVersion
+        });
+      } catch (err) {
+        const refused = new Error('RUN_APPROVAL_REFUSED: the key did not open with that passphrase');
+        refused.status = 401;
+        throw refused;
+      }
+      guard.attachStepStatement(taskId, step, Object.assign({}, signed.statement, { signature: signed.signature }));
+      return { ok: true, taskId, stage: approved.stage, digest: approved.digest };
+    },
     'POST /api/reject': async (req, url, body) => {
       const taskId = String(body.taskId || '');
       const action = String(body.action || '');
@@ -226,6 +435,87 @@ function createUiServer(opts) {
       return { ok: true, rejected: record, taskId, action };
     }
   };
+
+  // The child's ask. It answers one of three things and nothing else: here is the statement (200),
+  // here is the plan the person has to approve first (202), or a refusal (409). The refusal codes are
+  // the guard's own, so a wrong task, a spent stage and a changed step read differently to whoever is
+  // reading the child's log.
+  function answerStatement(run, body) {
+    const taskId = run.taskId;
+    // The child names the run it belongs to and the task its stage was planned as. The run is the
+    // identity the signature is bound to: one run can plan two tasks (a gather stage, then a compose
+    // stage), and the person's approval covers the run, not the name a stage happened to get. A child
+    // that names another run is refused, which is the check that keeps a token from reaching across.
+    const askedRun = body.runId ? String(body.runId) : String(body.taskId || taskId);
+    if (askedRun !== taskId) {
+      return { status: 409, body: { error: 'RUN_UNKNOWN_TASK: this run token belongs to ' + taskId + ', not ' + askedRun } };
+    }
+    const askedStageTask = body.taskId ? String(body.taskId) : null;
+    if (body.agentId) run.agentId = String(body.agentId);
+    const operation = String(body.operation || 'authorize');
+    try {
+      if (operation === 'authorize') {
+        const steps = Array.isArray(body.steps) ? body.steps : [];
+        const current = guard.state(taskId);
+        if (current.status === 'NEW') {
+          run.stageTaskId = askedStageTask || run.stageTaskId;
+          const shown = guard.show(taskId, current.stage, steps);
+          return { status: 202, body: { status: 'needs-approval', taskId, stage: shown.stage, steps: shown.steps, digest: shown.digest } };
+        }
+        if (current.status === 'AWAITING_PERSON') {
+          return {
+            status: 202,
+            body: { status: 'needs-approval', taskId, stage: current.stage, steps: current.shown.steps, digest: current.shown.digest }
+          };
+        }
+        if (current.status === 'APPROVED') {
+          const claimed = guard.claim(taskId, Number(body.stage || current.stage), steps);
+          if (!claimed.statement) {
+            return { status: 409, body: { error: 'RUN_NO_STATEMENT: the stage is approved but no statement is attached to it' } };
+          }
+          const statement = Object.assign({}, claimed.statement);
+          const signature = statement.signature;
+          delete statement.signature;
+          return { status: 200, body: { status: 'signed', taskId, stage: claimed.stage, statement, signature, digest: claimed.digest } };
+        }
+        if (current.status === 'USED') {
+          // The child has finished the stage it was given. A second ask for the same steps is a
+          // replay of a spent signature and is refused. A different plan is the run moving to its
+          // next stage: it opens with no signature, and the person is shown the new plan before
+          // anything is signed for it. One run can plan two stages under the same task id, which is
+          // why the plan is what distinguishes them and the task id is not.
+          if (guard.stepsDigest(steps) === (current.shown && current.shown.digest)) {
+            return { status: 409, body: { error: 'RUN_ALREADY_USED: stage ' + current.stage + ' of task ' + taskId + ' has already been handed to a child' } };
+          }
+          guard.nextStage(taskId);
+          run.stageTaskId = askedStageTask;
+          const next = guard.show(taskId, guard.state(taskId).stage, steps);
+          return { status: 202, body: { status: 'needs-approval', taskId, stage: next.stage, steps: next.steps, digest: next.digest } };
+        }
+        return { status: 409, body: { error: 'RUN_UNKNOWN_STATE: stage ' + current.stage + ' of task ' + taskId + ' is ' + current.status } };
+      }
+      // A gated step inside the stage. The person approves this step with its own parameters, and the
+      // signature is for the step exactly as it was shown.
+      const step = { action: body.action, riskLevel: body.riskLevel, params: body.params || {} };
+      // The stage task the step belongs to, which is what its statement is bound to. A gate arrives
+      // before the stage's authorize, so this is the only place that task id is known yet.
+      if (askedStageTask) run.gateTaskId = askedStageTask;
+      const shown = guard.showStep(taskId, step);
+      if (shown.status !== 'APPROVED') {
+        return { status: 202, body: { status: 'needs-approval', taskId, stage: shown.stage, step: shown.step, digest: shown.digest, kind: 'step' } };
+      }
+      const claimed = guard.claimStep(taskId, step);
+      if (!claimed.statement) {
+        return { status: 409, body: { error: 'RUN_NO_STATEMENT: the step is approved but no statement is attached to it' } };
+      }
+      const statement = Object.assign({}, claimed.statement);
+      const signature = statement.signature;
+      delete statement.signature;
+      return { status: 200, body: { status: 'signed', taskId, stage: claimed.stage, statement, signature, digest: claimed.digest, kind: 'step' } };
+    } catch (err) {
+      return { status: 409, body: { error: String(err && err.message ? err.message : err) } };
+    }
+  }
 
   function reply(res, status, body) {
     const text = JSON.stringify(body);
@@ -244,6 +534,23 @@ function createUiServer(opts) {
       return;
     }
     const url = new URL(req.url, 'http://127.0.0.1');
+    // The child's route answers to the run token, not the page token, and it is the only route that
+    // does. A request with the page token here is refused like any other unknown credential.
+    if (req.method === 'POST' && url.pathname === '/api/run/statement') {
+      const run = runForToken(String(req.headers['x-horus-run-token'] || ''));
+      if (!run) {
+        reply(res, 401, { error: 'RUN_TOKEN_UNKNOWN: this route takes a run token, and that is not one this server minted' });
+        return;
+      }
+      try {
+        const body = await readBody(req);
+        const answer = answerStatement(run, body);
+        reply(res, answer.status, answer.body);
+      } catch (err) {
+        reply(res, Number(err && err.status) || 400, { error: String(err && err.message ? err.message : err) });
+      }
+      return;
+    }
     const given = String(req.headers['x-horus-token'] || url.searchParams.get('t') || '');
     if (!tokenMatches(token, given)) {
       reply(res, 401, { error: 'BAD_TOKEN: a request without the token is not answered' });
@@ -295,6 +602,9 @@ function createUiServer(opts) {
         // to listen on every interface.
         server.listen(0, host || '127.0.0.1', () => {
           const address = server.address();
+          // The base the child calls back on. It carries no page token: the child's only route is the
+          // statement route, and that one takes the run token instead.
+          listening = { url: 'http://127.0.0.1:' + address.port };
           resolve({ port: address.port, host: address.address, url: this.urlFor('127.0.0.1', address.port) });
         });
       });

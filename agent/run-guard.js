@@ -48,7 +48,7 @@ function createRunGuard(opts) {
     const id = String(taskId);
     if (!id) throw refusal('RUN_NO_TASK_ID', 'a run needs a task id');
     if (runs.has(id)) throw refusal('RUN_DUPLICATE_TASK', 'task ' + id + ' is already running here');
-    const run = { taskId: id, stage: 1, status: 'NEW', shown: null, statement: null, stages: [] };
+    const run = { taskId: id, stage: 1, status: 'NEW', shown: null, statement: null, stages: [], gates: new Map() };
     runs.set(id, run);
     return { taskId: id, stage: run.stage };
   }
@@ -138,7 +138,74 @@ function createRunGuard(opts) {
     run.status = 'NEW';
     run.shown = null;
     run.statement = null;
+    // The gates are not cleared: a step approved before the stage was planned for signing is still
+    // the step the person approved, and it is spent when the child takes it, not when the stage
+    // number changes.
     return { taskId: run.taskId, stage: run.stage };
+  }
+
+  // A gated step is identified by its action and its parameters, because the plan a person approves
+  // carries the steps and the gate carries the same step with the risk the runtime gave it. What is
+  // signed is the step exactly as it was shown, and a claim that differs from it in any field is
+  // refused.
+  function gateKey(step) {
+    const s = step || {};
+    return sha256(canonical({ action: s.action, params: s.params === undefined ? {} : s.params }));
+  }
+
+  // A gated step inside an approved stage. The person sees the step with its own parameters and
+  // types the passphrase for it, the same way the terminal prompts at the gate. The signature for a
+  // step is kept apart from the stage's, and it is spent the first time a child takes it.
+  // A gate arrives before the stage that contains it has been planned for signing: the runtime
+  // assesses the step and asks the person about it first, and only then asks for the stage's
+  // authorize statement. So a gate is its own approval window, bounded by the step itself: the person
+  // sees this action with these parameters, and what gets signed is that step and nothing else.
+  function showStep(taskId, step) {
+    const run = get(taskId);
+    const digest = gateKey(step);
+    const existing = run.gates.get(digest);
+    if (existing && existing.status === 'USED') {
+      throw refusal('RUN_ALREADY_USED', 'the signature for this step has already been taken');
+    }
+    if (existing && existing.status === 'APPROVED') {
+      return { taskId: run.taskId, stage: run.stage, step: existing.step, digest, status: 'APPROVED' };
+    }
+    run.gates.set(digest, { step, digest, status: 'AWAITING_PERSON', statement: null });
+    return { taskId: run.taskId, stage: run.stage, step, digest, status: 'AWAITING_PERSON' };
+  }
+
+  function approveStep(taskId, step) {
+    const run = get(taskId);
+    const digest = gateKey(step);
+    const gate = run.gates.get(digest);
+    if (!gate) throw refusal('RUN_NOT_SHOWN', 'this step has not been shown for stage ' + run.stage);
+    if (gate.status === 'USED') throw refusal('RUN_ALREADY_USED', 'the signature for this step has already been taken');
+    gate.status = 'APPROVED';
+    return { taskId: run.taskId, stage: run.stage, step: gate.step, digest };
+  }
+
+  function attachStepStatement(taskId, step, statement) {
+    const run = get(taskId);
+    const digest = gateKey(step);
+    const gate = run.gates.get(digest);
+    if (!gate) throw refusal('RUN_NOT_SHOWN', 'this step has not been shown for stage ' + run.stage);
+    if (gate.status !== 'APPROVED') throw refusal('RUN_NOT_APPROVED', 'a statement can only be attached to an approved step');
+    gate.statement = statement;
+    return { taskId: run.taskId, stage: run.stage, digest };
+  }
+
+  function claimStep(taskId, step) {
+    const run = get(taskId);
+    const digest = gateKey(step);
+    const gate = run.gates.get(digest);
+    if (!gate) throw refusal('RUN_STEPS_NOT_SHOWN', 'the step asked for is not one this stage has shown');
+    if (gate.status === 'USED') throw refusal('RUN_ALREADY_USED', 'the signature for this step has already been taken');
+    if (gate.status !== 'APPROVED') throw refusal('RUN_NOT_APPROVED', 'this step has not been approved');
+    if (stepsDigest([step]) !== stepsDigest([gate.step])) {
+      throw refusal('RUN_STEPS_NOT_SHOWN', 'the step asked for differs from the step that was shown and approved');
+    }
+    gate.status = 'USED';
+    return { taskId: run.taskId, stage: run.stage, statement: gate.statement, digest };
   }
 
   function state(taskId) {
@@ -150,7 +217,8 @@ function createRunGuard(opts) {
       // The plan is reported as the person saw it, so the page can re-render the same thing after a
       // reload without a second plan being made.
       shown: run.shown ? { stage: run.shown.stage, steps: run.shown.steps, digest: run.shown.digest } : null,
-      stages: run.stages.slice()
+      stages: run.stages.slice(),
+      gates: Array.from(run.gates.values()).map((g) => ({ digest: g.digest, status: g.status, step: g.step }))
     };
   }
 
@@ -158,7 +226,11 @@ function createRunGuard(opts) {
     return runs.delete(String(taskId));
   }
 
-  return { begin, show, approve, attachStatement, claim, nextStage, state, forget, stepsDigest, count: () => runs.size };
+  return {
+    begin, show, approve, attachStatement, claim, nextStage, state, forget, stepsDigest,
+    showStep, approveStep, attachStepStatement, claimStep,
+    count: () => runs.size
+  };
 }
 
 module.exports = { createRunGuard, stepsDigest };

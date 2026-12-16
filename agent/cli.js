@@ -741,6 +741,78 @@ async function uiCommand(argv, out) {
   });
 }
 
+// The child of a run that started at the page. It is the same agent code the terminal runs - the
+// same planner, the same gate, the same tools - with one difference: its signer asks the server that
+// started it for a statement instead of asking a person at a prompt. It holds no passphrase and can
+// open no key. Its request arrives on stdin, not in its arguments, because this machine's process
+// list is readable by every user on it.
+function readStdinAll() {
+  return new Promise((resolve, reject) => {
+    let text = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk) => { text += chunk; });
+    process.stdin.on('end', () => resolve(text));
+    process.stdin.on('error', reject);
+  });
+}
+
+async function runRemoteCommand(argv, out) {
+  const { createRemoteSigner } = require('./remote-signer');
+  const url = process.env.HORUS_RUN_URL;
+  const token = process.env.HORUS_RUN_TOKEN;
+  if (!url || !token) {
+    out('a remote run needs HORUS_RUN_URL and HORUS_RUN_TOKEN, which the page server sets when it starts it');
+    process.exitCode = 2;
+    return;
+  }
+  let job = {};
+  try {
+    job = JSON.parse((await readStdinAll()) || '{}');
+  } catch (err) {
+    out('the run job on stdin is not JSON: ' + err.message);
+    process.exitCode = 2;
+    return;
+  }
+  const flags = parseArgs(argv);
+  const lang = job.lang === 'ar' ? 'ar' : 'en';
+  // A test seam, and only that: when this variable names a path, the child writes down what it can
+  // see of itself - its arguments and its environment - so a test can assert the passphrase is not in
+  // either. Nothing reads this variable in an ordinary run.
+  if (process.env.HORUS_RUN_SELFTEST) {
+    try {
+      storage.writeText(process.env.HORUS_RUN_SELFTEST, JSON.stringify({
+        pid: process.pid, argv: process.argv.slice(), env: Object.assign({}, process.env)
+      }, null, 2));
+    } catch (err) { /* a self-test that cannot write says so through the test, not the run */ }
+  }
+  const signStatement = createRemoteSigner({ url, token, runId: job.taskId });
+  const agent = buildAgent(
+    Object.assign({}, flags, { workspace: flags.workspace || job.workspace || '.horus-workspace', request: job.request }),
+    out,
+    {
+      signStatement,
+      // The person's yes is the passphrase they type for this step at the page, and that is enforced
+      // where it is checked: the statement for the step only exists after the server has shown the
+      // step and the person has approved it. Asking on this child's stdin would be asking a pipe.
+      approval: { ask: async () => true }
+    }
+  );
+  const authority = { kind: 'human', userId: flags.user || 'user-wael' };
+  const result = await agent.run({
+    request: job.request,
+    lang,
+    authority,
+    unattended: false,
+    capability: null,
+    mode: job.mode || 'scripted',
+    taskId: job.taskId
+  });
+  // The last line is the machine-readable account. Everything above it is the agent's own reporting,
+  // which is what the person reads in the terminal and what the page shows in the run log.
+  out('HORUS_CHILD_RESULT ' + JSON.stringify(result || null));
+  return result;
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const out = (line) => process.stdout.write(String(line) + '\n');
@@ -752,7 +824,8 @@ async function main() {
     anchor: anchorCommand,
     key: keyCommand,
     'verify-export': verifyExportCommand,
-    ui: uiCommand
+    ui: uiCommand,
+    'run-remote': runRemoteCommand
   };
   if (subcommands[argv[0]]) {
     try {
