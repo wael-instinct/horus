@@ -15,7 +15,7 @@
 //                file stays part of the runtime-agnostic core.
 const port = require('./crypto-port');
 
-function inProcess(kernel, aocs) {
+function inProcess(kernel, aocs, ledger) {
   const call = (name) => async (...args) => kernel[name](...args);
   return {
     kind: 'in-process',
@@ -43,6 +43,9 @@ function inProcess(kernel, aocs) {
     // AOCS, in the same shape over either side: a review is a question to whoever holds the chain
     // and the agent states.
     aocs: aocs || null,
+    // The authority's chain, when it is in this process: there is one record of what happened, and
+    // the agent-side views read it instead of keeping a second one.
+    ledger: ledger || null,
     // The kernel itself, for the in-process case only: the demo and the tests use it. The node build
     // never gets one, because it never has an in-process kernel to put here.
     kernel
@@ -64,6 +67,9 @@ function overSocket(client, facts) {
     kind: 'socket',
     client,
     aocs,
+    // Over the seam the chain is the authority's alone; the agent keeps its own record of task
+    // state until the ledger moves with it (docs/isolation-design.md, section 7).
+    ledger: null,
     publicKey: port.publicKeyFromPem(facts.publicKeyPem),
     publicKeyPem: facts.publicKeyPem,
     policyVersion: facts.policyVersion,
@@ -93,7 +99,7 @@ function overSocket(client, facts) {
 // connect time (the ping op carries the public key) so a call site can build a statement.
 function createAuthorityFacade(opts) {
   const options = opts || {};
-  if (options.kernel) return inProcess(options.kernel, options.aocs);
+  if (options.kernel) return inProcess(options.kernel, options.aocs, options.ledger);
   if (options.client) return overSocket(options.client, options.facts || {});
   throw new Error('createAuthorityFacade: a kernel or a client is required');
 }

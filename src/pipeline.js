@@ -32,9 +32,6 @@ function createHorus(opts) {
   const now = options.now || (() => new Date());
   const userId = options.userId || 'user-wael';
   const registry = options.registry || createToolRegistry();
-  const ledger = createLedger({ now, journal: options.journal || null });
-  const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
-  const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
   // The authority is not built here. Either the caller passes a facade, or it passes a client for
   // the authority process, and that is the only path the node build has. A pipeline with neither is
   // a pipeline that would have to decide its own steps, which is the thing the seam removed.
@@ -44,6 +41,11 @@ function createHorus(opts) {
   if (!authority) {
     throw new Error('AUTHORITY_REQUIRED: the pipeline needs an authority - a facade, or a client for the daemon. It does not build one.');
   }
+  // One chain. When the authority is in this process its ledger is the record; over the seam the
+  // agent keeps its own task-state record until the ledger moves with the authority.
+  const ledger = options.ledger || authority.ledger || createLedger({ now, journal: options.journal || null });
+  const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
+  const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
   const verification = options.verification || createVerificationEngine({ now });
   // The human's signer, when the host has one. The kernel is synchronous; this is where an
   // asynchronous passphrase prompt becomes a statement the kernel can verify.

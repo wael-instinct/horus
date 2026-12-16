@@ -136,10 +136,14 @@ function createAgent(opts) {
   const authorityConnection = options.authority
     || (options.authorityClient
       ? { client: options.authorityClient, facts: options.authorityFacts || {}, started: false, stop: () => {} }
-      : (state ? ensureAuthority({
-        workspace, stateDir: state.dir, now: options.now,
-        spawn: options.spawnAuthority !== false, deadlineMs: options.authorityDeadlineMs
-      }) : null));
+      : ensureAuthority({
+        workspace,
+        stateDir: state ? state.dir : storage.resolve(workspace, 'state'),
+        now: options.now,
+        humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
+        spawn: options.spawnAuthority !== false,
+        deadlineMs: options.authorityDeadlineMs
+      }));
   if (!authorityConnection) {
     throw new Error('AUTHORITY_REQUIRED: the agent needs an authority process (or a client for one); it does not sign anything itself');
   }

@@ -442,10 +442,14 @@ function createAgent(opts) {
   const authorityConnection = options.authority
     || (options.authorityClient
       ? { client: options.authorityClient, facts: options.authorityFacts || {}, started: false, stop: () => {} }
-      : (state ? ensureAuthority({
-        workspace, stateDir: state.dir, now: options.now,
-        spawn: options.spawnAuthority !== false, deadlineMs: options.authorityDeadlineMs
-      }) : null));
+      : ensureAuthority({
+        workspace,
+        stateDir: state ? state.dir : storage.resolve(workspace, 'state'),
+        now: options.now,
+        humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
+        spawn: options.spawnAuthority !== false,
+        deadlineMs: options.authorityDeadlineMs
+      }));
   if (!authorityConnection) {
     throw new Error('AUTHORITY_REQUIRED: the agent needs an authority process (or a client for one); it does not sign anything itself');
   }
@@ -1290,7 +1294,7 @@ function createLocalAuthority(opts) {
     humanPublicKeyPem: options.humanPublicKeyPem || null,
     humanKeyFingerprint: options.humanKeyFingerprint || null
   });
-  return createAuthorityFacade({ kernel, aocs: createAocs({ ledger, kernel, now }) });
+  return createAuthorityFacade({ kernel, aocs: createAocs({ ledger, kernel, now }), ledger });
 }
 
 module.exports = { createLocalAuthority };
@@ -2822,9 +2826,6 @@ function createHorus(opts) {
   const now = options.now || (() => new Date());
   const userId = options.userId || 'user-wael';
   const registry = options.registry || createToolRegistry();
-  const ledger = createLedger({ now, journal: options.journal || null });
-  const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
-  const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
   // The authority is not built here. Either the caller passes a facade, or it passes a client for
   // the authority process, and that is the only path the node build has. A pipeline with neither is
   // a pipeline that would have to decide its own steps, which is the thing the seam removed.
@@ -2834,6 +2835,11 @@ function createHorus(opts) {
   if (!authority) {
     throw new Error('AUTHORITY_REQUIRED: the pipeline needs an authority - a facade, or a client for the daemon. It does not build one.');
   }
+  // One chain. When the authority is in this process its ledger is the record; over the seam the
+  // agent keeps its own task-state record until the ledger moves with the authority.
+  const ledger = options.ledger || authority.ledger || createLedger({ now, journal: options.journal || null });
+  const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
+  const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
   const verification = options.verification || createVerificationEngine({ now });
   // The human's signer, when the host has one. The kernel is synchronous; this is where an
   // asynchronous passphrase prompt becomes a statement the kernel can verify.
@@ -7633,7 +7639,7 @@ module.exports = { createAocs };
 //                file stays part of the runtime-agnostic core.
 const port = require('src/crypto-port.js');
 
-function inProcess(kernel, aocs) {
+function inProcess(kernel, aocs, ledger) {
   const call = (name) => async (...args) => kernel[name](...args);
   return {
     kind: 'in-process',
@@ -7661,6 +7667,9 @@ function inProcess(kernel, aocs) {
     // AOCS, in the same shape over either side: a review is a question to whoever holds the chain
     // and the agent states.
     aocs: aocs || null,
+    // The authority's chain, when it is in this process: there is one record of what happened, and
+    // the agent-side views read it instead of keeping a second one.
+    ledger: ledger || null,
     // The kernel itself, for the in-process case only: the demo and the tests use it. The node build
     // never gets one, because it never has an in-process kernel to put here.
     kernel
@@ -7682,6 +7691,9 @@ function overSocket(client, facts) {
     kind: 'socket',
     client,
     aocs,
+    // Over the seam the chain is the authority's alone; the agent keeps its own record of task
+    // state until the ledger moves with it (docs/isolation-design.md, section 7).
+    ledger: null,
     publicKey: port.publicKeyFromPem(facts.publicKeyPem),
     publicKeyPem: facts.publicKeyPem,
     policyVersion: facts.policyVersion,
@@ -7711,7 +7723,7 @@ function overSocket(client, facts) {
 // connect time (the ping op carries the public key) so a call site can build a statement.
 function createAuthorityFacade(opts) {
   const options = opts || {};
-  if (options.kernel) return inProcess(options.kernel, options.aocs);
+  if (options.kernel) return inProcess(options.kernel, options.aocs, options.ledger);
   if (options.client) return overSocket(options.client, options.facts || {});
   throw new Error('createAuthorityFacade: a kernel or a client is required');
 }

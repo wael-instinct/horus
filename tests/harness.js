@@ -2,6 +2,7 @@
 // Shared fixtures: a fixed clock, a tool registry with one tool per risk level, and call counters
 // so a test can prove a tool did not run.
 const { createHorus } = require('../src/pipeline');
+const { createLocalAuthority } = require('../src/local-authority');
 const { createToolRegistry } = require('../src/registry');
 const port = require('../src/crypto-port');
 const { canonical } = require('../src/canonical');
@@ -97,12 +98,23 @@ function createHarness(opts) {
   // gets only the public half: it verifies, it cannot sign. Tests that need no human key (or a
   // different one) pass options.humanKey.
   const human = options.humanKey || createTestHuman({ now: clock });
+  // The harness's authority is in this process, and it is the kernel's own tests that use it: they
+  // are about the kernel's rules, so they get the kernel. `horus.authority` is the facade the
+  // pipeline calls, and `horus.kernel` is the object behind it, which is what those tests reach for.
+  // The seam's own tests (tests/authority-seam.test.js) run the same pipeline over a real socket
+  // with no kernel in this process at all.
+  const localAuthority = options.authority || createLocalAuthority(Object.assign({
+    registry: built.registry,
+    now: clock,
+    userId: 'user-wael',
+    humanPublicKeyPem: human.publicKeyPem,
+    humanKeyFingerprint: human.fingerprint
+  }, options.authorityOptions || {}));
   const horus = createHorus(Object.assign({
     userId: 'user-wael',
     now: clock,
     registry: built.registry,
-    humanPublicKeyPem: human.publicKeyPem,
-    humanKeyFingerprint: human.fingerprint,
+    authority: localAuthority,
     signStatement: options.signStatement || (async (fields) => {
       const signed = human.statement(fields);
       const signature = signed.signature;

@@ -35,7 +35,7 @@ function createLocalAuthority(opts) {
     humanPublicKeyPem: options.humanPublicKeyPem || null,
     humanKeyFingerprint: options.humanKeyFingerprint || null
   });
-  return createAuthorityFacade({ kernel, aocs: createAocs({ ledger, kernel, now }) });
+  return createAuthorityFacade({ kernel, aocs: createAocs({ ledger, kernel, now }), ledger });
 }
 
 module.exports = { createLocalAuthority };

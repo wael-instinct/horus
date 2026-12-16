@@ -206,12 +206,42 @@ function createAuthorityServer(opts) {
 
   let server = null;
 
-  function start() {
-    return new Promise((resolve, reject) => {
-      // A socket file left by a process that died is not a running authority. The pid is not
-      // recorded anywhere trustworthy, so the file is removed and the bind decides: if another
-      // authority is live, its bind holds the path and this one fails rather than stealing it.
-      try { fs.unlinkSync(socketPath); } catch (err) { /* nothing there is the normal case */ }
+  // Is something actually listening there? A socket file outlives the process that made it, and a
+  // file that is there but refuses a connection is a leftover. The difference matters twice: a
+  // second authority must not delete the first one's socket, and a client must not treat a leftover
+  // as a live authority.
+  function isLive(path) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const socket = net.createConnection(path);
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        try { socket.destroy(); } catch (err) { /* already gone */ }
+        resolve(value);
+      };
+      socket.on('connect', () => finish(true));
+      socket.on('error', () => finish(false));
+      const timer = setTimeout(() => finish(false), 250);
+      if (typeof timer.unref === 'function') timer.unref();
+    });
+  }
+
+  async function start() {
+    if (fs.existsSync(socketPath)) {
+      if (await isLive(socketPath)) {
+        const err = new Error('AUTHORITY_ALREADY_RUNNING: another authority is listening at ' + socketPath);
+        err.code = 'AUTHORITY_ALREADY_RUNNING';
+        throw err;
+      }
+      // Nobody is listening: the file is a leftover from a process that died, and removing it is
+      // the only way to bind.
+      try { fs.unlinkSync(socketPath); } catch (err) { /* it went on its own */ }
+    }
+    // Bind, and if the path is taken, look again: a live authority means this one stops without
+    // touching the socket file, and a leftover means remove it and bind once more. Two processes
+    // starting together both land here, and exactly one of them ends up serving.
+    const bind = (attempt) => new Promise((resolve, reject) => {
       server = net.createServer((socket) => {
         socket.setNoDelay(true);
         const reader = protocol.createFrameReader();
@@ -239,12 +269,27 @@ function createAuthorityServer(opts) {
         socket.on('error', () => close());
         socket.on('close', () => { closed = true; });
       });
-      server.on('error', (err) => reject(err));
+      server.on('error', async (err) => {
+        if (err && err.code === 'EADDRINUSE' && attempt === 0) {
+          server = null;
+          if (await isLive(socketPath)) {
+            const taken = new Error('AUTHORITY_ALREADY_RUNNING: another authority is listening at ' + socketPath);
+            taken.code = 'AUTHORITY_ALREADY_RUNNING';
+            reject(taken);
+            return;
+          }
+          try { fs.unlinkSync(socketPath); } catch (unlinkErr) { /* it went on its own */ }
+          bind(1).then(resolve, reject);
+          return;
+        }
+        reject(err);
+      });
       server.listen(socketPath, () => {
         try { fs.chmodSync(socketPath, 0o600); } catch (err) { /* the mode is set below too */ }
         resolve({ socketPath, publicKeyPem: kernel.publicKeyPem });
       });
     });
+    return bind(0);
   }
 
   function stop() {

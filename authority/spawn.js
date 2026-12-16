@@ -28,6 +28,11 @@ function waitForSocket(socketPath, deadlineMs) {
   return fs.existsSync(socketPath);
 }
 
+// One connection per socket path in this process. A second agent in the same process asking for the
+// same workspace does not start a second daemon: it uses the one already running, which is both
+// faster and the only way two agents here can be sure they are asking the same authority.
+const SHARED = new Map();
+
 // opts: {workspace, state, socketPath, spawn: false to refuse to start one, env}
 // Returns {client, facts, socketPath, started, stop()}.
 function ensureAuthority(opts) {
@@ -36,6 +41,21 @@ function ensureAuthority(opts) {
   const stateDir = options.stateDir || storage.resolve(workspace, 'state');
   const socketPath = options.socketPath || storage.resolve(stateDir, 'horusd.sock');
 
+  // The authority verifies statements against the workspace's enrolled human key, so a key the
+  // caller holds in memory has to be on disk where the daemon can read it. The public half is not a
+  // secret; the private half never leaves the process that signs.
+  if (options.humanPublicKeyPem) {
+    const humanPublicPath = storage.resolve(stateDir, 'human-public.pem');
+    storage.mkdirp(stateDir);
+    if (!storage.exists(humanPublicPath) || storage.readText(humanPublicPath) !== String(options.humanPublicKeyPem)) {
+      storage.writeText(humanPublicPath, String(options.humanPublicKeyPem));
+    }
+  }
+
+  const shared = SHARED.get(socketPath);
+  if (shared && fs.existsSync(socketPath)) {
+    return { client: shared.client, facts: shared.facts, socketPath, started: false, stop: () => {}, child: null };
+  }
   let child = null;
   let started = false;
   if (!fs.existsSync(socketPath)) {
@@ -87,6 +107,7 @@ function ensureAuthority(opts) {
   }
   if (child) process.on('exit', stop);
 
+  SHARED.set(socketPath, { client, facts });
   return { client, facts, socketPath, started, stop, child };
 }
 
