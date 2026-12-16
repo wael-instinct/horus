@@ -216,6 +216,58 @@ module.exports = [
     }
   },
   {
+    // The first thing a person sees when the daemon is down or the link is old is the one message
+    // that must not be in English on an Arabic page. The browser's own failure string is banned,
+    // and both sentences have to be in both languages.
+    name: 'UI - a failure is phrased in the page\'s language, never by the browser',
+    fn: async () => {
+      const ws = rig();
+      const ui = createUiServer({ workspace: ws });
+      const listening = await ui.listen('127.0.0.1');
+      const base = 'http://127.0.0.1:' + listening.port;
+      try {
+        const en = await request(base + '/?t=' + ui.token + '&lang=en');
+        const ar = await request(base + '/?t=' + ui.token + '&lang=ar');
+        a.ok(/The local server is not answering/.test(en.body), 'the English page says the server is down, and what to do');
+        a.ok(/This link is out of date/.test(en.body), 'and that an old link is old');
+        a.ok(/السيرفر المحلي مش بيرد/.test(ar.body), 'the Arabic page says the same in Arabic');
+        a.ok(/الرابط ده قديم/.test(ar.body), 'and that the link is out of date');
+        a.ok(!/Failed to fetch/.test(en.body) && !/Failed to fetch/.test(ar.body), 'the browser\'s own failure string is not in the page');
+        const source = fs.readFileSync(path.join(ROOT, 'agent', 'ui-server.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'web', 'ui.page.html'), 'utf8');
+        a.ok(/\.catch\(function \(\) \{[\s\S]{0,120}NO_SERVER/.test(source), 'a failed fetch becomes a named failure, not a browser string');
+        a.ok(/status === 401[\s\S]{0,160}STALE_LINK/.test(source), 'a 401 becomes "the link is out of date", not a status code');
+      } finally {
+        await ui.close();
+      }
+    }
+  },
+  {
+    // It is honest and it stays, but it cannot be five lines of grey before the first control on a
+    // 390px screen. The first sentence shows; the rest is behind a tap.
+    name: 'UI - the limit is one line until it is asked for, in both languages',
+    fn: async () => {
+      const ws = rig();
+      const ui = createUiServer({ workspace: ws });
+      const listening = await ui.listen('127.0.0.1');
+      const base = 'http://127.0.0.1:' + listening.port;
+      try {
+        for (const [lang, first, more] of [
+          ['en', 'This page only answers this machine.', 'not against root on this machine'],
+          ['ar', 'الصفحة دي بترد على الجهاز ده بس.', 'مش ضد root على الجهاز ده']
+        ]) {
+          const page = await request(base + '/?t=' + ui.token + '&lang=' + lang);
+          a.ok(/<details[^>]*id="limit-note"/.test(page.body), lang + ': the limit is a disclosure');
+          a.ok(new RegExp('<summary[^>]*id="limit-summary"').test(page.body), lang + ': with a summary that can be tapped');
+          a.ok(page.body.includes(first), lang + ': the visible line is the first sentence');
+          a.ok(first.length < 60, lang + ': and it is short enough to be one line');
+          a.ok(page.body.includes(more), lang + ': the full text is still there, unshortened');
+        }
+      } finally {
+        await ui.close();
+      }
+    }
+  },
+  {
     name: 'UI - the server holds no tool handler and no route that clears the chain',
     fn: async () => {
       const source = fs.readFileSync(path.join(ROOT, 'agent', 'ui-server.js'), 'utf8');

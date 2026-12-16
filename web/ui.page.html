@@ -49,6 +49,13 @@
   .badge.r3, .badge.r4 { color: var(--warn); border-color: var(--warn); }
   .empty { color: var(--dim); text-align: center; padding: 24px 8px; }
   .note { font-size: 13px; color: var(--dim); border-inline-start: 3px solid var(--line); padding-inline-start: 10px; margin: 12px 0; }
+  .note summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+  .note summary::-webkit-details-marker { display: none; }
+  .note summary::after { content: '▾'; margin-inline-start: 6px; }
+  .note[open] summary::after { content: '▴'; }
+  .note p { margin: 8px 0 0; }
+  .err { border-color: var(--bad); }
+  .err strong { display: block; margin-bottom: 6px; }
   .toast { position: fixed; inset-inline: 12px; bottom: 12px; padding: 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); display: none; }
   .toast[data-show="true"] { display: block; }
   .toast.bad { border-color: var(--bad); }
@@ -64,7 +71,10 @@
   <span class="chip" id="conn">…</span>
 </header>
 
-<p class="note" id="limit-note"></p>
+<details class="note" id="limit-note">
+  <summary id="limit-summary"></summary>
+  <p id="limit-body"></p>
+</details>
 
 <nav role="tablist">
   <button role="tab" data-tab="gate" aria-selected="true" id="tab-gate"></button>
@@ -117,7 +127,14 @@
       rejected: 'Refused, and the refusal is on the chain.',
       wrongPass: 'That passphrase did not open the key. Nothing was recorded.',
       chainOk: 'chain verifies', chainBad: 'chain does not verify',
-      limit: 'This page only answers this machine. The passphrase you type here is used once, on the local server, and never stored; it crosses loopback in the clear, so this is safe against a remote attacker and not against root on this machine.',
+      limit: 'This page only answers this machine.',
+      limitMore: 'The passphrase you type here is used once, on the local server, and never stored. It crosses loopback in the clear, so this is safe against a remote attacker and not against root on this machine.',
+      limitOpen: 'What this does not protect',
+      noServer: 'The local server is not answering. Start it on this machine with ./horus ui and open the link it prints.',
+      staleLink: 'This link is out of date. The server makes a new one each time it starts: run ./horus ui again and open the link it prints.',
+      failed: 'That did not go through.',
+      needPass: 'Type your passphrase first.',
+      loopbackOnly: 'This page only answers this machine, so that request was refused.',
       tasksTitle: 'Registered tasks', stateTitle: 'Agent state', grantsTitle: 'Standing grants',
       noGrants: 'No standing grant.',
       connected: 'connected', disconnected: 'no authority'
@@ -134,7 +151,14 @@
       rejected: 'اترفض، والرفض على السلسلة.',
       wrongPass: 'كلمة السر دي ما فتحتش المفتاح. مفيش حاجة اتسجلت.',
       chainOk: 'السلسلة سليمة', chainBad: 'السلسلة مش سليمة',
-      limit: 'الصفحة دي بترد على الجهاز ده بس. كلمة السر اللي بتكتبها هنا بتتستخدم مرة واحدة على السيرفر المحلي وما بتتخزنش؛ وبتعدي على loopback مكشوفة، فده آمن ضد مهاجم من برّه، مش ضد root على الجهاز ده.',
+      limit: 'الصفحة دي بترد على الجهاز ده بس.',
+      limitMore: 'كلمة السر اللي بتكتبها هنا بتتستخدم مرة واحدة على السيرفر المحلي وما بتتخزنش. وبتعدي على loopback مكشوفة، فده آمن ضد مهاجم من برّه، مش ضد root على الجهاز ده.',
+      limitOpen: 'اللي مش بيحميه ده',
+      noServer: 'السيرفر المحلي مش بيرد. شغّله على الجهاز ده بـ ./horus ui وافتح الرابط اللي بيطبعه.',
+      staleLink: 'الرابط ده قديم. السيرفر بيعمل رابط جديد كل مرة يشتغل: شغّل ./horus ui تاني وافتح الرابط اللي بيطبعه.',
+      failed: 'الطلب ده ما عدّاش.',
+      needPass: 'اكتب كلمة السر الأول.',
+      loopbackOnly: 'الصفحة دي بترد على الجهاز ده بس، فالطلب ده اترفض.',
       tasksTitle: 'المهام المسجلة', stateTitle: 'حالة الوكيل', grantsTitle: 'التفويضات القائمة',
       noGrants: 'مفيش تفويض قائم.',
       connected: 'متصل', disconnected: 'مفيش سلطة'
@@ -151,21 +175,46 @@
     return node;
   }
 
+  // A failed fetch arrives as the browser's own English failure string, and it is the first
+  // thing a person sees if the server is not running. Every failure is turned into a name here, and
+  // the page phrases the name in its own language: the person never reads a browser string or a
+  // status code.
   function api(method, path, body) {
     return fetch(path, {
       method: method,
       headers: Object.assign({ 'x-horus-token': TOKEN }, body ? { 'content-type': 'application/json' } : {}),
       body: body ? JSON.stringify(body) : undefined
+    }).catch(function () {
+      var down = new Error(t.noServer);
+      down.kind = 'NO_SERVER';
+      throw down;
     }).then(function (res) {
       return res.json().then(function (data) {
+        if (res.status === 401) {
+          var stale = new Error(t.staleLink);
+          stale.kind = 'STALE_LINK';
+          throw stale;
+        }
         if (!res.ok) {
-          var err = new Error(data && data.error ? data.error : ('HTTP ' + res.status));
+          var err = new Error(phrase(String((data && data.error) || '')));
+          err.kind = 'REFUSED';
           err.payload = data;
           throw err;
         }
         return data;
       });
     });
+  }
+
+  // The server answers with a code and an English sentence. The code is what the page translates;
+  // anything it does not know is shown as the plain sentence that it cannot put in the right
+  // language, rather than a code a person has to look up.
+  function phrase(code) {
+    if (/APPROVAL_REFUSED|did not open/.test(code)) return t.wrongPass;
+    if (/APPROVAL_NO_PASSPHRASE/.test(code)) return t.needPass;
+    if (/BAD_TOKEN/.test(code)) return t.staleLink;
+    if (/LOOPBACK_ONLY/.test(code)) return t.loopbackOnly;
+    return t.failed;
   }
 
   var toastTimer = null;
@@ -228,7 +277,7 @@
       yes.addEventListener('click', function () {
         if (busy) return;
         var step = (item.steps || [])[0] || {};
-        if (!pass.value) { toast(t.wrongPass, 'bad'); pass.focus(); return; }
+        if (!pass.value) { toast(t.needPass, 'bad'); pass.focus(); return; }
         busy = true; yes.disabled = true; no.disabled = true;
         // One approval per gated step, each bound to the task id this run will use. The server
         // signs each one; nothing about the decision is made in this page.
@@ -246,7 +295,7 @@
           toast(t.approved, 'ok');
           return loadQueue();
         }).catch(function (err) {
-          toast(/APPROVAL_REFUSED|did not open/.test(String(err.message)) ? t.wrongPass : String(err.message), 'bad');
+          toast(err && err.kind === 'NO_SERVER' ? t.noServer : String(err && err.message ? err.message : t.failed), 'bad');
           yes.disabled = false; no.disabled = false;
         }).then(function () { busy = false; });
       });
@@ -255,7 +304,7 @@
         busy = true; yes.disabled = true; no.disabled = true;
         api('POST', '/api/reject', { taskId: item.taskId || ('task-ui-' + item.id), action: (item.steps && item.steps[0] ? item.steps[0].action : 'task'), reason: 'refused from the page' })
           .then(function () { toast(t.rejected, 'ok'); return loadQueue(); })
-          .catch(function (err) { toast(String(err.message), 'bad'); yes.disabled = false; no.disabled = false; })
+          .catch(function (err) { toast(String(err && err.message ? err.message : t.failed), 'bad'); yes.disabled = false; no.disabled = false; })
           .then(function () { busy = false; });
       });
       host.appendChild(card);
@@ -326,18 +375,18 @@
   }
 
   function loadQueue() {
-    return api('GET', '/api/queue').then(function (data) { renderQueue(data.items); }).catch(function (err) { toast(String(err.message), 'bad'); });
+    return api('GET', '/api/queue').then(function (data) { renderQueue(data.items); }).catch(function (err) { toast(String(err && err.message ? err.message : t.failed), 'bad'); });
   }
   function loadLedger() {
-    return api('GET', '/api/ledger').then(renderLedger).catch(function (err) { toast(String(err.message), 'bad'); });
+    return api('GET', '/api/ledger').then(renderLedger).catch(function (err) { toast(String(err && err.message ? err.message : t.failed), 'bad'); });
   }
   function loadTasks() {
-    return api('GET', '/api/tasks').then(renderTasks).catch(function (err) { toast(String(err.message), 'bad'); });
+    return api('GET', '/api/tasks').then(renderTasks).catch(function (err) { toast(String(err && err.message ? err.message : t.failed), 'bad'); });
   }
   function loadState() {
     return Promise.all([api('GET', '/api/state'), api('GET', '/api/grants')])
       .then(function (out) { renderState(out[0], out[1]); })
-      .catch(function (err) { toast(String(err.message), 'bad'); });
+      .catch(function (err) { toast(String(err && err.message ? err.message : t.failed), 'bad'); });
   }
 
   function selectTab(name) {
@@ -359,7 +408,9 @@
   el('tab-ledger').textContent = t.ledger;
   el('tab-tasks').textContent = t.tasks;
   el('tab-state').textContent = t.state;
-  el('limit-note').textContent = t.limit;
+  el('limit-summary').textContent = t.limit;
+  el('limit-body').textContent = t.limitMore;
+  el('limit-note').setAttribute('aria-label', t.limitOpen);
   el('ledger-title').textContent = t.ledger;
 
   var buttons = document.querySelectorAll('nav button');
@@ -373,7 +424,13 @@
     selectTab('gate');
   }).catch(function () {
     el('conn').textContent = t.disconnected;
-    selectTab('gate');
+    // Not a toast: this is the state of the page, and it stays on screen until the server answers.
+    var host = el('queue-list');
+    host.innerHTML = '';
+    var card = make('div', 'card err');
+    card.appendChild(make('strong', '', t.noServer));
+    card.appendChild(make('div', 'dim', t.staleLink));
+    host.appendChild(card);
   });
 })();
 </script>
