@@ -48,6 +48,11 @@ const OPS = Object.freeze({
   // The checkpoint is a fact about the chain the authority owns: it records how far the chain had
   // got, in a file next to it. The agent cannot write that file and must not pretend to, so it asks.
   checkpoint: { deadlineMs: 2000 },
+  // Clearing the record archives the journal, starts a new chain and names the head it continues
+  // from. All three belong to whoever holds the chain, and they are one op because they are one
+  // decision: an agent that could ask for any of them alone could leave the authority believing in
+  // a chain the file no longer holds.
+  'clear-state': { deadlineMs: 5000 },
   review: { deadlineMs: 5000 },
   scan: { deadlineMs: 5000 },
   'kill-switch': { deadlineMs: 5000 },

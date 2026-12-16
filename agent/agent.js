@@ -144,7 +144,10 @@ function createAgent(opts) {
       // The stores and the transaction the agent would have given a daemon, so an authority built
       // in this process is wired the same way: a kernel without its transaction has no rollback,
       // and a test about a failed commit would be testing a kernel the product never builds.
-      stateTransaction, grantsStore, approvalsStore, nonceStore, journal
+      stateTransaction, grantsStore, approvalsStore, nonceStore, journal,
+      // Archiving the journal is a file operation on this workspace. The authority performs it; a
+      // factory-built authority needs the same way to do it that bin/horusd binds.
+      rotateJournal: () => rotateLedger(workspace)
     })
     : null;
   const authorityConnection = options.authority || builtAuthority
@@ -920,37 +923,24 @@ function createAgent(opts) {
         return { ok: false, code: 'REFUSED', reason: 'the user refused' };
       }
     }
-    let rotatedFiles = { archivedTo: null, previousHead: null, events: 0 };
-    if (state) {
-      rotatedFiles = rotateLedger(workspace);
-    }
-    // The first event of the new chain names what it continues from. It is written through a fresh
-    // ledger over the rotated file, so it is hashed and chained exactly like every other event.
-    const freshJournal = createJournal({ file: state.ledger, lock: state.ledgerLock });
-    const freshLedger = createLedger({ journal: freshJournal, now: options.now });
-    const cleared = freshLedger.append({
-      type: 'state.cleared',
-      actor: 'user:' + userId,
-      data: {
-        archivedTo: rotatedFiles.archivedTo,
-        previousHead: rotatedFiles.previousHead,
-        previousEvents: rotatedFiles.events,
-        riskLevel: assessment.level,
-        approvalKind: approval && typeof approval.ask === 'function' ? 'EXPLICIT' : 'NONE',
-        approvedBy: approval && typeof approval.ask === 'function' ? { kind: 'human', userId } : null
-      }
+    // The record is the authority's, so the clear is the authority's operation: it archives the
+    // journal, resets the chain it holds, and writes the first event of the new one naming the head
+    // it continues from. An agent that rotated the file itself would leave a running authority
+    // believing in a chain the file no longer holds, and the next append it made would carry an old
+    // sequence number into a new file.
+    const cleared = await horus.authority.clearState({
+      riskLevel: assessment.level,
+      approvalKind: approval && typeof approval.ask === 'function' ? 'EXPLICIT' : 'NONE',
+      approvedBy: approval && typeof approval.ask === 'function' ? { kind: 'human', userId } : null
     });
     rotated = true;
-    return {
-      ok: true,
-      status: 'CLEARED',
-      archivedTo: rotatedFiles.archivedTo,
-      previousHead: rotatedFiles.previousHead,
-      previousEvents: rotatedFiles.events,
-      firstEvent: cleared,
+    return Object.assign({}, cleared, {
       riskLevel: assessment.level,
-      note: 'the in-memory ledger still holds the archived events; build a new agent to read the new chain'
-    };
+      approvalKind: approval && typeof approval.ask === 'function' ? 'EXPLICIT' : 'NONE',
+      approvedBy: approval && typeof approval.ask === 'function' ? { kind: 'human', userId } : null,
+      firstEvent: cleared.event || null,
+      previousEvents: cleared.previousLength
+    });
   }
 
   return {

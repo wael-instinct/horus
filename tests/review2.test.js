@@ -38,7 +38,7 @@ module.exports = [
     fn: async () => {
       const ws = tempWorkspace('keys');
       const agent = createAgent(Object.assign({
-authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),         userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
+authorityFactory: (registry, keys, stores) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint, rotateJournal: stores.rotateJournal, journal: stores.journal }),         userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
       }, humanKeyOptions()));
       a.equal(agent.kernelKeys, undefined, 'no key object on the agent: ' + JSON.stringify(Object.keys(agent).filter((k) => /key/i.test(k))));
       const info = agent.kernelKeyInfo;
@@ -212,7 +212,7 @@ authorityFactory: (registry, keys) => require('../src/local-authority').createLo
     fn: async () => {
       const ws = tempWorkspace('gate-index');
       const agent = createAgent(Object.assign({
-authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),         userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null, lang: 'en'
+authorityFactory: (registry, keys, stores) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint, rotateJournal: stores.rotateJournal, journal: stores.journal }),         userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null, lang: 'en'
       }, humanKeyOptions()));
       const item = agent.queue.add({
         runId: 'run-two', capability: null, lang: 'en', request: 'send two messages',

@@ -60,6 +60,9 @@ function createAuthorityLedger(opts) {
     // The checkpoint file sits beside the chain, which the authority owns. Asking is the only way
     // the agent can have one without a second writer in the authority's state directory.
     checkpoint: () => options.client.callOrThrow('checkpoint', {}).then((reply) => reply.checkpoint),
+    // Archiving the journal, starting a new chain and naming the head it continues from is one
+    // operation on the authority. The agent asks for the clear; it does not rotate anything itself.
+    clearState: (input) => options.client.callOrThrow('clear-state', input || {}),
     // A synchronous length is not available over a socket. This getter exists so a call site that
     // still reads it fails loudly here instead of silently reading zero.
     get length() {

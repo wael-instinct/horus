@@ -453,7 +453,10 @@ function createAgent(opts) {
       // The stores and the transaction the agent would have given a daemon, so an authority built
       // in this process is wired the same way: a kernel without its transaction has no rollback,
       // and a test about a failed commit would be testing a kernel the product never builds.
-      stateTransaction, grantsStore, approvalsStore, nonceStore, journal
+      stateTransaction, grantsStore, approvalsStore, nonceStore, journal,
+      // Archiving the journal is a file operation on this workspace. The authority performs it; a
+      // factory-built authority needs the same way to do it that bin/horusd binds.
+      rotateJournal: () => rotateLedger(workspace)
     })
     : null;
   const authorityConnection = options.authority || builtAuthority
@@ -1229,37 +1232,24 @@ function createAgent(opts) {
         return { ok: false, code: 'REFUSED', reason: 'the user refused' };
       }
     }
-    let rotatedFiles = { archivedTo: null, previousHead: null, events: 0 };
-    if (state) {
-      rotatedFiles = rotateLedger(workspace);
-    }
-    // The first event of the new chain names what it continues from. It is written through a fresh
-    // ledger over the rotated file, so it is hashed and chained exactly like every other event.
-    const freshJournal = createJournal({ file: state.ledger, lock: state.ledgerLock });
-    const freshLedger = createLedger({ journal: freshJournal, now: options.now });
-    const cleared = freshLedger.append({
-      type: 'state.cleared',
-      actor: 'user:' + userId,
-      data: {
-        archivedTo: rotatedFiles.archivedTo,
-        previousHead: rotatedFiles.previousHead,
-        previousEvents: rotatedFiles.events,
-        riskLevel: assessment.level,
-        approvalKind: approval && typeof approval.ask === 'function' ? 'EXPLICIT' : 'NONE',
-        approvedBy: approval && typeof approval.ask === 'function' ? { kind: 'human', userId } : null
-      }
+    // The record is the authority's, so the clear is the authority's operation: it archives the
+    // journal, resets the chain it holds, and writes the first event of the new one naming the head
+    // it continues from. An agent that rotated the file itself would leave a running authority
+    // believing in a chain the file no longer holds, and the next append it made would carry an old
+    // sequence number into a new file.
+    const cleared = await horus.authority.clearState({
+      riskLevel: assessment.level,
+      approvalKind: approval && typeof approval.ask === 'function' ? 'EXPLICIT' : 'NONE',
+      approvedBy: approval && typeof approval.ask === 'function' ? { kind: 'human', userId } : null
     });
     rotated = true;
-    return {
-      ok: true,
-      status: 'CLEARED',
-      archivedTo: rotatedFiles.archivedTo,
-      previousHead: rotatedFiles.previousHead,
-      previousEvents: rotatedFiles.events,
-      firstEvent: cleared,
+    return Object.assign({}, cleared, {
       riskLevel: assessment.level,
-      note: 'the in-memory ledger still holds the archived events; build a new agent to read the new chain'
-    };
+      approvalKind: approval && typeof approval.ask === 'function' ? 'EXPLICIT' : 'NONE',
+      approvedBy: approval && typeof approval.ask === 'function' ? { kind: 'human', userId } : null,
+      firstEvent: cleared.event || null,
+      previousEvents: cleared.previousLength
+    });
   }
 
   return {
@@ -1335,7 +1325,8 @@ function createLocalAuthority(opts) {
     stateTransaction: options.stateTransaction || null,
     nonceStore: options.nonceStore || null,
     humanPublicKeyPem: options.humanPublicKeyPem || null,
-    humanKeyFingerprint: options.humanKeyFingerprint || null
+    humanKeyFingerprint: options.humanKeyFingerprint || null,
+    rotateJournal: options.rotateJournal || null
   });
   return createAuthorityFacade({ kernel, aocs: createAocs({ ledger, kernel, now }), ledger });
 }
@@ -3595,9 +3586,27 @@ function createLedger(opts) {
     return journal ? journal.readAll() : events.slice();
   }
 
-  const reconciled = reconcile();
+  let reconciled = reconcile();
+
+  // The journal underneath has been rotated: this drops what was loaded from it and starts again at
+  // sequence 1. It is deliberately not "clear": it does not touch the file, it does not archive, and
+  // it says nothing to the chain. Only the authority calls it, from the one operation that does all
+  // three (see clearState in src/kernel.js).
+  function reset() {
+    const previous = { head: lastHash, length: events.length, seq };
+    events = [];
+    lastHash = GENESIS;
+    seq = 0;
+    locked = null;
+    loadFailure = null;
+    sinceCheckpoint = 0;
+    lastCheckpoint = null;
+    reconciled = { ok: true, kept: 0 };
+    return previous;
+  }
 
   return {
+    reset,
     append, list, head, verifyChain, verify, allEvents, spill, checkpoint, close, reconcile: () => reconciled,
     checkpointStatus: () => ({ every: checkpointEvery, since: sinceCheckpoint, last: lastCheckpoint, failures: checkpointFailures.slice() }),
     get lastCheckpoint() { return lastCheckpoint; },
@@ -7367,6 +7376,63 @@ function createAuthorityKernel(opts) {
     });
   }
 
+  // The one operation that clears the record, and it is the authority's: it archives the journal,
+  // starts a new chain, and names the head it continues from. The three steps are not separable on
+  // purpose - a caller that could archive without resetting, or reset without archiving, would leave
+  // an authority believing in a chain the file no longer holds, which is exactly the state this
+  // operation exists to make impossible.
+  //
+  // `rotate` is the host's, because the core owns no filesystem: it archives the journal and leaves
+  // an empty one in its place, and it returns what it did.
+  function clearState(input) {
+    const req = input || {};
+    const rotate = typeof req.rotate === 'function' ? req.rotate : (options.rotateJournal || null);
+    if (typeof rotate !== 'function') {
+      throw new Error('CLEAR_NO_ROTATION: the authority was not given a way to archive its journal');
+    }
+    if (typeof ledger.reset !== 'function') {
+      throw new Error('CLEAR_UNSUPPORTED: this ledger cannot be reset');
+    }
+    const before = { head: ledger.head().hash, length: ledger.length };
+    const rotated = rotate() || {};
+    const previous = ledger.reset();
+    // Everything the kernel derived from the chain that is now archived: a capsule minted before
+    // the clear is not evidence for anything after it, and neither is a revocation, an approval or
+    // a standing grant's spend count.
+    issuedCapsules.clear();
+    revocations.clear();
+    approvals.clear();
+    policyGrants.clear();
+    standingGrants.clear();
+    standingUses.clear();
+    assessmentRefs.clear();
+    usedNonces.clear();
+    const event = ledger.append({
+      type: 'state.cleared',
+      taskId: null,
+      actor: 'user:' + userId,
+      data: {
+        archivedTo: rotated.archivedTo || null,
+        previousHead: previous.head || before.head,
+        previousLength: previous.length,
+        archivedCheckpoint: rotated.archivedCheckpoint || null,
+        // What the gate that allowed this clear decided. The agent asked the person; the authority
+        // records the answer on the chain it is starting, so the reason survives the clear.
+        riskLevel: req.riskLevel || null,
+        approvalKind: req.approvalKind || null,
+        approvedBy: req.approvedBy || null
+      }
+    });
+    return {
+      ok: true,
+      status: 'CLEARED',
+      archivedTo: rotated.archivedTo || null,
+      previousHead: previous.head || before.head,
+      previousLength: previous.length,
+      event: { seq: event.seq, hash: event.hash }
+    };
+  }
+
   function revoke(capsuleId, input) {
     const req = input || {};
     // No default: an absent statement is a refusal, not the owner.
@@ -7571,6 +7637,7 @@ function createAuthorityKernel(opts) {
     attest,
     // read-only views for the UI and tests
     listApprovals: () => Array.from(approvals.values()),
+    clearState,
     getCapsule: (id) => issuedCapsules.get(id) || null,
     listRevocations: () => Array.from(revocations.values())
   };
@@ -7721,6 +7788,7 @@ function inProcess(kernel, aocs, ledger) {
     revoke: call('revoke'),
     // The chain is the authority's, so its checkpoint is too: this asks, it does not write.
     checkpoint: async () => kernel.checkpoint(),
+    clearState: (input) => kernel.clearState(input),
     // AOCS, in the same shape over either side: a review is a question to whoever holds the chain
     // and the agent states.
     aocs: aocs || null,
@@ -7784,6 +7852,7 @@ function overSocket(client, facts) {
     listApprovals: async () => (await client.callOrThrow('approvals', {})).approvals,
     getCapsule: async (capsuleId) => (await client.callOrThrow('capsule', { capsuleId })).capsule,
     checkpoint: async () => (await client.callOrThrow('checkpoint', {})).checkpoint,
+    clearState: (input) => client.callOrThrow('clear-state', input || {}),
     revoke: (capsuleId, input) => client.callOrThrow('revoke', Object.assign({}, input || {}, { capsuleId })),
     kernel: null
   };
@@ -8588,6 +8657,9 @@ function createAuthorityLedger(opts) {
     // The checkpoint file sits beside the chain, which the authority owns. Asking is the only way
     // the agent can have one without a second writer in the authority's state directory.
     checkpoint: () => options.client.callOrThrow('checkpoint', {}).then((reply) => reply.checkpoint),
+    // Archiving the journal, starting a new chain and naming the head it continues from is one
+    // operation on the authority. The agent asks for the clear; it does not rotate anything itself.
+    clearState: (input) => options.client.callOrThrow('clear-state', input || {}),
     // A synchronous length is not available over a socket. This getter exists so a call site that
     // still reads it fails loudly here instead of silently reading zero.
     get length() {

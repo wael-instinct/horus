@@ -955,6 +955,13 @@ module.exports = [
       const verdict = (await fresh.horus.ledger.verify());
       a.equal(verdict.ok, true, 'the new chain verifies: ' + JSON.stringify({ ok: verdict.ok, reason: verdict.reason }));
       a.ok((await fresh.horus.ledger.list()).some((e) => e.type === 'state.cleared'), 'and it holds the state.cleared event');
+
+      // The clear is the authority's, so a second process on the workspace reads exactly what the
+      // authority believes: same head, same length, and a chain that verifies.
+      const fromCaller = (await agent.horus.ledger.verify());
+      a.equal(verdict.head, fromCaller.head, 'a second process reads the same head the caller does');
+      a.equal(verdict.length, fromCaller.length, 'and the same length');
+      a.equal(fromCaller.ok, true, 'and the chain the caller reads verifies');
     }
   },
   {

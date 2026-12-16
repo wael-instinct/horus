@@ -316,6 +316,8 @@ Two gaps closed, and nothing else this round. A grant you give once still holds 
 
 A file, an atomic rename for a whole-file rewrite, one appended line for a ledger event, and a lock made of a directory because `mkdir` is atomic. No database, no service, no dependency. `--workspace` moves the workspace and the state moves with it.
 
+There are two records now, and they are not the same kind of thing. The authority's chain (`state/ledger.jsonl`) is the record of what was decided and allowed, and only the authority process writes it: the agent appends and reads through the socket, and it cannot archive it, checkpoint it or clear it on its own. The agent keeps what it needs to carry on working between runs and what the authority has no business knowing: `state/schedule.json` for the tasks and when they run, `state/queue.json` for the gated steps waiting on a person, `state/clock.json` for the highest time the workspace has seen, and the run exports under `runs/`. Those are the agent's own notes, not authority, and nothing in them can authorize anything.
+
 ```bash
 ./horus state
 ```

@@ -33,7 +33,8 @@ function createLocalAuthority(opts) {
     stateTransaction: options.stateTransaction || null,
     nonceStore: options.nonceStore || null,
     humanPublicKeyPem: options.humanPublicKeyPem || null,
-    humanKeyFingerprint: options.humanKeyFingerprint || null
+    humanKeyFingerprint: options.humanKeyFingerprint || null,
+    rotateJournal: options.rotateJournal || null
   });
   return createAuthorityFacade({ kernel, aocs: createAocs({ ledger, kernel, now }), ledger });
 }

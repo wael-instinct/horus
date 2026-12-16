@@ -25,7 +25,7 @@ function makeAgent(extra) {
   const workspace = extra && extra.workspace ? extra.workspace : tempWorkspace();
   const lines = [];
   const agent = createAgent(Object.assign({
-authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),     userId: 'user-wael',
+authorityFactory: (registry, keys, stores) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint, rotateJournal: stores.rotateJournal, journal: stores.journal }),     userId: 'user-wael',
     workspace,
     out: (line) => lines.push(String(line)),
     env: {},

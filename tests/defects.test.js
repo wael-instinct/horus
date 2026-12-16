@@ -21,7 +21,7 @@ const tempWorkspace = require('./tmp').tempWorkspace;
 function makeAgent(extra) {
   const lines = [];
   const agent = createAgent(Object.assign({
-authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),     userId: 'user-wael',
+authorityFactory: (registry, keys, stores) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint, rotateJournal: stores.rotateJournal, journal: stores.journal }),     userId: 'user-wael',
     workspace: tempWorkspace(),
     out: (line) => lines.push(String(line)),
     approval: createScriptedApproval({ answers: ['y', 'y', 'y'] }),
@@ -70,6 +70,15 @@ module.exports = [
       const freshChain = fresh.agent.horus.ledger.verifyChain();
       a.ok(freshChain.ok, 'the new chain verifies');
       a.ok(freshChain.length < before.length, 'the live chain really did start again');
+
+      // 2b. and the clear is visible over the socket: the process that asked for it and a second
+      // process on the same workspace read the same chain, head and length, from the authority. A
+      // clear that only the caller could see would be an authority and a file disagreeing again.
+      const fromCaller = (await h.agent.horus.ledger.verify());
+      const fromFresh = (await fresh.agent.horus.ledger.verify());
+      a.equal(fromFresh.head, fromCaller.head, 'a second process reads the same head the caller does');
+      a.equal(fromFresh.length, fromCaller.length, 'and the same length');
+      a.equal(fromCaller.ok, true, 'and the chain it reads verifies');
 
       // 3. a caller who is not the owner is refused, and nothing is archived
       const other = await fresh.agent.clearState({ authority: { kind: 'human', userId: 'someone-else' } });

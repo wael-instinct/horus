@@ -449,9 +449,27 @@ function createLedger(opts) {
     return journal ? journal.readAll() : events.slice();
   }
 
-  const reconciled = reconcile();
+  let reconciled = reconcile();
+
+  // The journal underneath has been rotated: this drops what was loaded from it and starts again at
+  // sequence 1. It is deliberately not "clear": it does not touch the file, it does not archive, and
+  // it says nothing to the chain. Only the authority calls it, from the one operation that does all
+  // three (see clearState in src/kernel.js).
+  function reset() {
+    const previous = { head: lastHash, length: events.length, seq };
+    events = [];
+    lastHash = GENESIS;
+    seq = 0;
+    locked = null;
+    loadFailure = null;
+    sinceCheckpoint = 0;
+    lastCheckpoint = null;
+    reconciled = { ok: true, kept: 0 };
+    return previous;
+  }
 
   return {
+    reset,
     append, list, head, verifyChain, verify, allEvents, spill, checkpoint, close, reconcile: () => reconciled,
     checkpointStatus: () => ({ every: checkpointEvery, since: sinceCheckpoint, last: lastCheckpoint, failures: checkpointFailures.slice() }),
     get lastCheckpoint() { return lastCheckpoint; },

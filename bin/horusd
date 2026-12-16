@@ -14,7 +14,7 @@ const path = require('path');
 const fs = require('fs');
 const { createAuthorityServer } = require('../authority/server');
 
-const { createJournal, createGrantStore, createApprovalStore, createNonceStore, statePaths } = require('../agent/persistence');
+const { createJournal, createGrantStore, createApprovalStore, createNonceStore, rotateLedger, statePaths } = require('../agent/persistence');
 const { buildTools } = require('../agent/tools');
 const port = require('../src/crypto-port');
 
@@ -76,7 +76,10 @@ async function main(argv) {
     journal: createJournal({ file: paths.ledger, lock: paths.ledgerLock }),
     grantsStore: createGrantStore({ file: paths.grants, lock: paths.stateLock }),
     approvalsStore: createApprovalStore({ file: paths.approvals, lock: paths.stateLock }),
-    nonceStore: createNonceStore({ file: paths.nonces, lock: paths.stateLock })
+    nonceStore: createNonceStore({ file: paths.nonces, lock: paths.stateLock }),
+    // Archiving the journal is a file operation on this workspace, so it is bound here rather than
+    // in the core: the authority performs it, the agent only asks for the clear.
+    rotateJournal: () => rotateLedger(workspace)
   });
 
   const listening = await server.start();

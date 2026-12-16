@@ -46,6 +46,7 @@ function inProcess(kernel, aocs, ledger) {
     revoke: call('revoke'),
     // The chain is the authority's, so its checkpoint is too: this asks, it does not write.
     checkpoint: async () => kernel.checkpoint(),
+    clearState: (input) => kernel.clearState(input),
     // AOCS, in the same shape over either side: a review is a question to whoever holds the chain
     // and the agent states.
     aocs: aocs || null,
@@ -109,6 +110,7 @@ function overSocket(client, facts) {
     listApprovals: async () => (await client.callOrThrow('approvals', {})).approvals,
     getCapsule: async (capsuleId) => (await client.callOrThrow('capsule', { capsuleId })).capsule,
     checkpoint: async () => (await client.callOrThrow('checkpoint', {})).checkpoint,
+    clearState: (input) => client.callOrThrow('clear-state', input || {}),
     revoke: (capsuleId, input) => client.callOrThrow('revoke', Object.assign({}, input || {}, { capsuleId })),
     kernel: null
   };

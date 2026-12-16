@@ -1355,6 +1355,63 @@ function createAuthorityKernel(opts) {
     });
   }
 
+  // The one operation that clears the record, and it is the authority's: it archives the journal,
+  // starts a new chain, and names the head it continues from. The three steps are not separable on
+  // purpose - a caller that could archive without resetting, or reset without archiving, would leave
+  // an authority believing in a chain the file no longer holds, which is exactly the state this
+  // operation exists to make impossible.
+  //
+  // `rotate` is the host's, because the core owns no filesystem: it archives the journal and leaves
+  // an empty one in its place, and it returns what it did.
+  function clearState(input) {
+    const req = input || {};
+    const rotate = typeof req.rotate === 'function' ? req.rotate : (options.rotateJournal || null);
+    if (typeof rotate !== 'function') {
+      throw new Error('CLEAR_NO_ROTATION: the authority was not given a way to archive its journal');
+    }
+    if (typeof ledger.reset !== 'function') {
+      throw new Error('CLEAR_UNSUPPORTED: this ledger cannot be reset');
+    }
+    const before = { head: ledger.head().hash, length: ledger.length };
+    const rotated = rotate() || {};
+    const previous = ledger.reset();
+    // Everything the kernel derived from the chain that is now archived: a capsule minted before
+    // the clear is not evidence for anything after it, and neither is a revocation, an approval or
+    // a standing grant's spend count.
+    issuedCapsules.clear();
+    revocations.clear();
+    approvals.clear();
+    policyGrants.clear();
+    standingGrants.clear();
+    standingUses.clear();
+    assessmentRefs.clear();
+    usedNonces.clear();
+    const event = ledger.append({
+      type: 'state.cleared',
+      taskId: null,
+      actor: 'user:' + userId,
+      data: {
+        archivedTo: rotated.archivedTo || null,
+        previousHead: previous.head || before.head,
+        previousLength: previous.length,
+        archivedCheckpoint: rotated.archivedCheckpoint || null,
+        // What the gate that allowed this clear decided. The agent asked the person; the authority
+        // records the answer on the chain it is starting, so the reason survives the clear.
+        riskLevel: req.riskLevel || null,
+        approvalKind: req.approvalKind || null,
+        approvedBy: req.approvedBy || null
+      }
+    });
+    return {
+      ok: true,
+      status: 'CLEARED',
+      archivedTo: rotated.archivedTo || null,
+      previousHead: previous.head || before.head,
+      previousLength: previous.length,
+      event: { seq: event.seq, hash: event.hash }
+    };
+  }
+
   function revoke(capsuleId, input) {
     const req = input || {};
     // No default: an absent statement is a refusal, not the owner.
@@ -1559,6 +1616,7 @@ function createAuthorityKernel(opts) {
     attest,
     // read-only views for the UI and tests
     listApprovals: () => Array.from(approvals.values()),
+    clearState,
     getCapsule: (id) => issuedCapsules.get(id) || null,
     listRevocations: () => Array.from(revocations.values())
   };

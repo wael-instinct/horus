@@ -162,6 +162,17 @@ function createAuthorityServer(opts) {
       }
       return { events: ledger.list().slice(from), verdict };
     },
+    'clear-state': (req) => kernel.clearState({
+      riskLevel: req.riskLevel || null,
+      approvalKind: req.approvalKind || null,
+      approvedBy: req.approvedBy || null,
+      rotate: () => {
+        if (typeof options.rotateJournal !== 'function') {
+          throw new Error('CLEAR_NO_ROTATION: this authority was not given a way to archive its journal');
+        }
+        return options.rotateJournal();
+      }
+    }),
     checkpoint: () => {
       if (typeof ledger.checkpoint !== 'function') {
         throw new Error('CHECKPOINT_UNAVAILABLE: this authority has no checkpoint to write');
