@@ -213,7 +213,7 @@ module.exports = [
     }
   },
   {
-    name: 'BROWSER - a grant survives a reload and covers a gated step without asking again',
+    name: 'BROWSER - a grant covers a gated step without asking again, inside one load, and nothing survives a reload',
     fn: async () => {
       const storage = makeLocalStorage();
       // The dialog would answer "no" to everything: if the grant did not cover the send, nothing
@@ -231,25 +231,29 @@ module.exports = [
       });
       a.equal((await first.agent.horus.authority.listStandingGrants()).length, 1, 'the grant exists');
 
-      // A new page over the same storage: this is the reload.
-      const second = browserAgent({ storage, answers: ['n'] });
-      const grants = await second.agent.horus.authority.listStandingGrants();
-      a.equal(grants.length, 1, 'the grant is still there after the reload');
-      a.equal(grants[0].id, 'page-summary');
-      a.ok(second.agent.horus.ledger.verifyChain().ok, 'and the chain came with it');
-
-      const result = await second.agent.run({
+      // The claim the page can honestly make: inside one load, a signed grant covers the gate.
+      const result = await first.agent.run({
         request: 'search for AI agent governance, write a report and email it to demo@example.com',
         lang: 'en',
         authority: AUTHORITY,
         unattended: true,
         capability: 'page-summary'
       });
-      a.equal(result.status, 'COMPLETED', 'the unattended run completed under the grant: ' + second.text());
-      a.ok(/covered by a standing grant/.test(second.text()), 'and it said which grant covered the send: ' + second.text());
-      const executed = (await second.agent.horus.ledger.list()).filter((event) => event.type === 'tool.executed').map((event) => event.data.action);
+      a.equal(result.status, 'COMPLETED', 'the unattended run completed under the grant: ' + first.text());
+      a.ok(/covered by a standing grant/.test(first.text()), 'and it said which grant covered the send: ' + first.text());
+      const executed = (await first.agent.horus.ledger.list()).filter((event) => event.type === 'tool.executed').map((event) => event.data.action);
       a.equal(executed.join(','), 'web.search,files.write,email.send', 'the covered send ran without asking the dialog');
-      a.equal(second.agent.listQueue().length, 0, 'nothing was left waiting');
+      a.equal(first.agent.listQueue().length, 0, 'nothing was left waiting');
+
+      // The other half of the same claim, and the reason the demo key is not persisted: a reload is
+      // a new page with a new demo key, so the grant that key signed is gone with it. A private key
+      // in localStorage would be a bad thing to teach by example, and the page says so.
+      const second = browserAgent({ storage, answers: ['n'] });
+      const grants = await second.agent.horus.authority.listStandingGrants();
+      a.equal(grants.length, 0, 'a reload starts with no grant: the demo key died with the tab');
+      // And the page says so itself, in both languages, next to the demo notice.
+      a.ok(/Nothing survives a reload/.test(second.page.html), 'the page says nothing survives a reload, in English');
+      a.ok(/بتفضل بعد إعادة تحميل الصفحة/.test(second.page.html), 'and says it in Arabic too');
     }
   },
   {

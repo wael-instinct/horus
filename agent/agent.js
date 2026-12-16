@@ -150,6 +150,9 @@ function createAgent(opts) {
         stateDir: state ? state.dir : storage.resolve(workspace, 'state'),
         now: options.now,
         humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
+        // The authority judges for a user. It has to be the same one this agent acts for, or every
+        // statement is refused as STATEMENT_WRONG_USER.
+        userId,
         spawn: options.spawnAuthority !== false,
         deadlineMs: options.authorityDeadlineMs
       }));

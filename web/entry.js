@@ -68,7 +68,10 @@ function createBrowserAgent(opts) {
   const search = options.search || createSearch({ env, provider: options.searchProvider || 'offline' });
   const mailer = options.mailer || createMailer({ env });
   const authority = options.authority || createDemoAuthority({
-    workspace: options.workspace || '/workspace', human, userId: options.userId, search, mailer
+    // humanKey, not human: createDemoAuthority reads the key under that name, and passing it under
+    // the other one made a second demo key, so the page signed as one human while its own authority
+    // verified against another. Every gated step was refused with STATEMENT_BAD_SIGNATURE.
+    workspace: options.workspace || '/workspace', humanKey: human, userId: options.userId, search, mailer
   });
   return createAgent({
     authority,

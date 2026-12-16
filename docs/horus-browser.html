@@ -96,8 +96,8 @@
   </header>
 
   <section class="card demo-notice" id="demo-notice">
-    <p data-i18n="demo_notice_ar">ده عرض تجريبي في المتصفح. السلطة (الـ kernel) شغالة جوه الصفحة دي بمفتاح بيتولّد هنا وبيموت مع التاب، مش في عملية منفصلة زي النسخة الحقيقية. مفيش بريد بيتبعت فعلاً، ومفيش ملفات بتتكتب على جهازك.</p>
-    <p data-i18n="demo_notice_en">This is a browser demo. The authority (the kernel) runs inside this page with a key generated here and gone when the tab closes, not in a separate process like the real build. No mail is really sent and nothing is written to your device.</p>
+    <p data-i18n="demo_notice_ar">ده عرض تجريبي في المتصفح. السلطة (الـ kernel) شغالة جوه الصفحة دي بمفتاح بيتولّد هنا وبيموت مع التاب، مش في عملية منفصلة زي النسخة الحقيقية. مفيش بريد بيتبعت فعلاً، ومفيش ملفات بتتكتب على جهازك. ومفيش حاجة بتفضل بعد إعادة تحميل الصفحة: المفتاح وكل حاجة اتوقّعت بيه بيروحوا معاها.</p>
+    <p data-i18n="demo_notice_en">This is a browser demo. The authority (the kernel) runs inside this page with a key generated here and gone when the tab closes, not in a separate process like the real build. No mail is really sent and nothing is written to your device. Nothing survives a reload either: the key, and everything signed with it, goes with the tab.</p>
   </section>
 
   <section class="card">
@@ -271,7 +271,10 @@ function createBrowserAgent(opts) {
   const search = options.search || createSearch({ env, provider: options.searchProvider || 'offline' });
   const mailer = options.mailer || createMailer({ env });
   const authority = options.authority || createDemoAuthority({
-    workspace: options.workspace || '/workspace', human, userId: options.userId, search, mailer
+    // humanKey, not human: createDemoAuthority reads the key under that name, and passing it under
+    // the other one made a second demo key, so the page signed as one human while its own authority
+    // verified against another. Every gated step was refused with STATEMENT_BAD_SIGNATURE.
+    workspace: options.workspace || '/workspace', humanKey: human, userId: options.userId, search, mailer
   });
   return createAgent({
     authority,
@@ -456,6 +459,9 @@ function createAgent(opts) {
         stateDir: state ? state.dir : storage.resolve(workspace, 'state'),
         now: options.now,
         humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
+        // The authority judges for a user. It has to be the same one this agent acts for, or every
+        // statement is refused as STATEMENT_WRONG_USER.
+        userId,
         spawn: options.spawnAuthority !== false,
         deadlineMs: options.authorityDeadlineMs
       }));
@@ -9623,7 +9629,7 @@ module.exports = { checkParamScope };
       title: 'HORUS v0.7 — نسخة المتصفح',
       description: 'نفس نواة HORUS، شغالة في المتصفح: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.',
       h1_suffix: 'نسخة المتصفح',
-      demo_notice_ar: 'ده عرض تجريبي في المتصفح. السلطة (الـ kernel) شغالة جوه الصفحة دي بمفتاح بيتولّد هنا وبيموت مع التاب، مش في عملية منفصلة زي النسخة الحقيقية. مفيش بريد بيتبعت فعلاً، ومفيش ملفات بتتكتب على جهازك.',
+      demo_notice_ar: 'ده عرض تجريبي في المتصفح. السلطة (الـ kernel) شغالة جوه الصفحة دي بمفتاح بيتولّد هنا وبيموت مع التاب، مش في عملية منفصلة زي النسخة الحقيقية. مفيش بريد بيتبعت فعلاً، ومفيش ملفات بتتكتب على جهازك. ومفيش حاجة بتفضل بعد إعادة تحميل الصفحة: المفتاح وكل حاجة اتوقّعت بيه بيروحوا معاها.',
       demo_notice_en: '',
       sub: 'نفس النواة اللي بتشتغل في الطرفية، بس في صفحة: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.',
       badge_core: 'النواة:', badge_core_v: 'src/ زي ما هي',
@@ -9686,7 +9692,7 @@ module.exports = { checkParamScope };
       description: 'The same HORUS kernel running in a page: a plan, an approval gate, execution, and a hash-chained ledger. No external service.',
       h1_suffix: 'browser build',
       demo_notice_ar: '',
-      demo_notice_en: 'This is a browser demo. The authority (the kernel) runs inside this page with a key generated here and gone when the tab closes, not in a separate process like the real build. No mail is really sent and nothing is written to your device.',
+      demo_notice_en: 'This is a browser demo. The authority (the kernel) runs inside this page with a key generated here and gone when the tab closes, not in a separate process like the real build. No mail is really sent and nothing is written to your device. Nothing survives a reload either: the key, and everything signed with it, goes with the tab.',
       sub: 'The same core the terminal runs, in a page: a plan, an approval gate, execution, and a hash-chained ledger. No external service.',
       badge_core: 'kernel:', badge_core_v: 'src/ as is',
       badge_sig: 'signature:', badge_store: 'storage:', badge_planner: 'planner:', badge_planner_v: 'scripted',

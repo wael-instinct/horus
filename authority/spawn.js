@@ -85,7 +85,8 @@ function ensureAuthority(opts) {
     // No pipes: a pipe the parent holds open is a handle that keeps the command alive after its
     // work is done, and this child is meant to be invisible. Readiness is the socket file, not a
     // line on stdout, which is also what a daemon the user started themselves gives us.
-    child = spawn(process.execPath, [daemon, '--workspace', workspace, '--state', stateDir, '--socket', socketPath], {
+    child = spawn(process.execPath, [daemon, '--workspace', workspace, '--state', stateDir, '--socket', socketPath,
+      '--user', String(options.userId || 'user-wael')], {
       stdio: 'ignore',
       env: Object.assign({}, process.env, options.env || {})
     });

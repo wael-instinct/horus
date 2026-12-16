@@ -67,6 +67,9 @@ async function main(argv) {
     stateDir: state,
     socketPath,
     keys,
+    // The user this authority judges for. The agent that started it passes the same one, so a
+    // statement built for that user verifies instead of being refused as STATEMENT_WRONG_USER.
+    userId: String(flag(argv, 'user', 'user-wael')),
     humanPublicKeyPem,
     humanKeyFingerprint,
     catalogue: catalogueFor(workspace),
