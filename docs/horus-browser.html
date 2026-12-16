@@ -443,7 +443,10 @@ function createAgent(opts) {
   // tests that are about the kernel's rules) passes a factory. It is a hook, not a fallback: the
   // node build never sets it, and with it unset the agent asks for a daemon and nothing else.
   const builtAuthority = typeof options.authorityFactory === 'function'
-    ? options.authorityFactory(tools.registry)
+    ? options.authorityFactory(tools.registry, {
+      humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
+      humanKeyFingerprint: humanKey ? humanKey.fingerprint : null
+    })
     : null;
   const authorityConnection = options.authority || builtAuthority
     || (options.authorityClient

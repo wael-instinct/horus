@@ -21,7 +21,7 @@ const tempWorkspace = require('./tmp').tempWorkspace;
 function makeAgent(extra) {
   const lines = [];
   const agent = createAgent(Object.assign({
-    userId: 'user-wael',
+authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),     userId: 'user-wael',
     workspace: tempWorkspace(),
     out: (line) => lines.push(String(line)),
     approval: createScriptedApproval({ answers: ['y', 'y', 'y'] }),

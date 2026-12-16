@@ -38,7 +38,7 @@ module.exports = [
     fn: async () => {
       const ws = tempWorkspace('keys');
       const agent = createAgent(Object.assign({
-        userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
+authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),         userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
       }, humanKeyOptions()));
       a.equal(agent.kernelKeys, undefined, 'no key object on the agent: ' + JSON.stringify(Object.keys(agent).filter((k) => /key/i.test(k))));
       const info = agent.kernelKeyInfo;
@@ -70,7 +70,7 @@ module.exports = [
       const ws = tempWorkspace('state-read');
       // A real workspace, so state/ holds the real key file the finding names.
       createAgent(Object.assign({
-        userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
+authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),         userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
       }, humanKeyOptions()));
       const keyFile = path.join(ws, 'state', 'kernel-key.pem');
       a.ok(fs.existsSync(keyFile), 'the key file is there to be read: ' + keyFile);
@@ -201,7 +201,7 @@ module.exports = [
     fn: async () => {
       const ws = tempWorkspace('gate-index');
       const agent = createAgent(Object.assign({
-        userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null, lang: 'en'
+authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),         userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null, lang: 'en'
       }, humanKeyOptions()));
       const item = agent.queue.add({
         runId: 'run-two', capability: null, lang: 'en', request: 'send two messages',

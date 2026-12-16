@@ -35,7 +35,7 @@ function agentWithHuman(dir, passphrase) {
     return { statement: body, signature: signed.signature };
   };
   return createAgent({
-    userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
+authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),     userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
     approval: { ask: async () => true }, signStatement: signer
   });
 }
@@ -102,7 +102,7 @@ module.exports = [
 
       // A second agent on the same workspace: the state a restarted process would have.
       const reopened = createAgent({
-        userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted', approval: { ask: async () => true }
+authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),         userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted', approval: { ask: async () => true }
       });
       let refused = null;
       try {

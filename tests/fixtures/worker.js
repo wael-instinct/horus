@@ -59,7 +59,7 @@ function waitForGo() {
 
 function buildAgent(extra) {
   return createAgent(Object.assign({
-    userId: 'user-wael',
+authorityFactory: (registry, keys) => require('../../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),     userId: 'user-wael',
     workspace,
     out: () => {},
     approval: null,
