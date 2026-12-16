@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const nodeCrypto = require('crypto');
 const a = require('./assert');
+const { humanKeyOptions } = require('./human');
 
 const ROOT = path.join(__dirname, '..');
 const PAGE = path.join(ROOT, 'docs', 'horus-browser.html');
@@ -142,14 +143,14 @@ module.exports = [
       const os = require('os');
       const dir = path.join(os.tmpdir(), 'horus-browser-parity-' + nodeCrypto.randomBytes(4).toString('hex'));
       fs.mkdirSync(dir, { recursive: true });
-      const nodeAgent = createAgent({
+      const nodeAgent = createAgent(Object.assign({
         userId: 'user-browser',
         workspace: dir,
         out: () => {},
         env: {},
         mode: 'scripted',
         approval: { ask: async () => true }
-      });
+      }, humanKeyOptions()));
       await nodeAgent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
       const nodeTypes = nodeAgent.horus.ledger.list().map((event) => event.type).join(',');
       const browserTypes = agent.horus.ledger.list().map((event) => event.type).join(',');

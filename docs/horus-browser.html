@@ -205,6 +205,8 @@ const { createSearch } = require('agent/search.js');
 const { createMailer } = require('agent/mailer.js');
 const { createScriptedPlanner } = require('agent/planner.js');
 const port = require('src/crypto-port.js');
+const { canonical } = require('src/canonical.js');
+const { buildApprovalStatement } = require('src/statement.js');
 const storage = require('agent/storage.js');
 const { RISK_TABLE } = require('src/contracts.js');
 
@@ -212,10 +214,34 @@ const VERSION = '0.7.0';
 
 // The page supplies the approval channel: a dialog that answers the same { ask(view) } shape the
 // terminal prompt answers. No channel means no approval, and no approval means the task waits.
+// The page's demo key. It is generated in the page, it never leaves the page, and it is gone when the
+// tab closes: that is what a demo can honestly claim. Where a real human key lives in a browser is
+// the owner's decision and is not made here, so this only exists when the caller supplies nothing.
+function demoHumanKey() {
+  const pair = port.generateKeyPair();
+  const publicKeyPem = port.publicKeyPem(pair.publicKey);
+  return {
+    publicKeyPem,
+    fingerprint: port.sha256(publicKeyPem).slice(0, 32),
+    privateKey: pair.privateKey
+  };
+}
+
+function demoSigner(human) {
+  return async (fields) => {
+    const body = buildApprovalStatement(Object.assign({ now: new Date() }, fields));
+    return { statement: body, signature: port.sign(canonical(body), human.privateKey) };
+  };
+}
+
 function createBrowserAgent(opts) {
   const options = opts || {};
   const env = options.env || {};
+  const human = options.humanKey || demoHumanKey();
+  const signStatement = options.signStatement || demoSigner(human);
   return createAgent({
+    humanKey: { publicKeyPem: human.publicKeyPem, fingerprint: human.fingerprint },
+    signStatement,
     userId: options.userId || 'user-browser',
     workspace: options.workspace || '/workspace',
     out: options.out || function () {},
@@ -263,7 +289,7 @@ const { createMailer } = require('agent/mailer.js');
 const { createModelClient } = require('agent/model.js');
 const { createQueue } = require('agent/queue.js');
 const { createScriptedPlanner, createModelPlanner } = require('agent/planner.js');
-const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createStateTransaction, rotateLedger } = require('agent/persistence.js');
+const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createStateTransaction, createNonceStore, rotateLedger } = require('agent/persistence.js');
 const { createClockGuard } = require('agent/clock.js');
 const { loadOrCreateKernelKeys } = require('agent/keys-store.js');
 const { createAnchor, checkAnchor } = require('agent/anchor.js');
@@ -287,6 +313,41 @@ const STATUS_GLOSS = {
 function clip(text, max) {
   const value = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim();
   return value.length > max ? value.slice(0, max - 1) + '…' : value;
+}
+
+// The enrolled human key, if this workspace has one. The private half is never read here: the agent
+// process only ever needs the public key to hand to the kernel, and the signing happens wherever the
+// human is (agent/human-key.js, which the CLI wires up).
+// Ask the human's signer for a statement over this exact step. The signer is injected: the CLI wires
+// it to a passphrase prompt, a test wires it to a key it holds. Nothing here can produce a signature
+// on its own, which is the whole point.
+async function statementFor(signStatement, ctx) {
+  if (typeof signStatement !== 'function') {
+    const err = new Error('HUMAN_SIGNATURE_REQUIRED: no human signer is configured, so this approval cannot be granted');
+    err.code = 'HUMAN_SIGNATURE_REQUIRED';
+    throw err;
+  }
+  const signed = await signStatement({
+    userId: ctx.userId,
+    taskId: ctx.taskId,
+    action: ctx.action,
+    riskLevel: ctx.riskLevel,
+    params: ctx.params,
+    policyVersion: ctx.policyVersion
+  });
+  if (!signed || !signed.statement || !signed.signature) {
+    const err = new Error('HUMAN_SIGNATURE_REQUIRED: the signer returned no statement');
+    err.code = 'HUMAN_SIGNATURE_REQUIRED';
+    throw err;
+  }
+  return { statement: Object.assign({}, signed.statement, { signature: signed.signature }) };
+}
+
+function humanKeyFiles(state) {
+  const publicPath = storage.resolve(state.dir, 'human-public.pem');
+  if (!storage.exists(publicPath)) return null;
+  const publicKeyPem = storage.readText(publicPath);
+  return { publicKeyPem, fingerprint: port.sha256(publicKeyPem).slice(0, 32) };
 }
 
 function createAgent(opts) {
@@ -325,8 +386,20 @@ function createAgent(opts) {
   const stateTransaction = options.stateTransaction || (state
     ? createStateTransaction({ lockFile: state.grants + '.lock' })
     : null);
+  // The human's public key and the nonces of the statements it signed. Without a key the kernel
+  // refuses every approval that needs one, which is the point: no key, no approvals.
+  const nonceStore = options.nonceStore || (state
+    ? createNonceStore({ file: state.nonces, lock: state.stateLock, now: options.now })
+    : null);
+  const humanKey = options.humanKey || (state ? humanKeyFiles(state) : null);
+  const signStatement = options.signStatement || null;
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
-  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore, stateTransaction, keys: kernelKeys });
+  const horus = options.horus || createHorus({
+    userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
+    stateTransaction, nonceStore, keys: kernelKeys,
+    humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
+    humanKeyFingerprint: humanKey ? humanKey.fingerprint : null
+  });
   const queue = options.queue || createQueue({
     file: storage.resolve(workspace, 'queue.json'),
     lock: storage.resolve(workspace, 'queue.lock'),
@@ -607,13 +680,23 @@ function createAgent(opts) {
         out(t(ctx.lang, 'refused'));
         return { status: 'REJECTED', taskId: run.taskId, results: [], refusedAction: gate.action };
       }
+      // The human's yes is not enough on its own any more: what grants the approval is a statement
+      // signed with the human key, over the exact params printed above.
+      const signed = await statementFor(signStatement, {
+        userId,
+        taskId: run.taskId,
+        action: gate.action,
+        riskLevel: gate.riskLevel,
+        params: gate.params || (step ? step.params : undefined),
+        policyVersion: horus.kernel.policyVersion
+      });
       const record = horus.kernel.grantApproval({
         taskId: run.taskId,
         action: gate.action,
         riskLevel: gate.riskLevel,
         // The approval names the step it covers, from the plan the human just saw printed above.
         params: gate.params || (step ? step.params : undefined),
-        authority: ctx.authority,
+        statement: signed.statement,
         channel: approvalChannel
       });
       out(t(ctx.lang, 'approved', { id: record.id, channel: approvalChannel }));
@@ -883,15 +966,23 @@ function createAgent(opts) {
       }
       for (const gate of (run.gate || run.missing || [])) {
         const gateStep = steps.find((s) => s.action === gate.action) || null;
+        const signed = await statementFor(signStatement, {
+          userId,
+          taskId: run.taskId,
+          action: gate.action,
+          riskLevel: gate.riskLevel,
+          params: gateStep ? gateStep.params : undefined,
+          policyVersion: horus.kernel.policyVersion
+        });
         const record = horus.kernel.grantApproval({
           taskId: run.taskId,
           action: gate.action,
           riskLevel: gate.riskLevel,
-          authority: req.authority,
           channel: 'queue',
           // The approval is bound to the params that were printed, so a different call cannot run
           // under it and the ledger can be compared with what the person saw.
-          params: gateStep ? gateStep.params : undefined
+          params: gateStep ? gateStep.params : undefined,
+          statement: signed.statement
         });
         out(t(lang, 'approved', { id: record.id, channel: 'queue' }));
       }
@@ -1769,6 +1860,94 @@ const implementation = require('src/adapters/crypto.browser.js');
 module.exports = implementation;
 
   });
+  define("src/canonical.js", function (module, exports, require) {
+'use strict';
+// Canonical JSON + SHA-256. Used for signing and for the ledger hash chain.
+const port = require('src/crypto-port.js');
+
+function canonical(value) {
+  if (value === undefined) return 'null';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
+}
+
+function sha256(text) {
+  return port.sha256(text);
+}
+
+function shortHash(h) {
+  return typeof h === 'string' ? h.slice(0, 12) : '';
+}
+
+module.exports = { canonical, sha256, shortHash };
+
+  });
+  define("src/statement.js", function (module, exports, require) {
+'use strict';
+// The approval statement: one shape, built in one place, so the terminal, the queue and the browser
+// page cannot drift from each other and from what the kernel verifies.
+//
+// The kernel rebuilds this body from the params it was handed and refuses the approval when any field
+// differs (src/kernel.js, verifyStatement). This file is therefore a contract, not a convenience.
+const port = require('src/crypto-port.js');
+const { canonical } = require('src/canonical.js');
+
+// The statement the human signs. The kernel rebuilds the same body from the params it was handed and
+// refuses the approval when any field differs, so this shape is a contract, not a convenience.
+const STATEMENT_FIELDS = ['v', 'userId', 'taskId', 'action', 'riskLevel', 'paramsHash', 'policyVersion', 'nonce', 'issuedAt', 'expiresAt', 'decision'];
+
+function buildStatement(fields) {
+  const f = fields || {};
+  const missing = STATEMENT_FIELDS.filter((name) => f[name] === undefined || f[name] === null || f[name] === '');
+  if (missing.length > 0) throw new Error('STATEMENT_INCOMPLETE: missing ' + missing.join(', '));
+  return {
+    v: 1,
+    userId: String(f.userId),
+    taskId: String(f.taskId),
+    action: String(f.action),
+    riskLevel: String(f.riskLevel),
+    paramsHash: String(f.paramsHash),
+    policyVersion: String(f.policyVersion),
+    nonce: String(f.nonce),
+    issuedAt: String(f.issuedAt),
+    expiresAt: String(f.expiresAt),
+    decision: f.decision === 'deny' ? 'deny' : 'approve'
+  };
+}
+
+function signStatement(statement, privateKey) {
+  return port.sign(canonical(statement), privateKey);
+}
+
+// The statement for one approval, built from what the agent asked for. The hash is computed here,
+// from the same params object the kernel will hash, so the two either agree exactly or the approval
+// is refused.
+function buildApprovalStatement(opts) {
+  const o = opts || {};
+  if (o.params === undefined || o.params === null) throw new Error('STATEMENT_INCOMPLETE: params are required');
+  const at = o.now ? new Date(o.now) : new Date();
+  const ttlMs = Number.isInteger(o.ttlMs) && o.ttlMs > 0 ? o.ttlMs : 5 * 60 * 1000;
+  return buildStatement({
+    v: 1,
+    userId: o.userId,
+    taskId: o.taskId,
+    action: o.action,
+    riskLevel: o.riskLevel,
+    paramsHash: port.sha256(canonical(o.params)),
+    policyVersion: o.policyVersion,
+    nonce: o.nonce || port.randomHex(16),
+    issuedAt: at.toISOString(),
+    expiresAt: new Date(at.getTime() + ttlMs).toISOString(),
+    decision: o.decision || 'approve'
+  });
+}
+
+
+module.exports = { STATEMENT_FIELDS, buildStatement, buildApprovalStatement };
+
+  });
   define("agent/storage.js", function (module, exports, require) {
 'use strict';
 // The storage seam for the agent layer. Tools, the approval queue and the ledger export all go
@@ -1911,7 +2090,10 @@ function createHorus(opts) {
     ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys,
     grantsStore: options.grantsStore || null,
     approvalsStore: options.approvalsStore || null,
-    stateTransaction: options.stateTransaction || null
+    stateTransaction: options.stateTransaction || null,
+    nonceStore: options.nonceStore || null,
+    humanPublicKeyPem: options.humanPublicKeyPem || null,
+    humanKeyFingerprint: options.humanKeyFingerprint || null
   });
   const verification = options.verification || createVerificationEngine({ now });
   const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });
@@ -2606,30 +2788,6 @@ module.exports = {
 };
 
   });
-  define("src/canonical.js", function (module, exports, require) {
-'use strict';
-// Canonical JSON + SHA-256. Used for signing and for the ledger hash chain.
-const port = require('src/crypto-port.js');
-
-function canonical(value) {
-  if (value === undefined) return 'null';
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
-  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
-  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
-}
-
-function sha256(text) {
-  return port.sha256(text);
-}
-
-function shortHash(h) {
-  return typeof h === 'string' ? h.slice(0, 12) : '';
-}
-
-module.exports = { canonical, sha256, shortHash };
-
-  });
   define("agent/tools.js", function (module, exports, require) {
 'use strict';
 // The four tools the agent is allowed to use, each registered with its risk level. Two of them
@@ -3152,6 +3310,7 @@ function statePaths(workspace) {
     schedule: storage.resolve(dir, 'schedule.json'),
     clock: storage.resolve(dir, 'clock.json'),
     anchors: storage.resolve(dir, 'anchors'),
+    nonces: storage.resolve(dir, 'nonces.json'),
     ledgerLock: storage.resolve(dir, 'ledger.lock'),
     stateLock: storage.resolve(dir, 'state.lock')
   };
@@ -3888,6 +4047,74 @@ function createGrantStore(opts) {
   return { file: state.file, load, saveAll, spend, writeUnderLock, lockFile, lockSupport };
 }
 
+// The nonces of signed human statements. A nonce is spent once, ever: the file is what makes that
+// true across a restart, and the lock is what makes it true across two processes.
+function createNonceStore(opts) {
+  const options = opts || {};
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the nonce file',
+    empty: () => ({ version: 1, nonces: [] })
+  });
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'nonces',
+    onBeforeBreak: options.onBeforeBreak,
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs
+  });
+
+  function load() {
+    const parsed = state.read();
+    if (!parsed || !Array.isArray(parsed.nonces)) throw new Error('STATE_CORRUPT: the nonce file has no nonces array');
+    return parsed.nonces;
+  }
+
+  // A nonce expires with the statement it belongs to, so an expired entry is dropped rather than
+  // kept forever: the file stays small and the check stays about live statements.
+  function prune(rows, nowMs) {
+    return rows.filter((row) => row && row.nonce && (!row.expiresAt || new Date(row.expiresAt).getTime() > nowMs));
+  }
+
+  function consumeBody(current, requirement) {
+    const nowMs = new Date(requirement.now).getTime();
+    const live = prune(current, nowMs);
+    if (live.some((row) => row.nonce === requirement.nonce)) {
+      return { ok: false, code: 'NONCE_REPLAYED', reason: 'this statement was already used' };
+    }
+    live.push({ nonce: requirement.nonce, usedAt: new Date(nowMs).toISOString(), expiresAt: requirement.expiresAt || null, taskId: requirement.taskId || null });
+    state.write({ version: 1, nonces: live });
+    return { ok: true };
+  }
+
+  function consume(requirement) {
+    const req = requirement || {};
+    if (!req.nonce) return { ok: false, code: 'NONCE_MISSING' };
+    if (req.lockHeld === true) {
+      try {
+        return consumeBody(load(), req);
+      } catch (err) {
+        return { ok: false, code: 'NONCES_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+      }
+    }
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    try {
+      return lock.withExclusive(() => consumeBody(load(), req));
+    } catch (err) {
+      return { ok: false, code: 'NONCES_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  function writeUnderLock(rows) {
+    state.write({ version: 1, nonces: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, consume, writeUnderLock, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
+}
+
 // One lock, two files. The approvals and the grants are separate files with separate locks, so a plan
 // that spends an approval and then fails to spend a grant used to leave the approval spent. This
 // holds one lock across both, and the caller rolls both files back if a step fails.
@@ -3914,7 +4141,7 @@ function createStateTransaction(opts) {
 
 module.exports = {
   rotateLedger,
-  createStateTransaction, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };
+  createStateTransaction, createNonceStore, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };
 
   });
   define("agent/clock.js", function (module, exports, require) {
@@ -6208,13 +6435,20 @@ module.exports = { createRiskEngine };
 // Authority Kernel - the only component with the signing key and the only one that issues
 // a capsule, records an approval, or revokes one. Section 3, section 4.
 //
-// No Self-Authorization (invariant 2): every mutating method requires an authority object whose
-// kind is 'human' and whose userId is the kernel's own, and anything else is refused and logged as
-// an incident. What that check can and cannot do is worth being exact about: the authority is a
-// plain object the caller builds, so this refuses an agent that says it is an agent, and it does
-// not distinguish a person from code in the same process that constructs the human object. Making
-// it a credential the kernel issues and verifies is designed in docs/authority-credential.md and
-// not built here.
+// No Self-Authorization (invariant 2), in two strengths, and the difference is worth being exact
+// about:
+//   - granting an approval at any level that needs one takes a statement signed with the human key
+//     enrolled for this workspace (verifyStatement below). The signature covers the task, the action,
+//     the risk level, the params hash, the policy version and a nonce that is spent once, so an
+//     object literal cannot stand in for a person any more.
+//   - the other mutating methods still take the authority object: registering or revoking a grant,
+//     revoking a capsule, moving an agent's state, rejecting a queued approval. Those refuse an agent
+//     that says it is an agent, and they do not distinguish a person from code in the same process
+//     that constructs the human object.
+// What the signature closes: forgery by claim, which is what a tool result, a model plan or a queue
+// entry can produce. What it does not close: code executing inside this program, which can sign with
+// a key it reads or skip this check. Moving the kernel behind a process boundary is what closes
+// that; docs/isolation-design.md is the design and it is not built.
 // No Agent Sovereignty (invariant 1): a capsule is only issued after Policy + Risk have spoken
 // and every required approval exists as a record the kernel itself created.
 const port = require('src/crypto-port.js');
@@ -6277,6 +6511,9 @@ function createAuthorityKernel(opts) {
   // When the host has a state transaction, the commit phase spends the approvals file and the grants
   // file under one lock and rolls both back on failure. Without one, the old behaviour stands.
   const stateTransaction = (options && options.stateTransaction) || null;
+  // Signed statements: the nonce store is what makes "used once" true across a restart.
+  const nonceStore = (options && options.nonceStore) || null;
+  const usedNonces = new Map();
   const agentStates = new Map();
   const issuedCapsules = new Map();
   // v0.2 - standing grants: a narrow pre-authorization for one named task, with conditions,
@@ -6319,13 +6556,100 @@ function createAuthorityKernel(opts) {
   }
 
   // ---- approvals -----------------------------------------------------------
+
+  // The human's public key, read once at construction. Null means no human key is enrolled for this
+  // workspace, and then no approval that needs one can be granted: fail closed, not "trust the object".
+  const humanPublicKey = (function () {
+    const pem = options && options.humanPublicKeyPem;
+    if (!pem) return null;
+    try {
+      return port.publicKeyFromPem(pem);
+    } catch (err) {
+      return null;
+    }
+  })();
+  const humanFingerprint = options && options.humanKeyFingerprint ? String(options.humanKeyFingerprint) : null;
+
+  // A signed statement is the only thing that grants an approval at a level that needs one. What it
+  // closes: forgery by claim. An authority object can be written by anything that can run code in
+  // this process, including a tool result or a model plan; a statement cannot be produced without the
+  // human's key. What it does not close: code execution inside this process, which can sign with a
+  // key it reads or skip this check entirely. That is the process seam's job and it is not built.
+  function verifyStatement(req, level) {
+    const st = req.statement;
+    const refuse = (code, reason) => {
+      incident(code, { taskId: req.taskId, action: req.action, riskLevel: level, reason: reason || null });
+      const err = new Error(code + ': ' + (reason || 'the statement is not acceptable'));
+      err.code = code;
+      throw err;
+    };
+    if (!st || typeof st !== 'object') {
+      refuse('HUMAN_SIGNATURE_REQUIRED', 'a ' + level + ' approval needs a statement signed by the human key, not an authority object');
+    }
+    if (st.v !== 1) refuse('STATEMENT_VERSION', 'unknown statement version ' + String(st.v));
+    if (st.decision === 'deny') refuse('APPROVAL_DECLINED', 'the human signed a denial');
+    if (st.decision !== 'approve') refuse('STATEMENT_DECISION', 'decision must be approve or deny');
+    if (!humanPublicKey) refuse('HUMAN_KEY_NOT_ENROLLED', 'no human key is enrolled for this workspace, so nothing can be verified');
+    if (String(st.userId) !== String(userId)) refuse('STATEMENT_WRONG_USER', 'the statement is for ' + String(st.userId));
+    if (String(st.taskId) !== String(req.taskId)) refuse('STATEMENT_WRONG_TASK', 'the statement is for task ' + String(st.taskId));
+    if (String(st.action) !== String(req.action)) refuse('STATEMENT_WRONG_ACTION', 'the statement is for action ' + String(st.action));
+    // The level is the table's, and the statement has to name the same one. A statement signed for
+    // R2 cannot be presented for an R4 step.
+    if (String(st.riskLevel) !== String(level)) refuse('STATEMENT_WRONG_LEVEL', 'the statement is for ' + String(st.riskLevel));
+    if (String(st.policyVersion) !== String(POLICY_VERSION)) refuse('STATEMENT_WRONG_POLICY', 'the statement was signed under policy ' + String(st.policyVersion));
+    if (req.params === undefined || req.params === null) refuse('APPROVAL_PARAMS_REQUIRED', 'the params are not supplied, so the statement cannot be matched to them');
+    const paramsHash = sha256(canonical(req.params));
+    if (String(st.paramsHash) !== paramsHash) refuse('STATEMENT_PARAMS_MISMATCH', 'the statement was signed for different params');
+    const nowMs = new Date(now()).getTime();
+    const issuedMs = new Date(st.issuedAt).getTime();
+    const expiresMs = new Date(st.expiresAt).getTime();
+    if (!Number.isFinite(issuedMs) || !Number.isFinite(expiresMs)) refuse('STATEMENT_TIME_INVALID', 'issuedAt and expiresAt must be timestamps');
+    if (issuedMs > nowMs + 60000) refuse('STATEMENT_NOT_YET_VALID', 'issuedAt is in the future');
+    if (nowMs >= expiresMs) refuse('STATEMENT_EXPIRED', 'the statement expired at ' + st.expiresAt);
+    if (!st.nonce || typeof st.nonce !== 'string' || st.nonce.length < 16) refuse('STATEMENT_NONCE_MISSING', 'a nonce is required');
+    if (!st.signature) refuse('STATEMENT_UNSIGNED', 'the statement carries no signature');
+    const signedBody = {
+      v: st.v, userId: st.userId, taskId: st.taskId, action: st.action, riskLevel: st.riskLevel,
+      paramsHash: st.paramsHash, policyVersion: st.policyVersion, nonce: st.nonce,
+      issuedAt: st.issuedAt, expiresAt: st.expiresAt, decision: st.decision
+    };
+    const good = port.verify(canonical(signedBody), humanPublicKey, String(st.signature));
+    if (!good) refuse('STATEMENT_BAD_SIGNATURE', 'the signature does not verify against the enrolled human key');
+    return { statement: signedBody, paramsHash };
+  }
+
+  function spendNonce(statement, taskId) {
+    const requirement = {
+      nonce: statement.nonce, now: now(), taskId, expiresAt: statement.expiresAt,
+      lockHeld: Boolean(stateTransaction)
+    };
+    if (nonceStore && typeof nonceStore.consume === 'function') {
+      const spent = nonceStore.consume(requirement);
+      if (spent.ok !== true) return spent;
+      return { ok: true, lockFile: spent.lockFile || null };
+    }
+    // No store: the kernel's own set, which is only as durable as this program. agent/agent.js binds
+    // the file store, so this path is a test or a tool without a workspace.
+    const nowMs = new Date(now()).getTime();
+    for (const [nonce, at] of usedNonces) {
+      if (nowMs - new Date(at).getTime() > 24 * 60 * 60 * 1000) usedNonces.delete(nonce);
+    }
+    if (usedNonces.has(statement.nonce)) return { ok: false, code: 'NONCE_REPLAYED', reason: 'this statement was already used' };
+    usedNonces.set(statement.nonce, new Date(nowMs).toISOString());
+    return { ok: true, lockFile: null };
+  }
+
   function grantApproval(input) {
     const req = input || {};
-    requireHuman(req.authority, 'grant approval', req);
     if (!req.taskId) throw new Error('grantApproval: taskId required');
     if (!req.action) throw new Error('grantApproval: action required');
     const level = req.riskLevel;
     if (!RISK_TABLE[level]) throw new Error('grantApproval: riskLevel must be R0..R4');
+    // A level that needs an approval needs a signature, checked below once the level's own gates have
+    // run. A level that needs none is not granted here on anyone's word either, so the object check
+    // stays for that path and grants nothing.
+    const needsApproval = RISK_TABLE[level].approval !== 'NONE';
+    if (!needsApproval) requireHuman(req.authority, 'grant approval', req);
     // The kind is the risk table's, not the caller's. Taking it from the caller let an R4 approval be
     // recorded as a plain EXPLICIT one, which set needsReauth to false and skipped both the
     // re-authentication and the policy-grant conditions that R4 exists for.
@@ -6368,6 +6692,7 @@ function createAuthorityKernel(opts) {
       incident('APPROVAL_PARAMS_REQUIRED', { taskId: req.taskId, action: req.action, riskLevel: level });
       throw new Error('APPROVAL_PARAMS_REQUIRED: a ' + level + ' approval has to name the params it covers');
     }
+    const verified = needsApproval ? verifyStatement(req, level) : null;
     const limits = req.limits || null;
     if (limits) {
       const unsupported = Object.keys(limits).filter((k) => k !== 'maxUses' && k !== 'expiresAt');
@@ -6388,6 +6713,10 @@ function createAuthorityKernel(opts) {
       reauthenticated: req.reauthenticated === true,
       policyGrantId: req.policyGrantId || null,
       policyScope,
+      // What the human actually signed: the nonce that is now spent, the fingerprint of the key that
+      // signed it, and the hash of the statement body, so a reader can find the signature again.
+      statement: verified ? { nonce: verified.statement.nonce, paramsHash: verified.paramsHash, issuedAt: verified.statement.issuedAt, expiresAt: verified.statement.expiresAt, statementHash: sha256(canonical(verified.statement)) } : null,
+      signedBy: verified ? { kind: 'human-key', fingerprint: humanFingerprint } : { kind: 'human-object', note: 'no approval was needed at this level' },
       // Batch 1(d): what a reader needs to find the rules and the evidence behind this approval.
       policyVersion: POLICY_VERSION,
       permitId: null, // set below, once the id exists
@@ -6404,6 +6733,19 @@ function createAuthorityKernel(opts) {
       expiresAt: req.expiresAt || (limits && limits.expiresAt) || null
     };
     approvals.set(approval.id, approval);
+    // The nonce is spent before the approval is written. If the write fails the nonce is lost, which
+    // refuses a retry rather than granting two approvals from one signature.
+    if (verified) {
+      const nonceSpent = spendNonce(verified.statement, req.taskId);
+      if (nonceSpent.ok !== true) {
+        incident('STATEMENT_NONCE_REFUSED', {
+          taskId: req.taskId, action: req.action, nonce: verified.statement.nonce, code: nonceSpent.code || null
+        });
+        const err = new Error((nonceSpent.code || 'NONCE_REFUSED') + ': ' + (nonceSpent.reason || 'the nonce could not be spent'));
+        err.code = nonceSpent.code || 'NONCE_REFUSED';
+        throw err;
+      }
+    }
     approval.permitId = approval.id;
     if (approvalsStore) {
       const saved = approvalsStore.save(Object.assign({}, approval));
@@ -7426,6 +7768,10 @@ function createAuthorityKernel(opts) {
   return {
     userId,
     publicKey,
+    // Read-only: the version of the constitution this kernel judges under. The agent needs it to
+    // build a statement, and it is not a secret.
+    policyVersion: POLICY_VERSION,
+    humanKeyFingerprint: humanFingerprint,
     restoredGrants: restored,
     restoredAuthority: restoredAuthority,
     publicKeyPem: keys.publicKeyPem,

@@ -36,6 +36,7 @@ function statePaths(workspace) {
     schedule: storage.resolve(dir, 'schedule.json'),
     clock: storage.resolve(dir, 'clock.json'),
     anchors: storage.resolve(dir, 'anchors'),
+    nonces: storage.resolve(dir, 'nonces.json'),
     ledgerLock: storage.resolve(dir, 'ledger.lock'),
     stateLock: storage.resolve(dir, 'state.lock')
   };
@@ -772,6 +773,74 @@ function createGrantStore(opts) {
   return { file: state.file, load, saveAll, spend, writeUnderLock, lockFile, lockSupport };
 }
 
+// The nonces of signed human statements. A nonce is spent once, ever: the file is what makes that
+// true across a restart, and the lock is what makes it true across two processes.
+function createNonceStore(opts) {
+  const options = opts || {};
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the nonce file',
+    empty: () => ({ version: 1, nonces: [] })
+  });
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'nonces',
+    onBeforeBreak: options.onBeforeBreak,
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs
+  });
+
+  function load() {
+    const parsed = state.read();
+    if (!parsed || !Array.isArray(parsed.nonces)) throw new Error('STATE_CORRUPT: the nonce file has no nonces array');
+    return parsed.nonces;
+  }
+
+  // A nonce expires with the statement it belongs to, so an expired entry is dropped rather than
+  // kept forever: the file stays small and the check stays about live statements.
+  function prune(rows, nowMs) {
+    return rows.filter((row) => row && row.nonce && (!row.expiresAt || new Date(row.expiresAt).getTime() > nowMs));
+  }
+
+  function consumeBody(current, requirement) {
+    const nowMs = new Date(requirement.now).getTime();
+    const live = prune(current, nowMs);
+    if (live.some((row) => row.nonce === requirement.nonce)) {
+      return { ok: false, code: 'NONCE_REPLAYED', reason: 'this statement was already used' };
+    }
+    live.push({ nonce: requirement.nonce, usedAt: new Date(nowMs).toISOString(), expiresAt: requirement.expiresAt || null, taskId: requirement.taskId || null });
+    state.write({ version: 1, nonces: live });
+    return { ok: true };
+  }
+
+  function consume(requirement) {
+    const req = requirement || {};
+    if (!req.nonce) return { ok: false, code: 'NONCE_MISSING' };
+    if (req.lockHeld === true) {
+      try {
+        return consumeBody(load(), req);
+      } catch (err) {
+        return { ok: false, code: 'NONCES_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+      }
+    }
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    try {
+      return lock.withExclusive(() => consumeBody(load(), req));
+    } catch (err) {
+      return { ok: false, code: 'NONCES_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  function writeUnderLock(rows) {
+    state.write({ version: 1, nonces: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, consume, writeUnderLock, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
+}
+
 // One lock, two files. The approvals and the grants are separate files with separate locks, so a plan
 // that spends an approval and then fails to spend a grant used to leave the approval spent. This
 // holds one lock across both, and the caller rolls both files back if a step fails.
@@ -798,4 +867,4 @@ function createStateTransaction(opts) {
 
 module.exports = {
   rotateLedger,
-  createStateTransaction, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };
+  createStateTransaction, createNonceStore, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };

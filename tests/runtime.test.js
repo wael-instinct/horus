@@ -71,7 +71,7 @@ module.exports = [
         .filter((f) => fs.readFileSync(f, 'utf8').includes("require('./crypto-port')"))
         .map((f) => path.relative(SRC, f))
         .sort();
-      a.equal(portImporters.join(','), 'canonical.js,gateway.js,kernel.js,keys.js,pipeline.js');
+      a.equal(portImporters.join(','), 'canonical.js,gateway.js,kernel.js,keys.js,pipeline.js,statement.js');
 
       const adapterImporters = files
         .filter((f) => fs.readFileSync(f, 'utf8').includes("require('./adapters/crypto.node')"))

@@ -17,6 +17,7 @@ const { createScriptedApproval } = require('../agent/approval');
 const { createSearch, parseDuckDuckGo, unwrapDuckDuckGoLink, libraryProvider, cliProvider } = require('../agent/search');
 const { createMailer, composeMessage } = require('../agent/mailer');
 const { createTestSmtpServer } = require('./fixtures/smtp-server');
+const { humanKeyOptions } = require('./human');
 
 const ROOT = path.join(__dirname, '..');
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
@@ -38,7 +39,7 @@ function makeAgent(extra) {
     approval: createScriptedApproval({ answers: ['y'] }),
     env: {},
     mode: 'scripted'
-  }, extra || {}));
+  }, humanKeyOptions(), extra || {}));
   return { agent, lines, workspace, text: () => lines.join('\n') };
 }
 

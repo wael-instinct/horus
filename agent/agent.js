@@ -18,7 +18,7 @@ const { createMailer } = require('./mailer');
 const { createModelClient } = require('./model');
 const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
-const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createStateTransaction, rotateLedger } = require('./persistence');
+const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createStateTransaction, createNonceStore, rotateLedger } = require('./persistence');
 const { createClockGuard } = require('./clock');
 const { loadOrCreateKernelKeys } = require('./keys-store');
 const { createAnchor, checkAnchor } = require('./anchor');
@@ -42,6 +42,41 @@ const STATUS_GLOSS = {
 function clip(text, max) {
   const value = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim();
   return value.length > max ? value.slice(0, max - 1) + '…' : value;
+}
+
+// The enrolled human key, if this workspace has one. The private half is never read here: the agent
+// process only ever needs the public key to hand to the kernel, and the signing happens wherever the
+// human is (agent/human-key.js, which the CLI wires up).
+// Ask the human's signer for a statement over this exact step. The signer is injected: the CLI wires
+// it to a passphrase prompt, a test wires it to a key it holds. Nothing here can produce a signature
+// on its own, which is the whole point.
+async function statementFor(signStatement, ctx) {
+  if (typeof signStatement !== 'function') {
+    const err = new Error('HUMAN_SIGNATURE_REQUIRED: no human signer is configured, so this approval cannot be granted');
+    err.code = 'HUMAN_SIGNATURE_REQUIRED';
+    throw err;
+  }
+  const signed = await signStatement({
+    userId: ctx.userId,
+    taskId: ctx.taskId,
+    action: ctx.action,
+    riskLevel: ctx.riskLevel,
+    params: ctx.params,
+    policyVersion: ctx.policyVersion
+  });
+  if (!signed || !signed.statement || !signed.signature) {
+    const err = new Error('HUMAN_SIGNATURE_REQUIRED: the signer returned no statement');
+    err.code = 'HUMAN_SIGNATURE_REQUIRED';
+    throw err;
+  }
+  return { statement: Object.assign({}, signed.statement, { signature: signed.signature }) };
+}
+
+function humanKeyFiles(state) {
+  const publicPath = storage.resolve(state.dir, 'human-public.pem');
+  if (!storage.exists(publicPath)) return null;
+  const publicKeyPem = storage.readText(publicPath);
+  return { publicKeyPem, fingerprint: port.sha256(publicKeyPem).slice(0, 32) };
 }
 
 function createAgent(opts) {
@@ -80,8 +115,20 @@ function createAgent(opts) {
   const stateTransaction = options.stateTransaction || (state
     ? createStateTransaction({ lockFile: state.grants + '.lock' })
     : null);
+  // The human's public key and the nonces of the statements it signed. Without a key the kernel
+  // refuses every approval that needs one, which is the point: no key, no approvals.
+  const nonceStore = options.nonceStore || (state
+    ? createNonceStore({ file: state.nonces, lock: state.stateLock, now: options.now })
+    : null);
+  const humanKey = options.humanKey || (state ? humanKeyFiles(state) : null);
+  const signStatement = options.signStatement || null;
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
-  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore, stateTransaction, keys: kernelKeys });
+  const horus = options.horus || createHorus({
+    userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
+    stateTransaction, nonceStore, keys: kernelKeys,
+    humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
+    humanKeyFingerprint: humanKey ? humanKey.fingerprint : null
+  });
   const queue = options.queue || createQueue({
     file: storage.resolve(workspace, 'queue.json'),
     lock: storage.resolve(workspace, 'queue.lock'),
@@ -362,13 +409,23 @@ function createAgent(opts) {
         out(t(ctx.lang, 'refused'));
         return { status: 'REJECTED', taskId: run.taskId, results: [], refusedAction: gate.action };
       }
+      // The human's yes is not enough on its own any more: what grants the approval is a statement
+      // signed with the human key, over the exact params printed above.
+      const signed = await statementFor(signStatement, {
+        userId,
+        taskId: run.taskId,
+        action: gate.action,
+        riskLevel: gate.riskLevel,
+        params: gate.params || (step ? step.params : undefined),
+        policyVersion: horus.kernel.policyVersion
+      });
       const record = horus.kernel.grantApproval({
         taskId: run.taskId,
         action: gate.action,
         riskLevel: gate.riskLevel,
         // The approval names the step it covers, from the plan the human just saw printed above.
         params: gate.params || (step ? step.params : undefined),
-        authority: ctx.authority,
+        statement: signed.statement,
         channel: approvalChannel
       });
       out(t(ctx.lang, 'approved', { id: record.id, channel: approvalChannel }));
@@ -638,15 +695,23 @@ function createAgent(opts) {
       }
       for (const gate of (run.gate || run.missing || [])) {
         const gateStep = steps.find((s) => s.action === gate.action) || null;
+        const signed = await statementFor(signStatement, {
+          userId,
+          taskId: run.taskId,
+          action: gate.action,
+          riskLevel: gate.riskLevel,
+          params: gateStep ? gateStep.params : undefined,
+          policyVersion: horus.kernel.policyVersion
+        });
         const record = horus.kernel.grantApproval({
           taskId: run.taskId,
           action: gate.action,
           riskLevel: gate.riskLevel,
-          authority: req.authority,
           channel: 'queue',
           // The approval is bound to the params that were printed, so a different call cannot run
           // under it and the ledger can be compared with what the person saw.
-          params: gateStep ? gateStep.params : undefined
+          params: gateStep ? gateStep.params : undefined,
+          statement: signed.statement
         });
         out(t(lang, 'approved', { id: record.id, channel: 'queue' }));
       }

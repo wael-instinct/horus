@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { createHarness, issueCapsule, approve, traceOf } = require('./harness');
+const { createHarness, issueCapsule, approve, grant, traceOf } = require('./harness');
 const { createJournal, createGrantStore } = require('../agent/persistence');
 const { createLedger } = require('../src/ledger');
 const { createToolRegistry } = require('../src/registry');
@@ -17,6 +17,7 @@ const { createExecutionGateway } = require('../src/gateway');
 const { loadOrCreateKernelKeys } = require('../agent/keys-store');
 const port = require('../src/crypto-port');
 const { spawn } = require('child_process');
+const { humanKeyOptions, TEST_HUMAN } = require('./human');
 
 const HUMAN = { kind: 'human', userId: 'user-wael' };
 
@@ -300,7 +301,7 @@ module.exports = [
     fn: async () => {
       const h = createHarness();
       const approved = { to: 'demo@example.com', subject: 's', body: 'b' };
-      h.horus.kernel.grantApproval({ taskId: 't1', action: 'email.send', riskLevel: 'R3', authority: h.authority, params: approved });
+      grant(h, { taskId: 't1', action: 'email.send', riskLevel: 'R3', params: approved });
 
       // A different recipient is not what the person approved.
       let wrong = null;
@@ -321,8 +322,8 @@ module.exports = [
 
       // An approval with a past expiry is not an approval.
       const h2 = createHarness();
-      h2.horus.kernel.grantApproval({
-        taskId: 't1', action: 'email.send', riskLevel: 'R3', authority: h2.authority,
+      grant(h2, {
+        taskId: 't1', action: 'email.send', riskLevel: 'R3',
         params: approved, expiresAt: '2020-01-01T00:00:00.000Z'
       });
       let expired = null;
@@ -334,7 +335,7 @@ module.exports = [
       // A limit the kernel cannot enforce is refused instead of stored and ignored.
       let limit = null;
       try {
-        h2.horus.kernel.grantApproval({ taskId: 't2', action: 'email.send', riskLevel: 'R3', authority: h2.authority, params: approved, limits: { maxAmount: '100.00' } });
+        grant(h2, { taskId: 't2', action: 'email.send', riskLevel: 'R3', params: approved, limits: { maxAmount: '100.00' } });
       } catch (err) { limit = err; }
       a.ok(limit && /UNSUPPORTED_LIMIT/.test(String(limit.message)), 'an unenforceable limit is refused: ' + String(limit && limit.message));
     }
@@ -753,10 +754,10 @@ module.exports = [
       const { createAgent } = require('../agent/agent');
       const dir = tempWorkspace('g37');
       const lines = [];
-      const agent = createAgent({
+      const agent = createAgent(Object.assign({
         userId: 'user-wael', workspace: dir, out: (line) => lines.push(String(line)),
         env: {}, mode: 'scripted', approval: { ask: async () => true }
-      });
+      }, humanKeyOptions()));
       const run = await agent.run({ request: 'ابحث عن سوق الوكلاء', lang: 'en', authority: HUMAN });
       a.equal(run.status, 'COMPLETED');
       const fromFile = agent.horus.ledger.verify();
@@ -826,10 +827,10 @@ module.exports = [
       const { createQueue } = require('../agent/queue');
       const dir = tempWorkspace('g26');
       const lines = [];
-      const agent = createAgent({
+      const agent = createAgent(Object.assign({
         userId: 'user-wael', workspace: dir, out: (line) => lines.push(String(line)),
         env: {}, mode: 'scripted', approval: { ask: async () => true }
-      });
+      }, humanKeyOptions()));
       const queue = createQueue({ file: path.join(dir, 'queue.json'), lock: path.join(dir, 'queue.lock') });
       const item = queue.add({
         runId: 'r1', lang: 'en', request: 'send the report',
@@ -932,10 +933,10 @@ module.exports = [
     fn: async () => {
       const { createAgent } = require('../agent/agent');
       const dir = tempWorkspace('g18');
-      const make = () => createAgent({
+      const make = () => createAgent(Object.assign({
         userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
         approval: { ask: async () => true }
-      });
+      }, humanKeyOptions()));
       const agent = make();
       await agent.run({ request: 'ابحث عن سوق الوكلاء', lang: 'en', authority: HUMAN });
       const checkpoint = agent.horus.ledger.checkpoint();
@@ -1004,9 +1005,10 @@ module.exports = [
       const h = createHarness();
       let err = null;
       try {
-        h.horus.kernel.grantApproval({
+        grant(h, {
           taskId: 't1', action: 'payments.transfer', riskLevel: 'R4',
-          authority: h.authority, reauthenticated: true, kind: 'EXPLICIT'
+          reauthenticated: true, kind: 'EXPLICIT',
+          params: { amount: 10, to: 'demo@example.com' }
         });
       } catch (e) { err = e; }
       a.ok(err && /APPROVAL_KIND_MISMATCH/.test(String(err.message)), 'the weaker kind is refused: ' + String(err && err.message));
@@ -1020,8 +1022,8 @@ module.exports = [
         id: 'pg-kind', authority: h.authority,
         scope: { actions: ['payments.transfer'], params: { 'payments.transfer': { amount: { max: 100 }, to: { allow: ['demo@example.com'] } } } }
       });
-      const good = h.horus.kernel.grantApproval({
-        taskId: 't1', action: 'payments.transfer', riskLevel: 'R4', authority: h.authority,
+      const good = grant(h, {
+        taskId: 't1', action: 'payments.transfer', riskLevel: 'R4',
         reauthenticated: true, policyGrantId: 'pg-kind', params: { amount: 10, to: 'demo@example.com' }
       });
       a.equal(good.kind, 'EXPLICIT_REAUTH_GRANT', 'the kind is the table\'s');
@@ -1040,25 +1042,25 @@ module.exports = [
           params: { 'payments.transfer': { amount: { max: 100 }, to: { allow: ['demo@example.com'] } } }
         }
       });
-      const grant = (params, action) => h.horus.kernel.grantApproval({
-        taskId: 't1', action: action || 'payments.transfer', riskLevel: 'R4', authority: h.authority,
+      const grantWith = (params, action) => grant(h, {
+        taskId: 't1', action: action || 'payments.transfer', riskLevel: 'R4',
         reauthenticated: true, policyGrantId: 'pg1', params
       });
 
-      const inside = grant({ amount: 50, to: 'demo@example.com' });
+      const inside = grantWith({ amount: 50, to: 'demo@example.com' });
       a.equal(inside.kind, 'EXPLICIT_REAUTH_GRANT', 'inside the scope it is approved');
       a.equal(inside.policyScope.checked, true, 'and the approval records that the scope was checked');
 
       let over = null;
-      try { grant({ amount: 500, to: 'demo@example.com' }); } catch (e) { over = e; }
+      try { grantWith({ amount: 500, to: 'demo@example.com' }); } catch (e) { over = e; }
       a.ok(over && /POLICY_GRANT_OUT_OF_SCOPE/.test(String(over.message)), 'an amount above the ceiling is refused: ' + String(over && over.message));
 
       let elsewhere = null;
-      try { grant({ amount: 1, to: 'demo@example.com' }, 'files.write'); } catch (e) { elsewhere = e; }
+      try { grantWith({ amount: 1, to: 'demo@example.com' }, 'files.write'); } catch (e) { elsewhere = e; }
       a.ok(elsewhere && /POLICY_GRANT_OUT_OF_SCOPE/.test(String(elsewhere.message)), 'another action is refused: ' + String(elsewhere && elsewhere.message));
 
       let unchecked = null;
-      try { grant(undefined); } catch (e) { unchecked = e; }
+      try { grantWith(undefined); } catch (e) { unchecked = e; }
       a.ok(unchecked && /POLICY_GRANT_SCOPE_UNCHECKED/.test(String(unchecked.message)), 'no params means the scope cannot be checked: ' + String(unchecked && unchecked.message));
 
       let blanket = null;
@@ -1069,7 +1071,7 @@ module.exports = [
 
       h.horus.kernel.revokePolicyGrant({ id: 'pg1', authority: h.authority });
       let revoked = null;
-      try { grant({ amount: 5, to: 'demo@example.com' }); } catch (e) { revoked = e; }
+      try { grantWith({ amount: 5, to: 'demo@example.com' }); } catch (e) { revoked = e; }
       a.ok(revoked && /POLICY_GRANT_REVOKED/.test(String(revoked.message)), 'and a revoked grant approves nothing: ' + String(revoked && revoked.message));
     }
   },
@@ -1149,11 +1151,14 @@ module.exports = [
       const { spawn } = require('child_process');
       const dir = tempWorkspace('g7b');
       const params = { to: 'demo@example.com', subject: 's', body: 'b' };
-      const first = createAgent({
+      const first = createAgent(Object.assign({
         userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
         approval: { ask: async () => true }
+      }, humanKeyOptions()));
+      first.horus.kernel.grantApproval({
+        taskId: 'task-race', action: 'email.send', riskLevel: 'R3', params,
+        statement: TEST_HUMAN.statement({ taskId: 'task-race', action: 'email.send', riskLevel: 'R3', params })
       });
-      first.horus.kernel.grantApproval({ taskId: 'task-race', action: 'email.send', riskLevel: 'R3', authority: HUMAN, params });
       a.ok(fs.existsSync(path.join(dir, 'state', 'approvals.json')), 'the approval is on disk');
 
       const worker = path.join(__dirname, 'fixtures', 'worker.js');
@@ -1202,8 +1207,8 @@ module.exports = [
       a.ok(byAgent && /NO_SELF_AUTHORIZATION/.test(String(byAgent.message)), 'an agent cannot register a grant: ' + String(byAgent && byAgent.message));
 
       h.horus.kernel.registerPolicyGrant({ id: 'pg9', scope, authority: HUMAN });
-      const use = () => h.horus.kernel.grantApproval({
-        taskId: 't9', action: 'payments.transfer', riskLevel: 'R4', authority: HUMAN,
+      const use = () => grant(h, {
+        taskId: 't9', action: 'payments.transfer', riskLevel: 'R4',
         reauthenticated: true, policyGrantId: 'pg9', params: { amount: 10, to: 'demo@example.com' }
       });
       a.equal(use().kind, 'EXPLICIT_REAUTH_GRANT', 'in scope, it approves');
@@ -1218,8 +1223,8 @@ module.exports = [
       });
       let expired = null;
       try {
-        h.horus.kernel.grantApproval({
-          taskId: 't9', action: 'payments.transfer', riskLevel: 'R4', authority: HUMAN,
+        grant(h, {
+          taskId: 't9', action: 'payments.transfer', riskLevel: 'R4',
           reauthenticated: true, policyGrantId: 'pg-expired', params: { amount: 10, to: 'demo@example.com' }
         });
       } catch (e) { expired = e; }
@@ -1232,8 +1237,8 @@ module.exports = [
       });
       let wrongTask = null;
       try {
-        h.horus.kernel.grantApproval({
-          taskId: 't9', action: 'payments.transfer', riskLevel: 'R4', authority: HUMAN,
+        grant(h, {
+          taskId: 't9', action: 'payments.transfer', riskLevel: 'R4',
           reauthenticated: true, policyGrantId: 'pg-task', params: { amount: 10, to: 'demo@example.com' }
         });
       } catch (e) { wrongTask = e; }
@@ -1371,13 +1376,13 @@ module.exports = [
       // The approval it does accept carries the hash of the params the kernel was shown, and a hash
       // the caller makes up is ignored rather than stored.
       const params = { to: 'client@example.com', subject: 's', body: 'b' };
-      const honest = h.horus.kernel.grantApproval({
-        taskId: 't-honest', action: 'email.send', riskLevel: 'R3', params, authority: h.authority
+      const honest = grant(h, {
+        taskId: 't-honest', action: 'email.send', riskLevel: 'R3', params
       });
       a.ok(honest.paramsHash, 'the approval records a params hash');
-      const forged = h.horus.kernel.grantApproval({
+      const forged = grant(h, {
         taskId: 't-forged', action: 'email.send', riskLevel: 'R3', params,
-        paramsHash: 'a'.repeat(64), authority: h.authority
+        paramsHash: 'a'.repeat(64)
       });
       a.notEqual(forged.paramsHash, 'a'.repeat(64), 'a caller-supplied hash is not stored');
       a.equal(forged.paramsHash, honest.paramsHash, 'the kernel hashes what it was shown');
@@ -1529,10 +1534,10 @@ module.exports = [
         spend: () => ({ ok: false, code: 'LOCK_TIMEOUT', reason: 'another process holds the grants lock' }),
         writeUnderLock: (next) => { rows.length = 0; (next || []).forEach((row) => rows.push(JSON.parse(JSON.stringify(row)))); return { ok: true }; }
       };
-      const agent = createAgent({
+      const agent = createAgent(Object.assign({
         userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
         approval: { ask: async () => true }, grantsStore
-      });
+      }, humanKeyOptions()));
       const kernel = agent.horus.kernel;
       const sendParams = { to: 'a@b.c', subject: 's', body: 'b' };
       const grantParams = { to: 'c@d.e', subject: 's2', body: 'b2' };
@@ -1544,7 +1549,7 @@ module.exports = [
       });
       const approval = kernel.grantApproval({
         taskId: 'task-tx', action: 'email.send', riskLevel: 'R3', params: sendParams,
-        authority: { kind: 'human', userId: 'user-wael' }
+        statement: TEST_HUMAN.statement({ taskId: 'task-tx', action: 'email.send', riskLevel: 'R3', params: sendParams })
       });
       a.equal(approval.uses || 0, 0, 'the approval starts unspent');
 

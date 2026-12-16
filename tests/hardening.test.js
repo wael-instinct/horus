@@ -13,6 +13,7 @@ const { loadOrCreateKernelKeys } = require('../agent/keys-store');
 const { createOts } = require('../agent/ots');
 const port = require('../src/crypto-port');
 const { verifyChain } = require('../src/ledger');
+const { humanKeyOptions } = require('./human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const REQUEST = 'search for AI agent governance and write a report';
@@ -33,7 +34,7 @@ function makeAgent(extra) {
     env: {},
     mode: 'scripted',
     approval: { ask: async () => true }
-  }, extra || {}));
+  }, humanKeyOptions(), extra || {}));
   return { agent, workspace, lines, text: () => lines.join('\n') };
 }
 

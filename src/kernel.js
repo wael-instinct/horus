@@ -2,13 +2,20 @@
 // Authority Kernel - the only component with the signing key and the only one that issues
 // a capsule, records an approval, or revokes one. Section 3, section 4.
 //
-// No Self-Authorization (invariant 2): every mutating method requires an authority object whose
-// kind is 'human' and whose userId is the kernel's own, and anything else is refused and logged as
-// an incident. What that check can and cannot do is worth being exact about: the authority is a
-// plain object the caller builds, so this refuses an agent that says it is an agent, and it does
-// not distinguish a person from code in the same process that constructs the human object. Making
-// it a credential the kernel issues and verifies is designed in docs/authority-credential.md and
-// not built here.
+// No Self-Authorization (invariant 2), in two strengths, and the difference is worth being exact
+// about:
+//   - granting an approval at any level that needs one takes a statement signed with the human key
+//     enrolled for this workspace (verifyStatement below). The signature covers the task, the action,
+//     the risk level, the params hash, the policy version and a nonce that is spent once, so an
+//     object literal cannot stand in for a person any more.
+//   - the other mutating methods still take the authority object: registering or revoking a grant,
+//     revoking a capsule, moving an agent's state, rejecting a queued approval. Those refuse an agent
+//     that says it is an agent, and they do not distinguish a person from code in the same process
+//     that constructs the human object.
+// What the signature closes: forgery by claim, which is what a tool result, a model plan or a queue
+// entry can produce. What it does not close: code executing inside this program, which can sign with
+// a key it reads or skip this check. Moving the kernel behind a process boundary is what closes
+// that; docs/isolation-design.md is the design and it is not built.
 // No Agent Sovereignty (invariant 1): a capsule is only issued after Policy + Risk have spoken
 // and every required approval exists as a record the kernel itself created.
 const port = require('./crypto-port');
@@ -71,6 +78,9 @@ function createAuthorityKernel(opts) {
   // When the host has a state transaction, the commit phase spends the approvals file and the grants
   // file under one lock and rolls both back on failure. Without one, the old behaviour stands.
   const stateTransaction = (options && options.stateTransaction) || null;
+  // Signed statements: the nonce store is what makes "used once" true across a restart.
+  const nonceStore = (options && options.nonceStore) || null;
+  const usedNonces = new Map();
   const agentStates = new Map();
   const issuedCapsules = new Map();
   // v0.2 - standing grants: a narrow pre-authorization for one named task, with conditions,
@@ -113,13 +123,100 @@ function createAuthorityKernel(opts) {
   }
 
   // ---- approvals -----------------------------------------------------------
+
+  // The human's public key, read once at construction. Null means no human key is enrolled for this
+  // workspace, and then no approval that needs one can be granted: fail closed, not "trust the object".
+  const humanPublicKey = (function () {
+    const pem = options && options.humanPublicKeyPem;
+    if (!pem) return null;
+    try {
+      return port.publicKeyFromPem(pem);
+    } catch (err) {
+      return null;
+    }
+  })();
+  const humanFingerprint = options && options.humanKeyFingerprint ? String(options.humanKeyFingerprint) : null;
+
+  // A signed statement is the only thing that grants an approval at a level that needs one. What it
+  // closes: forgery by claim. An authority object can be written by anything that can run code in
+  // this process, including a tool result or a model plan; a statement cannot be produced without the
+  // human's key. What it does not close: code execution inside this process, which can sign with a
+  // key it reads or skip this check entirely. That is the process seam's job and it is not built.
+  function verifyStatement(req, level) {
+    const st = req.statement;
+    const refuse = (code, reason) => {
+      incident(code, { taskId: req.taskId, action: req.action, riskLevel: level, reason: reason || null });
+      const err = new Error(code + ': ' + (reason || 'the statement is not acceptable'));
+      err.code = code;
+      throw err;
+    };
+    if (!st || typeof st !== 'object') {
+      refuse('HUMAN_SIGNATURE_REQUIRED', 'a ' + level + ' approval needs a statement signed by the human key, not an authority object');
+    }
+    if (st.v !== 1) refuse('STATEMENT_VERSION', 'unknown statement version ' + String(st.v));
+    if (st.decision === 'deny') refuse('APPROVAL_DECLINED', 'the human signed a denial');
+    if (st.decision !== 'approve') refuse('STATEMENT_DECISION', 'decision must be approve or deny');
+    if (!humanPublicKey) refuse('HUMAN_KEY_NOT_ENROLLED', 'no human key is enrolled for this workspace, so nothing can be verified');
+    if (String(st.userId) !== String(userId)) refuse('STATEMENT_WRONG_USER', 'the statement is for ' + String(st.userId));
+    if (String(st.taskId) !== String(req.taskId)) refuse('STATEMENT_WRONG_TASK', 'the statement is for task ' + String(st.taskId));
+    if (String(st.action) !== String(req.action)) refuse('STATEMENT_WRONG_ACTION', 'the statement is for action ' + String(st.action));
+    // The level is the table's, and the statement has to name the same one. A statement signed for
+    // R2 cannot be presented for an R4 step.
+    if (String(st.riskLevel) !== String(level)) refuse('STATEMENT_WRONG_LEVEL', 'the statement is for ' + String(st.riskLevel));
+    if (String(st.policyVersion) !== String(POLICY_VERSION)) refuse('STATEMENT_WRONG_POLICY', 'the statement was signed under policy ' + String(st.policyVersion));
+    if (req.params === undefined || req.params === null) refuse('APPROVAL_PARAMS_REQUIRED', 'the params are not supplied, so the statement cannot be matched to them');
+    const paramsHash = sha256(canonical(req.params));
+    if (String(st.paramsHash) !== paramsHash) refuse('STATEMENT_PARAMS_MISMATCH', 'the statement was signed for different params');
+    const nowMs = new Date(now()).getTime();
+    const issuedMs = new Date(st.issuedAt).getTime();
+    const expiresMs = new Date(st.expiresAt).getTime();
+    if (!Number.isFinite(issuedMs) || !Number.isFinite(expiresMs)) refuse('STATEMENT_TIME_INVALID', 'issuedAt and expiresAt must be timestamps');
+    if (issuedMs > nowMs + 60000) refuse('STATEMENT_NOT_YET_VALID', 'issuedAt is in the future');
+    if (nowMs >= expiresMs) refuse('STATEMENT_EXPIRED', 'the statement expired at ' + st.expiresAt);
+    if (!st.nonce || typeof st.nonce !== 'string' || st.nonce.length < 16) refuse('STATEMENT_NONCE_MISSING', 'a nonce is required');
+    if (!st.signature) refuse('STATEMENT_UNSIGNED', 'the statement carries no signature');
+    const signedBody = {
+      v: st.v, userId: st.userId, taskId: st.taskId, action: st.action, riskLevel: st.riskLevel,
+      paramsHash: st.paramsHash, policyVersion: st.policyVersion, nonce: st.nonce,
+      issuedAt: st.issuedAt, expiresAt: st.expiresAt, decision: st.decision
+    };
+    const good = port.verify(canonical(signedBody), humanPublicKey, String(st.signature));
+    if (!good) refuse('STATEMENT_BAD_SIGNATURE', 'the signature does not verify against the enrolled human key');
+    return { statement: signedBody, paramsHash };
+  }
+
+  function spendNonce(statement, taskId) {
+    const requirement = {
+      nonce: statement.nonce, now: now(), taskId, expiresAt: statement.expiresAt,
+      lockHeld: Boolean(stateTransaction)
+    };
+    if (nonceStore && typeof nonceStore.consume === 'function') {
+      const spent = nonceStore.consume(requirement);
+      if (spent.ok !== true) return spent;
+      return { ok: true, lockFile: spent.lockFile || null };
+    }
+    // No store: the kernel's own set, which is only as durable as this program. agent/agent.js binds
+    // the file store, so this path is a test or a tool without a workspace.
+    const nowMs = new Date(now()).getTime();
+    for (const [nonce, at] of usedNonces) {
+      if (nowMs - new Date(at).getTime() > 24 * 60 * 60 * 1000) usedNonces.delete(nonce);
+    }
+    if (usedNonces.has(statement.nonce)) return { ok: false, code: 'NONCE_REPLAYED', reason: 'this statement was already used' };
+    usedNonces.set(statement.nonce, new Date(nowMs).toISOString());
+    return { ok: true, lockFile: null };
+  }
+
   function grantApproval(input) {
     const req = input || {};
-    requireHuman(req.authority, 'grant approval', req);
     if (!req.taskId) throw new Error('grantApproval: taskId required');
     if (!req.action) throw new Error('grantApproval: action required');
     const level = req.riskLevel;
     if (!RISK_TABLE[level]) throw new Error('grantApproval: riskLevel must be R0..R4');
+    // A level that needs an approval needs a signature, checked below once the level's own gates have
+    // run. A level that needs none is not granted here on anyone's word either, so the object check
+    // stays for that path and grants nothing.
+    const needsApproval = RISK_TABLE[level].approval !== 'NONE';
+    if (!needsApproval) requireHuman(req.authority, 'grant approval', req);
     // The kind is the risk table's, not the caller's. Taking it from the caller let an R4 approval be
     // recorded as a plain EXPLICIT one, which set needsReauth to false and skipped both the
     // re-authentication and the policy-grant conditions that R4 exists for.
@@ -162,6 +259,7 @@ function createAuthorityKernel(opts) {
       incident('APPROVAL_PARAMS_REQUIRED', { taskId: req.taskId, action: req.action, riskLevel: level });
       throw new Error('APPROVAL_PARAMS_REQUIRED: a ' + level + ' approval has to name the params it covers');
     }
+    const verified = needsApproval ? verifyStatement(req, level) : null;
     const limits = req.limits || null;
     if (limits) {
       const unsupported = Object.keys(limits).filter((k) => k !== 'maxUses' && k !== 'expiresAt');
@@ -182,6 +280,10 @@ function createAuthorityKernel(opts) {
       reauthenticated: req.reauthenticated === true,
       policyGrantId: req.policyGrantId || null,
       policyScope,
+      // What the human actually signed: the nonce that is now spent, the fingerprint of the key that
+      // signed it, and the hash of the statement body, so a reader can find the signature again.
+      statement: verified ? { nonce: verified.statement.nonce, paramsHash: verified.paramsHash, issuedAt: verified.statement.issuedAt, expiresAt: verified.statement.expiresAt, statementHash: sha256(canonical(verified.statement)) } : null,
+      signedBy: verified ? { kind: 'human-key', fingerprint: humanFingerprint } : { kind: 'human-object', note: 'no approval was needed at this level' },
       // Batch 1(d): what a reader needs to find the rules and the evidence behind this approval.
       policyVersion: POLICY_VERSION,
       permitId: null, // set below, once the id exists
@@ -198,6 +300,19 @@ function createAuthorityKernel(opts) {
       expiresAt: req.expiresAt || (limits && limits.expiresAt) || null
     };
     approvals.set(approval.id, approval);
+    // The nonce is spent before the approval is written. If the write fails the nonce is lost, which
+    // refuses a retry rather than granting two approvals from one signature.
+    if (verified) {
+      const nonceSpent = spendNonce(verified.statement, req.taskId);
+      if (nonceSpent.ok !== true) {
+        incident('STATEMENT_NONCE_REFUSED', {
+          taskId: req.taskId, action: req.action, nonce: verified.statement.nonce, code: nonceSpent.code || null
+        });
+        const err = new Error((nonceSpent.code || 'NONCE_REFUSED') + ': ' + (nonceSpent.reason || 'the nonce could not be spent'));
+        err.code = nonceSpent.code || 'NONCE_REFUSED';
+        throw err;
+      }
+    }
     approval.permitId = approval.id;
     if (approvalsStore) {
       const saved = approvalsStore.save(Object.assign({}, approval));
@@ -1220,6 +1335,10 @@ function createAuthorityKernel(opts) {
   return {
     userId,
     publicKey,
+    // Read-only: the version of the constitution this kernel judges under. The agent needs it to
+    // build a statement, and it is not a secret.
+    policyVersion: POLICY_VERSION,
+    humanKeyFingerprint: humanFingerprint,
     restoredGrants: restored,
     restoredAuthority: restoredAuthority,
     publicKeyPem: keys.publicKeyPem,

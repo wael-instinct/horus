@@ -14,6 +14,7 @@ const { createAgent } = require('../agent/agent');
 const { createDaemon } = require('../agent/daemon');
 const { createScriptedApproval } = require('../agent/approval');
 const { parseWhen, parseDuration, nextDailyAt } = require('../agent/time');
+const { humanKeyOptions } = require('./human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
@@ -30,14 +31,14 @@ function makeRig() {
   const lines = [];
   const workspace = tempWorkspace();
   const approval = createScriptedApproval({ answers: ['n', 'n', 'n'] });
-  const agent = createAgent({
+  const agent = createAgent(Object.assign({
     userId: 'user-wael',
     workspace,
     out: (line) => lines.push(String(line)),
     approval,
     env: {},
     mode: 'scripted'
-  });
+  }, humanKeyOptions()));
   return { agent, lines, workspace, approval, text: () => lines.join('\n') };
 }
 
@@ -240,7 +241,7 @@ module.exports = [
       a.equal(rig.agent.schedule.due(new Date().toISOString()).length, 0, 'a future task is not due');
 
       // a second process sees the registration
-      const reopened = createAgent({ userId: 'user-wael', workspace: rig.workspace, out: () => {}, approval: null, env: {}, mode: 'scripted' });
+      const reopened = createAgent(Object.assign({ userId: 'user-wael', workspace: rig.workspace, out: () => {}, approval: null, env: {}, mode: 'scripted' }, humanKeyOptions()));
       a.equal(reopened.schedule.list().length, 1);
       a.equal(reopened.schedule.list()[0].id, task.id);
 

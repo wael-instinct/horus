@@ -4,7 +4,7 @@
 // together, so adding a pattern in one language without its pair fails here.
 const a = require('./assert');
 const { createIntentEngine, createPlanningEngine } = require('../src/intent');
-const { createHarness } = require('./harness');
+const { createHarness, approve } = require('./harness');
 
 const intent = createIntentEngine();
 const planning = createPlanningEngine();
@@ -92,9 +92,7 @@ module.exports = [
       a.equal(run.gate[0].action, 'email.send');
       a.equal(h.calls.send, 0, 'nothing was sent before the approval');
 
-      const approval = h.horus.kernel.grantApproval({
-        taskId: run.taskId, action: 'email.send', riskLevel: 'R3', params: run.gate[0].params, authority: h.authority, channel: 'test'
-      });
+      const approval = approve(h, run.taskId, 'email.send', 'R3', { params: run.gate[0].params, channel: 'test' });
       a.ok(approval.id, 'the kernel recorded an approval');
       const resumed = await h.horus.resumeTask({ taskId: run.taskId, authority: h.authority });
       a.equal(resumed.status, 'COMPLETED', 'the task completes after the human approves');

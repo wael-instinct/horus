@@ -14,6 +14,7 @@ const { createRiskEngine } = require('../src/risk');
 const { createAgentTools } = require('../agent/tools');
 const { RISK_TABLE } = require('../src/contracts');
 const { createToolRegistry } = require('../src/registry');
+const { humanKeyOptions } = require('./human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
@@ -63,7 +64,7 @@ function makeAgent(extra) {
     approval: createScriptedApproval({ answers: ['y'] }),
     env: {},
     mode: 'scripted'
-  }, extra || {}));
+  }, humanKeyOptions(), extra || {}));
   return { agent, lines, text: () => lines.join('\n') };
 }
 

@@ -15,6 +15,7 @@ const { createAgent } = require('../agent/agent');
 const { createScriptedApproval } = require('../agent/approval');
 const { createLedger, verifyChain } = require('../src/ledger');
 const { createJournal, statePaths } = require('../agent/persistence');
+const { humanKeyOptions } = require('./human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
@@ -36,7 +37,7 @@ function makeAgent(workspace, extra) {
     approval: createScriptedApproval({ answers: ['y', 'y', 'y', 'y'] }),
     env: {},
     mode: 'scripted'
-  }, extra || {}));
+  }, humanKeyOptions(), extra || {}));
   return { agent, lines, text: () => lines.join('\n') };
 }
 

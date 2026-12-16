@@ -26,6 +26,7 @@ const { createJournal, statePaths } = require('../../agent/persistence');
 const { createQueue } = require('../../agent/queue');
 const { createSchedule } = require('../../agent/schedule');
 const path = require('path');
+const { humanKeyOptions } = require('../human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const command = process.argv[2];
@@ -64,7 +65,7 @@ function buildAgent(extra) {
     approval: null,
     env: {},
     mode: 'scripted'
-  }, extra || {}));
+  }, humanKeyOptions(), extra || {}));
 }
 
 async function main() {

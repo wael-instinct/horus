@@ -20,6 +20,7 @@ const port = require('../src/crypto-port');
 const { createSearch, cliProvider, PROVIDERS } = require('./search');
 const { createMailer } = require('./mailer');
 const { createTerminalApproval } = require('./approval');
+const humanKey = require('./human-key');
 const { createPricing } = require('./pricing');
 const { createDaemon } = require('./daemon');
 const { parseWhen } = require('./time');
@@ -31,7 +32,7 @@ const VALUE_FLAGS = new Set([
   'grant-id', 'grant-actions', 'grant-to', 'grant-days', 'grant-max-uses', 'grant-per-day',
   'schedule', 'approve', 'deny', 'verify-ledger', 'search-provider', 'mail'
 ]);
-const BOOLEAN_FLAGS = new Set(['help', 'queue', 'run-now', 'scripted', 'model', 'unattended', 'no-color']);
+const BOOLEAN_FLAGS = new Set(['help', 'queue', 'run-now', 'scripted', 'model', 'unattended', 'no-color', 'enrol-human', 'human-key-status']);
 
 function parseArgs(argv) {
   const flags = {};
@@ -85,6 +86,8 @@ function helpText(lang) {
   lines.push('  --search-provider <p>   ' + (ar ? 'مصدر البحث: duckduckgo (افتراضي) | brave | http | offline' : 'search provider: duckduckgo (default) | brave | http | offline'));
   lines.push('  --mail smtp|file    ' + (ar ? 'الإرسال: smtp حقيقي، أو ملف في outbox (الافتراضي: smtp لو مضبوط)' : 'delivery: real smtp, or a file in outbox (default: smtp when configured)'));
   lines.push('  --queue / --approve <id> / --deny <id>   ' + (ar ? 'طابور الموافقات' : 'the approval queue'));
+  lines.push('  --enrol-human                            ' + (ar ? 'مفتاحك البشري لهذا الـworkspace (كلمة مرور، مرة واحدة)' : 'your human key for this workspace (passphrase, once)'));
+  lines.push('  --human-key-status                       ' + (ar ? 'هل يوجد مفتاح بشري مسجّل' : 'is a human key enrolled'));
   lines.push('  --verify-ledger <path>   ' + (ar ? 'تحقق من سلسلة سجل مصدّر' : 'verify an exported ledger chain'));
   lines.push('');
   lines.push(ar ? 'أوامر:' : 'commands:');
@@ -166,6 +169,115 @@ function mailTransportFor(flags) {
   return 'auto';
 }
 
+// The passphrase, read without echoing it. Raw mode on a terminal; a plain line when stdin is a pipe
+// (a script, a test), where there is no echo to hide anyway.
+function createLineReader() {
+  const lines = [];
+  let waiter = null;
+  let ended = false;
+  const stdin = process.stdin;
+  stdin.setEncoding('utf8');
+  let buffer = '';
+  const push = (line) => {
+    if (waiter) { const w = waiter; waiter = null; w(line); } else lines.push(line);
+  };
+  stdin.on('data', (chunk) => {
+    buffer += chunk;
+    let cut = buffer.indexOf('\n');
+    while (cut >= 0) {
+      push(buffer.slice(0, cut).replace(/\r$/, ''));
+      buffer = buffer.slice(cut + 1);
+      cut = buffer.indexOf('\n');
+    }
+  });
+  stdin.on('end', () => {
+    ended = true;
+    if (buffer.length > 0) { const rest = buffer; buffer = ''; push(rest); }
+    if (waiter) { const w = waiter; waiter = null; w(''); }
+  });
+  return function next() {
+    if (lines.length > 0) return Promise.resolve(lines.shift());
+    if (ended) return Promise.resolve('');
+    return new Promise((resolve) => { waiter = resolve; });
+  };
+}
+
+let lineReader = null;
+
+function askPassphrase(prompt) {
+  return new Promise((resolve) => {
+    const stdin = process.stdin;
+    const stdout = process.stdout;
+    if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') {
+      if (!lineReader) lineReader = createLineReader();
+      stdout.write(prompt);
+      lineReader().then((line) => { stdout.write('\n'); resolve(String(line)); });
+      return;
+    }
+    stdout.write(prompt);
+    let value = '';
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    const onData = (chunk) => {
+      const text = String(chunk);
+      for (const ch of text) {
+        if (ch === '\r' || ch === '\n' || ch === '\u0004') {
+          stdin.setRawMode(false);
+          stdin.pause();
+          stdin.removeListener('data', onData);
+          stdout.write('\n');
+          resolve(value);
+          return;
+        }
+        if (ch === '\u0003') {   // ctrl-c
+          stdin.setRawMode(false);
+          stdin.pause();
+          stdin.removeListener('data', onData);
+          stdout.write('\n');
+          resolve('');
+          return;
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          value = value.slice(0, -1);
+          continue;
+        }
+        value += ch;
+      }
+    };
+    stdin.on('data', onData);
+  });
+}
+
+// The signer the agent calls at a gate. It asks the human for the passphrase, unlocks the key for
+// that one signature, and hands the statement back. One passphrase per approval, by design.
+function makeHumanSigner(opts) {
+  const options = opts || {};
+  return async (fields) => {
+    const passphrase = options.secretPrompt
+      ? String(await options.secretPrompt(options.prompt || 'passphrase: '))
+      : await askPassphrase(options.prompt || 'passphrase: ');
+    if (!passphrase) {
+      const err = new Error('HUMAN_KEY_NO_PASSPHRASE: no passphrase was entered, so nothing was signed');
+      err.code = 'HUMAN_KEY_NO_PASSPHRASE';
+      throw err;
+    }
+    const signed = humanKey.signApproval({
+      dir: options.dir,
+      passphrase,
+      userId: options.userId || fields.userId,
+      taskId: fields.taskId,
+      action: fields.action,
+      riskLevel: fields.riskLevel,
+      params: fields.params,
+      policyVersion: fields.policyVersion
+    });
+    const body = Object.assign({}, signed.statement);
+    delete body.signature;
+    return { statement: body, signature: signed.signature };
+  };
+}
+
 function buildAgent(flags, out, extra) {
   const env = process.env;
   const provider = searchProviderFor(flags, env);
@@ -179,13 +291,28 @@ function buildAgent(flags, out, extra) {
     // whole repository exists to prevent, so it is an error with the missing variable in it.
     throw new Error('MAIL_NOT_CONFIGURED: --mail smtp needs HORUS_SMTP_HOST and HORUS_MAIL_FROM');
   }
+  const workspace = flags.workspace || '.horus-workspace';
+  const stateDir = storage.resolve(workspace, 'state');
+  // A signer only when this workspace has a human key: without one the gate fails closed and says
+  // so, which is better than prompting for a passphrase that can never open anything.
+  const signStatement = humanKey.hasHumanKey(stateDir)
+    ? makeHumanSigner({
+      dir: stateDir,
+      userId: flags.user || 'user-wael',
+      prompt: 'passphrase for the human key: ',
+      // The gate already holds the terminal, so the passphrase is read on the same reader rather
+      // than opening a second one on the same stdin.
+      secretPrompt: (extra && extra.secretPrompt) || null
+    })
+    : null;
   return createAgent(Object.assign({
     userId: flags.user || 'user-wael',
-    workspace: flags.workspace || '.horus-workspace',
+    workspace,
     out,
     env,
     search: createSearch({ env, provider }),
     mailer,
+    signStatement,
     mode: flags.scripted ? 'scripted' : (flags.model ? 'model' : 'auto')
   }, extra || {}));
 }
@@ -603,8 +730,54 @@ async function main() {
   // A grant on its own is a complete command: it is the thing that has to survive the process, so
   // it must be creatable without also running a task in the same breath.
   const grantOnly = Boolean(flags['grant-id'] || flags['grant-actions'] || flags['grant-to']);
-  if (flags.help || (!flags.request && !flags.queue && !flags.approve && !flags.deny && !flags['verify-ledger'] && !grantOnly)) {
+  if (flags.help || (!flags.request && !flags.queue && !flags.approve && !flags.deny && !flags['verify-ledger'] && !flags['enrol-human'] && !flags['human-key-status'] && !grantOnly)) {
     out(helpText(lang));
+    return;
+  }
+
+  // The human's key, enrolled once per workspace. This is the one moment the passphrase is chosen;
+  // it is never stored, and the key file it protects is the only thing that can sign an approval.
+  if (flags['enrol-human']) {
+    const workspace = flags.workspace || '.horus-workspace';
+    const stateDir = storage.resolve(workspace, 'state');
+    const first = await askPassphrase('choose a passphrase for the human key: ');
+    if (!first) {
+      out(lang === 'ar' ? 'لا كلمة مرور، لا مفتاح.' : 'no passphrase, no key.');
+      process.exitCode = 2;
+      return;
+    }
+    const again = await askPassphrase('repeat it: ');
+    if (first !== again) {
+      out(lang === 'ar' ? 'الكلمتان مختلفتان.' : 'the two passphrases differ.');
+      process.exitCode = 2;
+      return;
+    }
+    try {
+      const enrolled = humanKey.enrolHumanKey({ dir: stateDir, passphrase: first, force: Boolean(flags.force) });
+      out(lang === 'ar'
+        ? 'المفتاح البشري جاهز: ' + enrolled.publicPath + ' (بصمة ' + enrolled.fingerprint.slice(0, 16) + ')'
+        : 'human key enrolled: ' + enrolled.publicPath + ' (fingerprint ' + enrolled.fingerprint.slice(0, 16) + ')');
+      out(lang === 'ar'
+        ? 'المفتاح الخاص مشفّر في ' + enrolled.privatePath + ' ولا يُقرأ بدون كلمة المرور.'
+        : 'the private half is encrypted at ' + enrolled.privatePath + ' and opens only with that passphrase.');
+    } catch (err) {
+      out(String(err && err.message ? err.message : err));
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  if (flags['human-key-status']) {
+    const workspace = flags.workspace || '.horus-workspace';
+    const stateDir = storage.resolve(workspace, 'state');
+    if (!humanKey.hasHumanKey(stateDir)) {
+      out(lang === 'ar' ? 'لا يوجد مفتاح بشري في هذا الـworkspace.' : 'no human key is enrolled in this workspace.');
+      process.exitCode = 1;
+      return;
+    }
+    out(lang === 'ar'
+      ? 'مفتاح بشري مسجّل، بصمة ' + humanKey.fingerprintOf(humanKey.readHumanPublicPem(stateDir)).slice(0, 16)
+      : 'human key enrolled, fingerprint ' + humanKey.fingerprintOf(humanKey.readHumanPublicPem(stateDir)).slice(0, 16));
     return;
   }
 
@@ -625,7 +798,10 @@ async function main() {
     : createTerminalApproval({});
   let agent;
   try {
-    agent = buildAgent(flags, out, { approval });
+    agent = buildAgent(flags, out, {
+      approval,
+      secretPrompt: approval && typeof approval.secret === 'function' ? (prompt) => approval.secret(prompt) : null
+    });
   } catch (err) {
     // A bad provider name is a message, not a stack trace.
     out(String(err && err.message ? err.message : err));

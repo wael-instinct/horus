@@ -47,22 +47,23 @@ const REQUIRED_SOURCES = [
   {
     file: 'src/kernel.js',
     phrases: [
-      'plain object the caller builds',
-      'docs/authority-credential.md'
+      'forgery by claim',
+      'code executing inside this program',
+      'docs/isolation-design.md'
     ]
   },
   {
     file: 'README.md',
     phrases: [
-      'The authority is a plain object, so "human only" is a check on the object and not on the person.',
-      'docs/authority-credential.md'
+      'An approval is a signature, and the signature is only as good as the machine.',
+      'docs/isolation-design.md'
     ]
   },
   {
     file: 'docs/review-packet.md',
     phrases: [
-      'The authority is a plain object, so "human only" is a check on the object and not on the person.',
-      'docs/authority-credential.md',
+      'An approval is a signature now, and the signature is only as good as the machine.',
+      'docs/isolation-design.md',
       'reachable by `require()` from any module in the same Node process'
     ]
   }

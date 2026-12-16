@@ -36,7 +36,10 @@ function createHorus(opts) {
     ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys,
     grantsStore: options.grantsStore || null,
     approvalsStore: options.approvalsStore || null,
-    stateTransaction: options.stateTransaction || null
+    stateTransaction: options.stateTransaction || null,
+    nonceStore: options.nonceStore || null,
+    humanPublicKeyPem: options.humanPublicKeyPem || null,
+    humanKeyFingerprint: options.humanKeyFingerprint || null
   });
   const verification = options.verification || createVerificationEngine({ now });
   const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });

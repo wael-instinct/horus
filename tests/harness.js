@@ -3,6 +3,9 @@
 // so a test can prove a tool did not run.
 const { createHorus } = require('../src/pipeline');
 const { createToolRegistry } = require('../src/registry');
+const port = require('../src/crypto-port');
+const { canonical } = require('../src/canonical');
+const { buildApprovalStatement } = require('../agent/human-key');
 
 function buildRegistry() {
   const registry = createToolRegistry();
@@ -90,14 +93,21 @@ function createHarness(opts) {
   clock.set = (iso) => { clockNow = new Date(iso); return clockNow; };
 
   const built = options.registry ? { registry: options.registry, calls: {}, store: { files: new Map(), trash: new Map() } } : buildRegistry();
+  // Every harness has a human key. The private half stays here so a test can sign, and the kernel
+  // gets only the public half: it verifies, it cannot sign. Tests that need no human key (or a
+  // different one) pass options.humanKey.
+  const human = options.humanKey || createTestHuman({ now: clock });
   const horus = createHorus(Object.assign({
     userId: 'user-wael',
     now: clock,
-    registry: built.registry
+    registry: built.registry,
+    humanPublicKeyPem: human.publicKeyPem,
+    humanKeyFingerprint: human.fingerprint
   }, options.horus || {}));
 
   return {
     horus,
+    human,
     clock,
     calls: built.calls,
     store: built.store,
@@ -123,16 +133,62 @@ function issueCapsule(h, steps, extra) {
   }, extra && extra.options ? extra.options : {}));
 }
 
-// The approval names the params it covers, because the kernel refuses one that does not. A test
-// that approves and then runs a step passes the same params to both.
+// A human key pair for a test: the private half signs, the public half is what the kernel verifies
+// against. Nothing here is a shortcut around the signature; it is the same ed25519 signature the CLI
+// produces, with the passphrase step left to the tests that are about the passphrase.
+function createTestHuman(opts) {
+  const options = opts || {};
+  const pair = port.generateKeyPair();
+  const publicKeyPem = port.publicKeyPem(pair.publicKey);
+  return {
+    privateKey: pair.privateKey,
+    publicKeyPem,
+    fingerprint: port.sha256(publicKeyPem).slice(0, 32),
+    // The same statement the terminal builds, signed the same way.
+    statement(fields, overrides) {
+      const o = overrides || {};
+      const body = buildApprovalStatement(Object.assign({
+        userId: options.userId || 'user-wael',
+        policyVersion: options.policyVersion || '1.0.0',
+        now: options.now ? options.now() : new Date(),
+        nonce: o.nonce,
+        ttlMs: o.ttlMs
+      }, fields));
+      return Object.assign({}, body, { signature: port.sign(canonical(body), pair.privateKey) });
+    }
+  };
+}
+
+// Sign a statement for this step with the harness's human key, or with the key a test passes.
+function signFor(h, fields, overrides) {
+  return h.human.statement(fields, overrides);
+}
+
+// The approval names the params it covers, because the kernel refuses one that does not, and it is
+// granted by a signature, because an object literal is not a person. A test that approves and then
+// runs a step passes the same params to both.
 function approve(h, taskId, action, riskLevel, extra) {
+  const e = Object.assign({}, extra || {});
+  const statement = e.statement || (e.params === undefined ? null : signFor(h, { taskId, action, riskLevel, params: e.params }, e.statementOverrides));
+  delete e.statementOverrides;
+  if (statement) e.statement = statement;
   return h.horus.kernel.grantApproval(Object.assign({
     taskId, action, riskLevel, authority: h.authority
-  }, extra || {}));
+  }, e));
+}
+
+// The same, for a call site that builds the input itself.
+function grant(h, fields) {
+  const f = Object.assign({}, fields || {});
+  if (!f.statement && f.params !== undefined) {
+    f.statement = signFor(h, { taskId: f.taskId, action: f.action, riskLevel: f.riskLevel, params: f.params }, f.statementOverrides);
+  }
+  delete f.statementOverrides;
+  return h.horus.kernel.grantApproval(f);
 }
 
 function countIncidents(h, type) {
   return h.horus.ledger.list().filter((e) => e.type === 'security.incident' && (!type || e.data.incidentType === type)).length;
 }
 
-module.exports = { createHarness, buildRegistry, issueCapsule, approve, countIncidents, traceOf };
+module.exports = { createHarness, buildRegistry, issueCapsule, approve, grant, signFor, createTestHuman, countIncidents, traceOf };

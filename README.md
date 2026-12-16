@@ -90,8 +90,10 @@ That is not the only limit. Also true today, and stated here rather than discove
 - **The daemon is one foreground process.** `./horus daemon` stays up and fires what is due, and a task whose time passed while it was down runs once on the next start. But there is no service file, no supervision, no cron integration and no second daemon: if the process is not running, nothing fires on time.
 - **The persisted state is a file on this machine.** `state/grants.json` and `state/ledger.jsonl` survive the process, not the disk. Nothing signs the files individually and nothing replicates them; back them up or lose them.
 - **The hash chain is unkeyed.** It catches an edit anywhere in the history, including an edit made in an earlier run, and a chain that no longer verifies refuses every further append. It does not stop someone who has write access to the file and rewrites the whole thing from scratch: the chain has no secret in it. Signing each event is a later step, and the README will say so when it exists.
-- **The authority object belongs to the human at the terminal**, and the daemon holds the same object the CLI builds. In one process the kernel cannot verify that it came from a person, so "unattended" means "the standing grant decided", not "someone was watching". That is the same limit as above, seen from the other side.
-- **The authority is a plain object, so "human only" is a check on the object and not on the person.** `{ kind: 'human', userId }` is what every mutating kernel method requires, and any code in the process can build one. INV-01 and INV-02 prove that a caller claiming to be an agent is refused; they do not prove that a caller claiming to be the owner is one. What an unforgeable credential would take, which callers change and what it costs is written out in `docs/authority-credential.md`, and it is not built.
+- **An approval is a signature, and the signature is only as good as the machine.** `horus.kernel.grantApproval` will not record an approval at a level that needs one without a statement signed by the human key enrolled for the workspace (`state/human-key.pem`, encrypted with a passphrase through scrypt and AES-256-GCM). A hand-built `{ kind: 'human', userId }` object grants nothing. What that closes: forgery by claim, which is what a tool result, a model plan or a queue entry can produce. What it does not close: code running inside the agent's own process, which can sign with a key it reads, or skip the check. Separating the kernel from the agent is what closes that, and it is not built.
+- **The process seam is designed and not built.** `docs/isolation-design.md` writes down which component moves out of the agent, what crosses between them, where the key would live, and what the design does not fix. Nothing in it exists yet.
+- **The passphrase is typed on the machine that runs the agent.** On the interactive gate it is read on the same reader that asked for the yes; on `--approve` it is read without echo. Either way, a keylogger on that machine gets it, and the human key file sits next to the workspace it protects. This is a defence against forgery by code, not against a compromised laptop.
+- **The daemon cannot approve anything on its own.** It has no passphrase and no signer, so a step that needs an approval queues and waits for a person, and only a standing grant lets it act unattended. That is the intended shape, and it is a behaviour change from earlier versions where the daemon held the same authority object the CLI built.
 
 ## What v0.8 adds: where a value came from, and a price list
 
@@ -510,7 +512,17 @@ Real output from `node examples/quickstart.js` (that file registers three toy to
 4) ledger: 23 events, chain ok: true
 ```
 
-Step 2 happens only after `horus.kernel.grantApproval({ taskId, action: 'email.send', riskLevel: 'R3', authority: human })`. Step 3 is the same gateway, a valid capsule, and one action outside it: refused, with an incident in the ledger.
+Step 2 happens only after `horus.kernel.grantApproval({ taskId, action: 'email.send', riskLevel: 'R3', params, statement })`, where `statement` is a signed approval over those exact params (the example generates a key so it runs with nothing to set up; `agent/human-key.js` is the real one). Step 3 is the same gateway, a valid capsule, and one action outside it: refused, with an incident in the ledger.
+
+The human's side, in a workspace you care about:
+
+```
+node agent/cli.js --enrol-human            # once: choose a passphrase, it is never stored
+node agent/cli.js --human-key-status       # which key this workspace verifies against
+node agent/cli.js --approve q-1a2b3c4d     # shows the plan and the exact params, asks the passphrase, signs
+```
+
+Nothing is approved by an object, a flag or an environment variable. An approval that is not signed with that key is refused, and the refusal is in the ledger.
 
 ## The risk table
 

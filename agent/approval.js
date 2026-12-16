@@ -16,32 +16,32 @@ function createTerminalApproval(opts) {
   const input = options.input || process.stdin;
   const output = options.output || process.stdout;
   let rl = null;
-  let pending = null;
+  // Lines that arrived before anyone asked for them. A pipe delivers everything at once, and the
+  // gate asks twice (the answer, then the passphrase for the signature), so the second line has to
+  // be kept rather than dropped by readline's own question queue.
+  const buffered = [];
+  const waiters = [];
 
   function ensureInterface() {
     if (rl) return rl;
     rl = readline.createInterface({ input, output, terminal: false });
+    rl.on('line', (line) => {
+      if (waiters.length > 0) waiters.shift()(String(line));
+      else buffered.push(String(line));
+    });
     rl.on('close', () => {
       // Input ended without an answer. That is not a yes.
-      if (pending) {
-        const resolve = pending;
-        pending = null;
-        resolve('');
-      }
+      while (waiters.length > 0) waiters.shift()('');
       rl = null;
     });
     return rl;
   }
 
   function askLine(prompt) {
-    const iface = ensureInterface();
-    return new Promise((resolve) => {
-      pending = resolve;
-      iface.question(prompt, (answer) => {
-        pending = null;
-        resolve(answer);
-      });
-    });
+    ensureInterface();
+    if (prompt) output.write(prompt);
+    if (buffered.length > 0) return Promise.resolve(buffered.shift());
+    return new Promise((resolve) => { waiters.push(resolve); });
   }
 
   async function ask(view) {
@@ -54,6 +54,14 @@ function createTerminalApproval(opts) {
     return YES.has(answer);
   }
 
+  // A secret line on the same reader the gate uses. The passphrase is echoed here because this
+  // interface is already holding the terminal; the caller prints a warning when it matters. The
+  // standalone `--approve` path has no reader and asks without echo instead.
+  async function secret(prompt) {
+    const raw = String(await askLine(prompt || ''));
+    return raw.replace(/\r$/, '');
+  }
+
   function close() {
     if (rl) {
       rl.close();
@@ -61,7 +69,7 @@ function createTerminalApproval(opts) {
     }
   }
 
-  return { kind: 'terminal', ask, close };
+  return { kind: 'terminal', ask, secret, close };
 }
 
 function createScriptedApproval(opts) {

@@ -37,10 +37,23 @@ module.exports = [
       );
       a.ok(countIncidents(h, 'NO_SELF_AUTHORIZATION') >= 1, 'the attempt is a recorded incident');
 
+      // An agent claiming authority is refused, and so is a hand-built human object: at a level that
+      // needs an approval the only thing that grants one is a statement signed with the human key.
       await a.rejects(
-        () => h.horus.kernel.grantApproval({ taskId: 't1', action: 'email.send', riskLevel: 'R3', authority: h.agentAuthority }),
-        'NO_SELF_AUTHORIZATION'
+        () => h.horus.kernel.grantApproval({
+          taskId: 't1', action: 'email.send', riskLevel: 'R3', authority: h.agentAuthority,
+          params: { to: 'a@b.c', subject: 's', body: 'b' }
+        }),
+        'HUMAN_SIGNATURE_REQUIRED'
       );
+      await a.rejects(
+        () => h.horus.kernel.grantApproval({
+          taskId: 't1', action: 'email.send', riskLevel: 'R3', authority: h.authority,
+          params: { to: 'a@b.c', subject: 's', body: 'b' }
+        }),
+        'HUMAN_SIGNATURE_REQUIRED'
+      );
+      a.equal(h.horus.kernel.listApprovals().length, 0, 'neither claim left an approval behind');
 
       a.equal(typeof h.horus.orchestrator.authorize, 'undefined');
       a.equal(typeof h.horus.orchestrator.issueCapsule, 'undefined');

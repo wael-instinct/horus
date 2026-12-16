@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const { createAgent } = require('../agent/agent');
 const { createScriptedApproval } = require('../agent/approval');
 const { verifyChain } = require('../src/ledger');
+const { humanKeyOptions } = require('./human');
 
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
@@ -29,7 +30,7 @@ function makeAgent(extra) {
     approval: createScriptedApproval({ answers: ['y', 'y', 'y'] }),
     env: {},
     mode: 'scripted'
-  }, extra || {}));
+  }, humanKeyOptions(), extra || {}));
   return { agent, lines, text: () => lines.join('\n') };
 }
 
