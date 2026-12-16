@@ -39,6 +39,8 @@ function createHorus(opts) {
   });
   const verification = options.verification || createVerificationEngine({ now });
   const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });
+  // The one handoff: after this the registry can no longer produce a ticket, and the gateway can.
+  if (registry && typeof registry.bindGateway === 'function') registry.bindGateway(gateway);
   const orchestrator = createOrchestrator({ gateway, ledger });
   const aocs = createAocs({ ledger, kernel, now });
   const memory = createMemoryService({ now });

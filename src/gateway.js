@@ -34,7 +34,9 @@ function createExecutionGateway(opts) {
   const registry = options.registry;
   // Fail closed: no minter means the gateway cannot present a valid ticket, and every execute is
   // refused at the registry rather than running without one.
-  const mintTicket = registry && typeof registry.ticketMinter === 'function' ? registry.ticketMinter() : null;
+  // The registry hands the minter over with bindGateway, once, at construction. Until that happens
+  // this gateway cannot present a ticket, so every execute is refused rather than running unguarded.
+  let mintTicket = null;
   const kernel = options.kernel;                 // used ONLY for publicKey + live isRevoked / isAgentQuarantined
   const kernelPublicKey = options.kernelPublicKey || (kernel && kernel.publicKey);
   const ledger = options.ledger;
@@ -459,8 +461,17 @@ function createExecutionGateway(opts) {
     return outcome;
   }
 
+  // Called by the registry's bindGateway. Not a public way to get a ticket: it only stores what it is
+  // given, and what it is given comes from the registry's closure.
+  function attachTicketMinter(fn) {
+    if (typeof fn !== 'function') throw new Error('attachTicketMinter: a mint function is required');
+    mintTicket = fn;
+    return { ok: true };
+  }
+
   return {
     execute,
+    attachTicketMinter,
     recoveredFromLedger: recovered,
     idempotencyKeys: () => Array.from(idempotency.keys()),
     // Read-only view, for tests and for the UI: how many capsule nonces this gateway remembers.

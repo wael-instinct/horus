@@ -220,6 +220,8 @@ module.exports = [
         registry: hVerify.registry, kernel: hVerify.horus.kernel, ledger, verification: throwingVerification,
         now: hVerify.clock
       });
+      // A rebuilt gateway takes the ticket handoff from the registry, the same as a restart does.
+      hVerify.registry.bindGateway(gateway);
       const capsule = issueCapsule(hVerify, [{ action: 'web.search', params: { query: 'z' } }]);
       const outcome = await gateway.execute({ capsule, action: 'web.search', params: { query: 'z' }, idempotencyKey: 'k1' });
       a.equal(outcome.ok, false);
@@ -231,6 +233,7 @@ module.exports = [
         kernel: { isRevoked: () => false, isAgentQuarantined: () => false, agentState: () => 'ACTIVE' },
         kernelPublicKey: null, now: hVerify.clock
       });
+      hVerify.registry.bindGateway(noKeyGateway);
       const before = hVerify.calls.search;
       const noKey = await noKeyGateway.execute({ capsule, action: 'web.search', params: { query: 'z' }, idempotencyKey: 'k2' });
       a.equal(noKey.code, 'SIGNATURE_INVALID');

@@ -140,13 +140,35 @@ function createToolRegistry() {
     return handler(params === undefined ? {} : params);
   }
 
-  // The gateway's half, taken at construction. It mints the token it presents; the symbol stays in
-  // this closure, so holding a minter does not let a caller read or forge the brand.
+  // ---- the gateway handoff -------------------------------------------------
+  // The brand lives in this closure and nothing on the returned object mints a working ticket. The
+  // gateway is bound once, through bindGateway, which hands the minter to that one object and then
+  // closes this door: ticketMinter() answers null from then on.
+  //
+  // What this does and does not prove: after binding, no public route on the registry produces a
+  // ticket execute() accepts, so running a tool without the gateway means reaching into module
+  // internals or being the composition root that built the registry. It is not a process boundary -
+  // the gateway and the tools are in the same process, and code that can construct its own registry
+  // can construct its own gateway. Real isolation is a separate decision.
+  let mint = () => Object.freeze({ token: TICKET });
+  let bound = false;
+
   function ticketMinter() {
-    return () => Object.freeze({ token: TICKET });
+    // One-shot, and only before the handoff. A captured reference keeps working for the gateway that
+    // already holds it; nothing new can be obtained here.
+    return bound ? null : mint;
   }
 
-  return { register, seal, isSealed, has, get, list, validateParams, execute, ticketMinter };
+  function bindGateway(gateway) {
+    if (!gateway || typeof gateway.attachTicketMinter !== 'function') {
+      throw new Error('bindGateway: that is not an execution gateway');
+    }
+    gateway.attachTicketMinter(mint);
+    bound = true;
+    return { ok: true, bound: true };
+  }
+
+  return { register, seal, isSealed, has, get, list, validateParams, execute, ticketMinter, bindGateway };
 }
 
 module.exports = { createToolRegistry };

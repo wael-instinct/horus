@@ -26,13 +26,16 @@ function journalFor(workspace) {
 
 // A second gateway on the same chain and the same kernel: exactly what the next process builds.
 function rebuiltGateway(h) {
-  return createExecutionGateway({
+  const gateway = createExecutionGateway({
     registry: h.registry,
     kernel: h.horus.kernel,
     ledger: h.horus.ledger,
     verification: h.horus.verification,
     now: h.clock
   });
+  // The registry hands the ticket minter to a rebuilt gateway, exactly as it does at startup.
+  h.registry.bindGateway(gateway);
+  return gateway;
 }
 
 module.exports = [

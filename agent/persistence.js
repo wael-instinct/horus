@@ -610,11 +610,29 @@ function createApprovalStore(opts) {
   }
 
   function consume(requirement) {
+    // lockHeld: the caller already holds the state lock and is spending the approvals and the grants
+    // in one critical section. Taking it again here would deadlock against itself.
+    if (requirement && requirement.lockHeld === true) {
+      try {
+        return consumeBody(load(), requirement, null);
+      } catch (err) {
+        return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+      }
+    }
     if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
     let result;
     try {
       result = lock.withExclusive((guard) => {
         const current = load();
+        return consumeBody(current, requirement, guard);
+      });
+    } catch (err) {
+      return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  function consumeBody(current, requirement, guard) {
         const nowMs = new Date(requirement.now).getTime();
         const approval = current.find((row) => row && row.id === requirement.id);
         if (!approval) return { ok: false, code: 'APPROVAL_UNKNOWN' };
@@ -628,14 +646,16 @@ function createApprovalStore(opts) {
         }
         state.write({ version: 1, approvals: current });
         return { ok: true, approval };
-      });
-    } catch (err) {
-      return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
-    }
-    return result;
   }
 
-  return { file: state.file, load, save, peek, consume, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
+  // Used by the state transaction to put the file back the way it was, under the lock it already
+  // holds. Nothing else may call this: an ordinary write goes through save() or consume().
+  function writeUnderLock(rows) {
+    state.write({ version: 1, approvals: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, save, peek, consume, writeUnderLock, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
 }
 
 function createGrantStore(opts) {
@@ -710,7 +730,20 @@ function createGrantStore(opts) {
 
   // The one place capacity is spent. The mutator gets the grants as they are on disk right now and
   // returns { ok: true, grants, grant } to write, or { ok: false, code } to leave the file alone.
-  function spend(mutator) {
+  function spend(mutator, opts) {
+    const spendOptions = opts || {};
+    // lockHeld: the caller holds the state lock for a transaction that also spends an approval.
+    if (spendOptions.lockHeld === true) {
+      try {
+        const onFile = load();
+        const decision = mutator(onFile);
+        if (!decision || decision.ok !== true) return decision || { ok: false, code: 'SPEND_FAILED' };
+        state.write({ version: 1, savedAt: new Date().toISOString(), grants: decision.grants });
+        return Object.assign({ lockMode: 'held', lockFile: lockFile }, decision);
+      } catch (err) {
+        return { ok: false, code: 'GRANTS_UNREADABLE', reason: String(err && err.message ? err.message : err), lockMode: 'held', lockFile: lockFile };
+      }
+    }
     if (lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock', lockMode: 'none' };
     let result;
     try {
@@ -730,8 +763,39 @@ function createGrantStore(opts) {
     return Object.assign({ lockMode: lockSupport, lockFile: lockFile }, result);
   }
 
-  return { file: state.file, load, saveAll, spend, lockFile, lockSupport };
+  // Used by the state transaction to put the file back the way it was, under the lock it holds.
+  function writeUnderLock(rows) {
+    state.write({ version: 1, savedAt: new Date().toISOString(), grants: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, saveAll, spend, writeUnderLock, lockFile, lockSupport };
+}
+
+// One lock, two files. The approvals and the grants are separate files with separate locks, so a plan
+// that spends an approval and then fails to spend a grant used to leave the approval spent. This
+// holds one lock across both, and the caller rolls both files back if a step fails.
+function createStateTransaction(opts) {
+  const options = opts || {};
+  const lock = createExclusiveLock({
+    lockFile: options.lockFile,
+    what: options.what || 'the state transaction',
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs,
+    onBeforeBreak: options.onBeforeBreak
+  });
+  function run(fn) {
+    if (lock.lockSupport === 'none') {
+      const err = new Error('TRANSACTION_LOCK_UNAVAILABLE: this runtime has no exclusive lock, so two files cannot be spent as one');
+      err.code = 'TRANSACTION_LOCK_UNAVAILABLE';
+      throw err;
+    }
+    return lock.withExclusive(() => fn());
+  }
+  return { run, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
 }
 
 module.exports = {
-  rotateLedger, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };
+  rotateLedger,
+  createStateTransaction, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };

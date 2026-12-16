@@ -561,6 +561,7 @@ module.exports = [
         registry: h.registry, kernel: h.horus.kernel, ledger: journalFor(ws) && h.horus.ledger,
         verification: h.horus.verification, now: h.clock
       });
+      h.registry.bindGateway(rebuiltGateway);
       const rebuilt = { gateway: rebuiltGateway, calls: h.calls };
       a.ok(rebuiltGateway.recoveredFromLedger.executed >= 1, 'the rebuild read the intent back');
       a.ok(rebuiltGateway.idempotencyKeys().includes('k-crash'), 'the key is still taken');
@@ -1295,6 +1296,7 @@ module.exports = [
           registry: h.registry, kernel: h.horus.kernel, ledger: h.horus.ledger,
           verification: h.horus.verification, now: h.clock
         });
+        h.registry.bindGateway(rebuilt);
         const retry = await rebuilt.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k-' + point.failAt });
         if (point.expected === 'not_executed') {
           a.equal(retry.ok, true, point.failAt + ': nothing had run, so the retry runs it: ' + JSON.stringify(retry).slice(0, 160));
@@ -1335,6 +1337,7 @@ module.exports = [
         registry: h.registry, kernel: h.horus.kernel, ledger: h.horus.ledger,
         verification: h.horus.verification, now: h.clock
       });
+      h.registry.bindGateway(rebuilt);
       const again = await rebuilt.execute({ capsule, action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' }, idempotencyKey: 'k-money' });
       a.equal(again.ok, false, 'the retry is refused');
       a.equal(h.calls.send, 1, 'and the message was not sent a second time');
@@ -1450,6 +1453,57 @@ module.exports = [
       a.equal(issued.data.permitId, capsule.id, 'the issue event names the permit');
       a.equal(issued.data.policyVersion, '1.0.0', 'and the version');
       a.deepStrictEqual(issued.data.evidence, capsule.evidence, 'and the same evidence the permit carries');
+    }
+  }
+,
+  {
+    // Batch 1(e), second attempt. The first one handed the minter out as a public method, so the
+    // bypass moved instead of closing: registry.ticketMinter() was a working ticket. The registry
+    // now hands the minter to one gateway at bind time and answers null after that.
+    //
+    // What this proves: after binding, no public route on the registry produces a ticket execute()
+    // accepts, and the handler does not run. What it does not prove: this is not a process boundary.
+    // Code that can build its own registry can build its own gateway, and the tools are in this
+    // process. It raises the cost from one line to being the composition root.
+    name: 'BOUNDARY - after the gateway is bound, nothing on the registry mints a working ticket',
+    fn: async () => {
+      const { createVerificationEngine } = require('../src/verification');
+      let ran = 0;
+      const registry = createToolRegistry();
+      registry.register({
+        action: 'email.send', riskLevel: 'R3', params: {},
+        handler: () => { ran += 1; return { ok: true, data: {} }; }
+      });
+      registry.seal();
+
+      const ledger = createLedger({});
+      const gateway = createExecutionGateway({
+        registry, kernel: null, ledger, verification: createVerificationEngine({}), now: h => h
+      });
+      registry.bindGateway(gateway);
+      a.equal(registry.ticketMinter(), null, 'the registry hands out no minter once the gateway is bound');
+
+      // Every public route a module holding only the registry has, one at a time.
+      const routes = [
+        () => registry.execute('email.send', {}, registry.ticketMinter && registry.ticketMinter()),
+        () => registry.execute('email.send', {}, { token: Symbol('horus.gateway.ticket') }),
+        () => registry.execute('email.send', {}, { token: 'horus.gateway.ticket' }),
+        () => registry.execute('email.send', {}, {}),
+        () => registry.execute('email.send', {}, null)
+      ];
+      for (let i = 0; i < routes.length; i += 1) {
+        let refused = null;
+        try { await routes[i](); } catch (err) { refused = err; }
+        a.ok(refused, 'route ' + i + ' does not run a tool');
+      }
+      a.equal(ran, 0, 'no route ran the handler');
+
+      // And the gateway that took the handoff does work, so the refusal above is about the route and
+      // not about the registry being broken.
+      a.equal(typeof gateway.attachTicketMinter, 'function', 'the gateway took the minter');
+      let second = null;
+      try { registry.bindGateway({ notAGateway: true }); } catch (err) { second = err; }
+      a.ok(second && /not an execution gateway/.test(String(second.message)), 'binding something that is not a gateway is refused');
     }
   }
 ];

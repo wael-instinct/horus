@@ -68,6 +68,9 @@ function createAuthorityKernel(opts) {
   const POLICY_VERSION = (options && options.policyVersion) || DEFAULT_CONSTITUTION.version;
   const assessmentRefs = new Map();
   const policyGrants = new Map();
+  // When the host has a state transaction, the commit phase spends the approvals file and the grants
+  // file under one lock and rolls both back on failure. Without one, the old behaviour stands.
+  const stateTransaction = (options && options.stateTransaction) || null;
   const agentStates = new Map();
   const issuedCapsules = new Map();
   // v0.2 - standing grants: a narrow pre-authorization for one named task, with conditions,
@@ -357,9 +360,43 @@ function createAuthorityKernel(opts) {
     return { ok: true };
   }
 
-  function consumeApproval(id) {
+  // The two files as they were, so a failed commit can put both back. Only meaningful under the
+  // transaction lock: outside it another process could have spent in between.
+  function snapshotSpendState() {
+    const before = { approvals: null, grants: null };
+    try { if (approvalsStore) before.approvals = approvalsStore.load(); } catch (err) { before.approvals = null; }
+    try { if (grantsStore) before.grants = grantsStore.load(); } catch (err) { before.grants = null; }
+    return before;
+  }
+
+  function restoreSpendState(before, cause) {
+    if (!before) return;
+    let restored = false;
+    if (before.approvals && approvalsStore && typeof approvalsStore.writeUnderLock === 'function') {
+      approvalsStore.writeUnderLock(before.approvals);
+      approvals.clear();
+      for (const row of before.approvals) if (row && row.id) approvals.set(row.id, row);
+      restored = true;
+    }
+    if (before.grants && grantsStore && typeof grantsStore.writeUnderLock === 'function') {
+      grantsStore.writeUnderLock(before.grants);
+      standingGrants.clear();
+      for (const row of before.grants) if (row && row.id) standingGrants.set(row.id, row);
+      standingUses.clear();
+      restored = true;
+    }
+    if (restored) {
+      ledger.append({
+        type: 'kernel.spend_rolled_back', taskId: null, actor: 'authority-kernel',
+        data: { reason: String(cause && cause.message ? cause.message : cause).slice(0, 300) }
+      });
+    }
+  }
+
+  function consumeApproval(id, opts) {
+    const held = opts && opts.lockHeld === true;
     if (approvalsStore) {
-      const spent = approvalsStore.consume({ id, now: now() });
+      const spent = approvalsStore.consume({ id, now: now(), lockHeld: held });
       if (spent.ok !== true) return { ok: false, code: spent.code || 'APPROVAL_SPENT' };
       const local = approvals.get(id);
       if (local) {
@@ -378,7 +415,7 @@ function createAuthorityKernel(opts) {
   }
 
   // The standing-grant path: it spends capacity, so it is only reached in the commit phase.
-  function findStandingApproval(taskId, action, riskLevel, capability, params) {
+  function findStandingApproval(taskId, action, riskLevel, capability, params, opts) {
     const paramsHash = params === undefined ? null : sha256(canonical(params));
     if (!capability) return null;
     // The cached standing approval is per task, action and params. A second step with the same
@@ -388,7 +425,7 @@ function createAuthorityKernel(opts) {
     const usedAt = new Date(now()).toISOString();
     // Check, spend and write are one critical section. The check runs on the grants file as it is
     // right now, inside the lock, so two processes cannot both find the same use free.
-    const spent = spendOne(capability, action, riskLevel, params, usedAt, taskId);
+    const spent = spendOne(capability, action, riskLevel, params, usedAt, taskId, opts);
     if (!spent.ok) {
       // Not covering the step is the ordinary answer: it needs the human. Anything else means the
       // capacity could not be spent safely, so it was not spent, and that is recorded.
@@ -455,7 +492,8 @@ function createAuthorityKernel(opts) {
 
   // One spend. With a grants file this is the store's critical section; without one the grant set
   // belongs to this process alone and the check below is the whole story.
-  function spendOne(capability, action, riskLevel, params, usedAt, taskId) {
+  function spendOne(capability, action, riskLevel, params, usedAt, taskId, opts) {
+    const held = opts && opts.lockHeld === true;
     const nowMs = new Date(now()).getTime();
     const today = dayKey(now());
     const covers = (grant) => grantCovers(grant, capability, action, riskLevel, params, nowMs, today);
@@ -476,7 +514,7 @@ function createAuthorityKernel(opts) {
       fresh.uses = Array.isArray(fresh.uses) ? fresh.uses : [];
       fresh.uses.push(usedAt);
       return { ok: true, grants: onFile, grant: fresh };
-    });
+    }, { lockHeld: held });
     if (!outcome || outcome.ok !== true) return outcome || { ok: false, code: 'SPEND_FAILED' };
     // Keep this process's view in step with the file, so the read-only views do not lag behind.
     const memory = standingGrants.get(outcome.grant.id);
@@ -1000,83 +1038,99 @@ function createAuthorityKernel(opts) {
       err.assessments = plan.assessments;
       throw err;
     }
-    for (const item of ready) {
-      const a = item.assessment;
-      if (item.approval) {
-        const spent = consumeApproval(item.approval.id);
-        if (spent.ok !== true) {
-          // Another process spent it between the precheck and here, or it expired in between.
-          incident('APPROVAL_CONSUME_REFUSED', { taskId, action: a.action, approvalId: item.approval.id, code: spent.code });
-          ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
-          const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
+    // Batch 1(c): the approvals file and the grants file are spent inside one lock, and if a step
+    // fails after an earlier step already spent, both files are put back as they were. Without this a
+    // plan that spends an approval and then cannot spend its grant leaves the approval spent.
+    const commitAndIssue = () => {
+      for (const item of ready) {
+        const a = item.assessment;
+        if (item.approval) {
+          const spent = consumeApproval(item.approval.id, { lockHeld: Boolean(stateTransaction) });
+          if (spent.ok !== true) {
+            // Another process spent it between the precheck and here, or it expired in between.
+            incident('APPROVAL_CONSUME_REFUSED', { taskId, action: a.action, approvalId: item.approval.id, code: spent.code });
+            ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
+            const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
+            err.code = 'APPROVAL_REQUIRED';
+            err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
+            err.assessments = plan.assessments;
+            throw err;
+          }
+          approvalRefs.push({
+            id: spent.approval.id, action: spent.approval.action, riskLevel: spent.approval.riskLevel,
+            kind: spent.approval.kind, approvedBy: spent.approval.approvedBy,
+            // Carried so the gateway can re-check the grant at the moment of the effect. An R4
+            // approval rests on a policy grant, and a grant revoked or exhausted after the capsule
+            // was signed used to leave the capsule runnable.
+            taskId: spent.approval.taskId, policyGrantId: spent.approval.policyGrantId || null
+          });
+          continue;
+        }
+        const standing = findStandingApproval(taskId, a.action, a.riskLevel, req.capability, a.params, { lockHeld: Boolean(stateTransaction) });
+        if (!standing) {
+          const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
           err.code = 'APPROVAL_REQUIRED';
-          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
+          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
           err.assessments = plan.assessments;
           throw err;
         }
-        approvalRefs.push({
-          id: spent.approval.id, action: spent.approval.action, riskLevel: spent.approval.riskLevel,
-          kind: spent.approval.kind, approvedBy: spent.approval.approvedBy,
-          // Carried so the gateway can re-check the grant at the moment of the effect. An R4
-          // approval rests on a policy grant, and a grant revoked or exhausted after the capsule
-          // was signed used to leave the capsule runnable.
-          taskId: spent.approval.taskId, policyGrantId: spent.approval.policyGrantId || null
-        });
-        continue;
+        approvalRefs.push({ id: standing.id, action: standing.action, riskLevel: standing.riskLevel, kind: standing.kind, approvedBy: standing.approvedBy });
       }
-      const standing = findStandingApproval(taskId, a.action, a.riskLevel, req.capability, a.params);
-      if (!standing) {
-        const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
-        err.code = 'APPROVAL_REQUIRED';
-        err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
-        err.assessments = plan.assessments;
+
+      const allowedActions = Array.from(new Set(req.steps.map((s) => s.action)));
+      const issuedAt = new Date(now()).toISOString();
+      const expiresAt = new Date(new Date(now()).getTime() + (req.ttlMs || ttlMs)).toISOString();
+      // The capsule's riskLevel is the highest step in the plan, which is what the gate needs. The
+      // verification level is per step, from that step's own table row, so an R1 write next to an R3
+      // send is verified as a write (V2) instead of inheriting the send's security review (V4).
+      const actionLevels = {};
+      for (const row of plan.assessments) {
+        if (row && row.action) actionLevels[row.action] = row.riskLevel;
+      }
+      const body = {
+        id: 'cap-' + port.randomHex(9),
+        taskId,
+        agentId: req.agentId,
+        userId,
+        allowedActions,
+        scope: req.scope || deriveScope(req.steps),
+        riskLevel: plan.riskLevel,
+        actionLevels,
+        approvals: approvalRefs,
+        issuedAt,
+        expiresAt,
+        maxUses: Number.isInteger(req.maxUses) ? req.maxUses : req.steps.length,
+        nonce: port.randomHex(16),
+        // Batch 1(d): the permit names itself, the constitution it was issued under, and the rows that
+        // support it, so a ledger entry can point at a permit and a permit can point at its evidence.
+        policyVersion: POLICY_VERSION,
+        evidence: approvalRefs.map((ref) => ref.id).concat(evidenceFor(taskId).map((row) => 'ledger#' + row.seq))
+      };
+      body.permitId = body.id;
+      const capsule = Object.assign({}, body, { signature: sign(body) });
+      const shapeErrors = validateCapsuleShape(capsule);
+      if (shapeErrors.length > 0) throw new Error('capsule shape invalid: ' + shapeErrors.join('; '));
+      issuedCapsules.set(capsule.id, capsule);
+      ledger.append({
+        type: 'capsule.issued', taskId, actor: 'authority-kernel',
+        data: {
+          capsule: body, signatureHash: sha256(capsule.signature),
+          permitId: capsule.permitId, policyVersion: capsule.policyVersion, evidence: capsule.evidence
+        }
+      });
+      return capsule;
+    };
+
+    if (!stateTransaction) return commitAndIssue();
+    return stateTransaction.run(() => {
+      const before = snapshotSpendState();
+      try {
+        return commitAndIssue();
+      } catch (err) {
+        restoreSpendState(before, err);
         throw err;
       }
-      approvalRefs.push({ id: standing.id, action: standing.action, riskLevel: standing.riskLevel, kind: standing.kind, approvedBy: standing.approvedBy });
-    }
-
-    const allowedActions = Array.from(new Set(req.steps.map((s) => s.action)));
-    const issuedAt = new Date(now()).toISOString();
-    const expiresAt = new Date(new Date(now()).getTime() + (req.ttlMs || ttlMs)).toISOString();
-    // The capsule's riskLevel is the highest step in the plan, which is what the gate needs. The
-    // verification level is per step, from that step's own table row, so an R1 write next to an R3
-    // send is verified as a write (V2) instead of inheriting the send's security review (V4).
-    const actionLevels = {};
-    for (const row of plan.assessments) {
-      if (row && row.action) actionLevels[row.action] = row.riskLevel;
-    }
-    const body = {
-      id: 'cap-' + port.randomHex(9),
-      taskId,
-      agentId: req.agentId,
-      userId,
-      allowedActions,
-      scope: req.scope || deriveScope(req.steps),
-      riskLevel: plan.riskLevel,
-      actionLevels,
-      approvals: approvalRefs,
-      issuedAt,
-      expiresAt,
-      maxUses: Number.isInteger(req.maxUses) ? req.maxUses : req.steps.length,
-      nonce: port.randomHex(16),
-      // Batch 1(d): the permit names itself, the constitution it was issued under, and the rows that
-      // support it, so a ledger entry can point at a permit and a permit can point at its evidence.
-      policyVersion: POLICY_VERSION,
-      evidence: approvalRefs.map((ref) => ref.id).concat(evidenceFor(taskId).map((row) => 'ledger#' + row.seq))
-    };
-    body.permitId = body.id;
-    const capsule = Object.assign({}, body, { signature: sign(body) });
-    const shapeErrors = validateCapsuleShape(capsule);
-    if (shapeErrors.length > 0) throw new Error('capsule shape invalid: ' + shapeErrors.join('; '));
-    issuedCapsules.set(capsule.id, capsule);
-    ledger.append({
-      type: 'capsule.issued', taskId, actor: 'authority-kernel',
-      data: {
-        capsule: body, signatureHash: sha256(capsule.signature),
-        permitId: capsule.permitId, policyVersion: capsule.policyVersion, evidence: capsule.evidence
-      }
     });
-    return capsule;
   }
 
   function revoke(capsuleId, input) {
