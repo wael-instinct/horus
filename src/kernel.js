@@ -660,6 +660,23 @@ function createAuthorityKernel(opts) {
     const outcome = grantsStore.spend((onFile) => {
       const fresh = (Array.isArray(onFile) ? onFile : []).find((grant) => covers(grant));
       if (!fresh) return { ok: false, code: 'NOT_COVERED', reason: 'no live grant covers this step on the file' };
+      // The file is data, and it was read before this lock was taken. loadGrants checked it against
+      // the chain at load; a file edited between load and spend was never checked by anything, so
+      // the same check runs here, inside the critical section, before a use is written. Without it
+      // the edit widens the grant and the chain never learns.
+      const problem = checkLoadedGrant(fresh);
+      if (problem) return { ok: false, code: 'GRANT_REFUSED', reason: 'the grant on the file is not acceptable: ' + problem };
+      const chain = ledger.list();
+      const recorded = chain.filter((e) => e.type === 'approval.standing_granted' && e.data && e.data.grantId === fresh.id).pop();
+      if (!recorded) {
+        return { ok: false, code: 'GRANT_NOT_ON_CHAIN', reason: 'the ledger has no approval.standing_granted event for ' + fresh.id };
+      }
+      const drift = grantDrift(fresh, recorded.data, chain);
+      if (drift) return { ok: false, code: 'GRANT_DRIFT', reason: 'the grant on the file and the chain disagree: ' + drift };
+      const revoked = chain.find((e) => e.type === 'approval.standing_revoked' && e.data && e.data.grantId === fresh.id);
+      if (revoked && !fresh.revokedAt) {
+        return { ok: false, code: 'GRANT_REVOKED', reason: 'the grant was revoked at ' + revoked.ts + ', which the file does not record' };
+      }
       fresh.uses = Array.isArray(fresh.uses) ? fresh.uses : [];
       fresh.uses.push(usedAt);
       return { ok: true, grants: onFile, grant: fresh };
@@ -982,10 +999,9 @@ function createAuthorityKernel(opts) {
     const rows = [];
     for (let index = 0; index < steps.length; index++) {
       const step = steps[index];
-      // The same trace the authorization will use. Without it, a step that names a destination is
-      // denied here as untraced while the run that follows has a trace for it, and the two views
-      // of the same plan disagree.
-      const trace = supplied[index] || { action: step && step.action, marked: [], taintedDestinations: [] };
+      // The same trace the authorization will use, and the same absence: a step nobody traced is
+      // untraced here too, so this view and the authorization cannot disagree.
+      const trace = supplied[index] || null;
       let assessed;
       try {
         assessed = assessStep(step, null, trace);
@@ -1086,19 +1102,21 @@ function createAuthorityKernel(opts) {
       return { taskId: req.taskId, assessments: [], decision: 'DENY', reason: 'empty plan', code: 'EMPTY_PLAN' };
     }
     const assessments = [];
-    // Provenance arrives as one trace per step, computed by the caller from the request text and
-    // the tool results it has read. Absent, nothing changes: the taint check is an additional
-    // refusal, never a requirement that a caller has to satisfy to run.
+    // Provenance arrives as one trace per step, computed by the caller from the request text and the
+    // tool results it has read. A step with no trace is refused when it names a destination
+    // (PROVENANCE_REQUIRED): the taint check can only refuse what it is told about, so an absent
+    // trace is a refusal, not a default. Nothing here fills one in.
     const provenance = Array.isArray(req.provenance) ? req.provenance : [];
     if (provenance.length > 0) {
       ledger.append({
         type: 'provenance.traced', taskId: req.taskId, actor: 'authority-kernel',
         data: {
-          steps: provenance.map((row) => ({
-            action: row.action,
-            fields: row.fields,
-            marked: row.marked,
-            taintedDestinations: row.taintedDestinations
+          steps: provenance.map((row, index) => ({
+            action: row && row.action !== undefined ? row.action : (steps[index] && steps[index].action),
+            traced: Boolean(row),
+            fields: row ? row.fields : null,
+            marked: row ? row.marked : [],
+            taintedDestinations: row ? row.taintedDestinations : []
           }))
         }
       });
@@ -1119,6 +1137,9 @@ function createAuthorityKernel(opts) {
           reason: 'a check threw (' + String(err && err.message) + '), so execution is denied'
         };
       }
+      // The position of the step in the plan. Two steps of one action are two steps, and whoever
+      // grants an approval has to name the one they saw: an action name is not an address.
+      a.index = index;
       assessments.push(a);
     }
     let decision = 'ALLOW';
@@ -1206,7 +1227,7 @@ function createAuthorityKernel(opts) {
       if (peeked) { ready.push({ assessment: a, approval: peeked }); continue; }
       const grant = req.capability ? standingFor(req.capability, a.action, a.riskLevel, a.params) : null;
       if (grant) { ready.push({ assessment: a, grant }); continue; }
-      missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params });
+      missing.push({ action: a.action, index: a.index, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params });
     }
     if (missing.length > 0) {
       ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing } });
@@ -1253,7 +1274,7 @@ function createAuthorityKernel(opts) {
             ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
             const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
             err.code = 'APPROVAL_REQUIRED';
-            err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
+            err.missing = [{ action: a.action, index: a.index, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
             err.assessments = plan.assessments;
             throw err;
           }
@@ -1271,7 +1292,7 @@ function createAuthorityKernel(opts) {
         if (!standing) {
           const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
           err.code = 'APPROVAL_REQUIRED';
-          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
+          err.missing = [{ action: a.action, index: a.index, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
           err.assessments = plan.assessments;
           throw err;
         }

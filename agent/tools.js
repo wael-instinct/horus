@@ -51,6 +51,28 @@ function resolveInside(root, relative, opts) {
   return abs;
 }
 
+// The workspace holds the kernel's private key and the approval and grant files under state/. The
+// read tool resolves any path inside the workspace, so it would serve them: an R0 read of
+// state/kernel-key.pem is a read of the key that signs every capsule. The guard belongs here, at
+// the tool, because the tool is what turns a path into bytes.
+const STATE_DIR = 'state';
+
+function shownRel(workspace, abs) {
+  const rel = storage.relative(storage.resolve(workspace, '.'), abs);
+  return rel && !rel.startsWith('..') ? rel : abs;
+}
+
+function stateRefusal(abs, workspace, stateDir) {
+  const roots = [];
+  if (stateDir) roots.push(storage.resolve(stateDir, '.'));
+  roots.push(storage.resolve(workspace, STATE_DIR));
+  for (const root of roots) {
+    const withSep = root.endsWith(storage.sep) ? root : root + storage.sep;
+    if (abs === root || abs.startsWith(withSep)) return root;
+  }
+  return null;
+}
+
 function buildTools(opts) {
   const options = opts || {};
   const search = options.search;
@@ -74,6 +96,11 @@ function buildTools(opts) {
       params: { path: { type: 'string', required: true, maxLength: 300 } },
       handler: (p) => {
         const abs = resolveInside(options.workspace, p.path);
+        const stateRoot = stateRefusal(abs, options.workspace, options.stateDir);
+        if (stateRoot) {
+          throw new Error('STATE_DIR_REFUSED: ' + p.path + ' is inside ' + shownRel(options.workspace, stateRoot) +
+            '/, which holds the signing key and the approval and grant records. The read tool does not serve that directory.');
+        }
         if (!storage.exists(abs)) throw new Error('FILE_NOT_FOUND: ' + p.path);
         const text = storage.readText(abs);
         return { ok: true, data: { path: p.path, bytes: byteLength(text), text: text.slice(0, 4000) } };

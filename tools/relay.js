@@ -51,7 +51,10 @@ function createRelay(opts) {
   const allow = parseAllow(options.allow);
   const ratePerMinute = Number(options.rate || 5);
   const from = String(options.from || '');
-  const smtp = options.smtp || { host: options.host, port: options.port, secure: options.secure, user: options.user, pass: options.pass };
+  const smtp = options.smtp || {
+    host: options.host, port: options.port, secure: options.secure,
+    user: options.user, pass: options.pass, tlsOptions: options.tlsOptions
+  };
   const now = options.now || (() => Date.now());
   const hits = new Map();
 

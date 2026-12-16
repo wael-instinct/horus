@@ -185,13 +185,22 @@ function createSmtpClient(opts) {
       let ehlo = await command('EHLO ' + helloName, 'EHLO', [250]);
       let capabilities = ehlo.lines.map((line) => line.slice(4).toUpperCase());
 
+      let secured = secure;
       if (!secure && capabilities.some((line) => line.startsWith('STARTTLS'))) {
         await command('STARTTLS', 'STARTTLS', [220]);
         reader.detach();
         socket = await upgrade(socket);
         reader = attachReader(socket);
+        secured = true;
         ehlo = await command('EHLO ' + helloName, 'EHLO_TLS', [250]);
         capabilities = ehlo.lines.map((line) => line.slice(4).toUpperCase());
+      }
+      // A connection that is still plaintext does not get the password and does not get the message.
+      // The server either offered STARTTLS and it worked, or this client is configured for implicit
+      // TLS; anything else is a downgrade, and carrying on would put the credentials on the wire in
+      // the clear for anyone on the path to read.
+      if (!secured) {
+        throw new Error('SMTP_TLS_REQUIRED: the server did not offer STARTTLS on a plaintext connection, so this client will not send the login or the message over it');
       }
 
       if (user) {

@@ -49,8 +49,11 @@ module.exports = [
       try { createRelay({ token: TOKEN, allow: '' }); } catch (e) { err = e; }
       a.ok(err && /RELAY_NO_ALLOWLIST/.test(err.message), 'no allowlist, no relay');
 
-      const smtp = await createTestSmtpServer({ tls: false });
-      const relay = createRelay({ token: TOKEN, allow: 'ok@example.com', from: 'horus@test.local', host: '127.0.0.1', port: smtp.port });
+      const smtp = await createTestSmtpServer({});
+      const relay = createRelay({
+        token: TOKEN, allow: 'ok@example.com', from: 'horus@test.local', host: '127.0.0.1', port: smtp.port,
+        tlsOptions: { rejectUnauthorized: false }
+      });
       const port = await listen(relay);
       try {
         const noToken = await post(port, '/mail', { to: 'ok@example.com', subject: 's', body: 'b' });
@@ -72,8 +75,11 @@ module.exports = [
   {
     name: 'RELAY - a good request is delivered over real SMTP, and the rate limit then stops the next one',
     fn: async () => {
-      const smtp = await createTestSmtpServer({ tls: false });
-      const relay = createRelay({ token: TOKEN, allow: 'ok@example.com', rate: 2, from: 'horus@test.local', host: '127.0.0.1', port: smtp.port });
+      const smtp = await createTestSmtpServer({});
+      const relay = createRelay({
+        token: TOKEN, allow: 'ok@example.com', rate: 2, from: 'horus@test.local', host: '127.0.0.1', port: smtp.port,
+        tlsOptions: { rejectUnauthorized: false }
+      });
       const port = await listen(relay);
       try {
         const hash = paramsHashFor('ok@example.com', 'hello', 'from the page');
@@ -99,8 +105,11 @@ module.exports = [
   {
     name: 'RELAY - the browser mail client talks to it, and reports the relay as the transport',
     fn: async () => {
-      const smtp = await createTestSmtpServer({ tls: false });
-      const relay = createRelay({ token: TOKEN, allow: 'ok@example.com', rate: 10, from: 'horus@test.local', host: '127.0.0.1', port: smtp.port });
+      const smtp = await createTestSmtpServer({});
+      const relay = createRelay({
+        token: TOKEN, allow: 'ok@example.com', rate: 10, from: 'horus@test.local', host: '127.0.0.1', port: smtp.port,
+        tlsOptions: { rejectUnauthorized: false }
+      });
       const port = await listen(relay);
       try {
         // This is the path a page takes: the mailer with a relay URL instead of SMTP settings.

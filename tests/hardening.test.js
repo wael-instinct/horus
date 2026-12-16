@@ -63,16 +63,16 @@ module.exports = [
       const workspace = tempWorkspace();
       const first = makeAgent({ workspace });
       const second = makeAgent({ workspace });
-      a.equal(first.agent.kernelKeys.fingerprint, second.agent.kernelKeys.fingerprint, 'two agents in one workspace share the key');
-      a.ok(first.agent.kernelKeys.created, 'the first one made it');
-      a.ok(!second.agent.kernelKeys.created, 'the second one loaded it');
-      a.ok(fs.existsSync(first.agent.kernelKeys.path), 'the private key is on disk');
-      a.ok(fs.existsSync(first.agent.kernelKeys.publicPath), 'the public key is on disk');
-      const mode = fs.statSync(first.agent.kernelKeys.path).mode & 0o777;
+      a.equal(first.agent.kernelKeyInfo.fingerprint, second.agent.kernelKeyInfo.fingerprint, 'two agents in one workspace share the key');
+      a.ok(first.agent.kernelKeyInfo.created, 'the first one made it');
+      a.ok(!second.agent.kernelKeyInfo.created, 'the second one loaded it');
+      a.ok(fs.existsSync(first.agent.kernelKeyInfo.path), 'the private key is on disk');
+      a.ok(fs.existsSync(first.agent.kernelKeyInfo.publicPath), 'the public key is on disk');
+      const mode = fs.statSync(first.agent.kernelKeyInfo.path).mode & 0o777;
       a.equal(mode, 0o600, 'the private key is readable by its owner only, got ' + mode.toString(8));
 
       const other = makeAgent({});
-      a.notEqual(other.agent.kernelKeys.fingerprint, first.agent.kernelKeys.fingerprint, 'a different workspace has a different key');
+      a.notEqual(other.agent.kernelKeyInfo.fingerprint, first.agent.kernelKeyInfo.fingerprint, 'a different workspace has a different key');
 
       // A key file somebody broke is an error, not a quiet new key.
       const broken = tempWorkspace();
@@ -92,7 +92,7 @@ module.exports = [
       a.equal(result.status, 'COMPLETED');
 
       const exported = JSON.parse(fs.readFileSync(path.join(workspace, 'runs', result.runId, 'ledger.json'), 'utf8'));
-      const publishedPem = fs.readFileSync(run.agent.kernelKeys.publicPath, 'utf8');
+      const publishedPem = fs.readFileSync(run.agent.kernelKeyInfo.publicPath, 'utf8');
       a.equal(exported.attestation.publicKeyPem.trim(), publishedPem.trim(), 'the export carries the published key');
 
       const good = port.verify(exported.attestation.body, port.publicKeyFromPem(publishedPem), exported.attestation.signature);
@@ -258,7 +258,7 @@ module.exports = [
         block: { height: 980000, hash: 'abc', time: '2026-12-13T19:40:00.000Z' },
         authority: AUTHORITY
       });
-      const publishedPem = fs.readFileSync(h.agent.kernelKeys.publicPath, 'utf8');
+      const publishedPem = fs.readFileSync(h.agent.kernelKeyInfo.publicPath, 'utf8');
       a.equal(port.verify(attestation.body, port.publicKeyFromPem(publishedPem), attestation.signature), true, 'the anchor signature verifies with the published key');
       const body = JSON.parse(attestation.body);
       a.equal(body.head, chain.head);

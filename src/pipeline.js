@@ -17,11 +17,14 @@ const { createAocs } = require('./aocs');
 const { createMemoryService } = require('./memory');
 const { createIntentEngine, createPlanningEngine } = require('./intent');
 const { TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('./contracts');
+const { traceSteps } = require('./provenance');
 
+// One trace per step, and no invention. A step the caller did not trace gets null, and the kernel
+// refuses it when it names a destination: a trace that nobody computed is not a clean one, it is a
+// missing one, and the taint check can only refuse what it was actually told about.
 function tracesFor(steps, provenance) {
   const supplied = Array.isArray(provenance) ? provenance : [];
-  return (steps || []).map((step, index) => supplied[index] ||
-    { action: step.action, marked: [], taintedDestinations: [] });
+  return (steps || []).map((step, index) => supplied[index] || null);
 }
 
 function createHorus(opts) {
@@ -120,8 +123,22 @@ function createHorus(opts) {
 
     // Provenance travels with the plan: what each parameter came from, as the agent computed it
     // from the request and the tool results it had read. The kernel decides what that means.
+    //
+    // When the caller traced the plan, that trace is used and nothing is added to it. When the
+    // caller supplied no plan at all, the pipeline itself built the steps by reading req.text, so
+    // the pipeline is the one that can say where each value came from and computes it here from
+    // that text. A plan the caller built itself with no trace stays untraced, and the kernel
+    // refuses the steps that name a destination.
+    const callerBuiltPlan = Array.isArray(req.steps) && req.steps.length > 0;
+    let provenance = tracesFor(plan.steps, req.provenance);
+    if (req.provenance === undefined && !callerBuiltPlan) {
+      provenance = traceSteps(plan.steps, { request: req.text });
+    }
+    // What the plan was assessed with is what a resume re-assesses with: a task that waited at the
+    // gate must not come back to a different answer because its trace was dropped in between.
+    task.provenance = provenance;
     const assessment = kernel.assessPlan({
-      taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance: tracesFor(plan.steps, req.provenance)
+      taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance
     });
     task.assessments = assessment.assessments;
 
@@ -155,7 +172,7 @@ function createHorus(opts) {
           .filter((a) => a.decision === 'NEEDS_APPROVAL')
           // The params travel with the gate entry so whoever grants the approval can name the step
           // it covers, and the gate the human reads is the same object the approval is bound to.
-          .map((a) => ({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params }))
+          .map((a) => ({ action: a.action, index: a.index, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params }))
       };
     }
     return authorizeAndRun(task, req.authority);

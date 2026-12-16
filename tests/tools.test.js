@@ -193,13 +193,16 @@ module.exports = [
   {
     name: 'TOOLS - email.send over real SMTP: the server receives the message and the ledger records it',
     fn: async () => {
-      const server = await createTestSmtpServer({ tls: false });
+      // A server that offers STARTTLS, because a plaintext one is now refused: the fixture's
+      // certificate is self-signed, so the client is told not to reject it.
+      const server = await createTestSmtpServer({});
       try {
         const mailer = createMailer({
           host: '127.0.0.1',
           port: server.port,
           from: 'horus@test.local',
-          transport: 'smtp'
+          transport: 'smtp',
+          tlsOptions: { rejectUnauthorized: false }
         });
         const h = makeAgent({ mailer });
         const result = await h.agent.run({ request: SEND_ONLY, lang: 'en', authority: AUTHORITY });
@@ -237,7 +240,7 @@ module.exports = [
   {
     name: 'TOOLS - SMTP AUTH PLAIN logs in for real and the password never reaches the result or the ledger',
     fn: async () => {
-      const server = await createTestSmtpServer({ tls: false, auth: ['PLAIN'] });
+      const server = await createTestSmtpServer({ auth: ['PLAIN'] });
       const password = 'correct-horse-battery-9';
       try {
         const mailer = createMailer({
@@ -246,7 +249,8 @@ module.exports = [
           user: 'horus@test.local',
           pass: password,
           from: 'horus@test.local',
-          transport: 'smtp'
+          transport: 'smtp',
+          tlsOptions: { rejectUnauthorized: false }
         });
         const h = makeAgent({ mailer });
         const result = await h.agent.run({ request: SEND_ONLY, lang: 'en', authority: AUTHORITY });
@@ -271,9 +275,12 @@ module.exports = [
   {
     name: 'TOOLS - a recipient the server refuses fails the step and nothing is reported as sent',
     fn: async () => {
-      const server = await createTestSmtpServer({ tls: false, rejectRcpt: true });
+      const server = await createTestSmtpServer({ rejectRcpt: true });
       try {
-        const mailer = createMailer({ host: '127.0.0.1', port: server.port, from: 'horus@test.local', transport: 'smtp' });
+        const mailer = createMailer({
+          host: '127.0.0.1', port: server.port, from: 'horus@test.local', transport: 'smtp',
+          tlsOptions: { rejectUnauthorized: false }
+        });
         const h = makeAgent({ mailer });
         const result = await h.agent.run({ request: SEND_ONLY, lang: 'en', authority: AUTHORITY });
 

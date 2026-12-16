@@ -583,12 +583,12 @@ async function keyCommand(argv, out) {
   const parsed = parseSub(argv);
   const flags = parsed.flags;
   const agent = buildAgent(flags, out, { persist: true, approval: null });
-  if (!agent.kernelKeys) {
+  if (!agent.kernelKeyInfo) {
     out('this agent has no persisted key: it needs persistence, which is on by default');
     process.exitCode = 2;
     return;
   }
-  const keys = agent.kernelKeys;
+  const keys = agent.kernelKeyInfo;
   out('kernel public key: ' + shownPath(keys.publicPath));
   out('fingerprint: ' + keys.fingerprint);
   out('private key: ' + shownPath(keys.path) + ' (this machine only)');

@@ -362,10 +362,15 @@ function createAgent(opts) {
   const search = options.search || createSearch({ env });
   const mailer = options.mailer || createMailer({ env });
   const modelClient = options.model || createModelClient({ env });
-  const tools = createAgentTools({ workspace, search, mailer, extraTools: options.extraTools });
   // v0.3 - what has to survive the process lives in <workspace>/state/. The core owns no
   // filesystem, so it is handed a journal and a grants store; this is where they are bound.
   const state = options.persist === false ? null : (options.state || statePaths(workspace));
+  // The tool layer is told where state/ is, because the read tool has to refuse it: the key file
+  // lives there, and a tool that reads any path in the workspace would serve it.
+  const tools = createAgentTools({
+    workspace, search, mailer, extraTools: options.extraTools,
+    stateDir: state ? state.dir : null
+  });
   const journal = options.journal || (state
     ? createJournal({ file: state.ledger, lock: state.ledgerLock, now: options.now })
     : null);
@@ -397,6 +402,16 @@ function createAgent(opts) {
   const humanKey = options.humanKey || (state ? humanKeyFiles(state) : null);
   const signStatement = options.signStatement || null;
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
+  // What a caller may know about the key: the public half, its fingerprint, and where the two files
+  // are. Not the key objects. Anything holding them can sign a capsule, which is exactly what the
+  // signature is for, so the private half never leaves this closure.
+  const kernelKeyInfo = kernelKeys ? Object.freeze({
+    fingerprint: kernelKeys.fingerprint,
+    publicKeyPem: kernelKeys.publicKeyPem,
+    publicPath: kernelKeys.publicPath,
+    path: kernelKeys.path,
+    created: kernelKeys.created === true
+  }) : null;
   const horus = options.horus || createHorus({
     userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
     stateTransaction, nonceStore, keys: kernelKeys, signStatement,
@@ -625,7 +640,8 @@ function createAgent(opts) {
   // A refusal that names the field, the value and the code, because a person reading the terminal
   // has to be able to see which address was proposed and why it was not allowed.
   function refuseTainted(ctx, run, assessment) {
-    const step = ctx.steps.find((s) => s.action === assessment.action) || { params: {} };
+    const step = (typeof assessment.index === 'number' ? ctx.steps[assessment.index] : null) ||
+      ctx.steps.find((s) => s.action === assessment.action) || { params: {} };
     const fields = (assessment.provenance && assessment.provenance.taintedDestinations) || [];
     const values = fields.map((name) => String((step.params || {})[name] === undefined ? '' : step.params[name]));
     out('');
@@ -666,7 +682,7 @@ function createAgent(opts) {
     }
     const gates = run.gate || run.missing || [];
     for (const gate of gates) {
-      const stepIndex = ctx.steps.findIndex((s) => s.action === gate.action);
+      const stepIndex = typeof gate.index === 'number' ? gate.index : ctx.steps.findIndex((s) => s.action === gate.action);
       const step = ctx.steps[stepIndex];
       const traced = (ctx.provenance || [])[stepIndex];
       const lines = gateLines(ctx.lang, gate, step, traced);
@@ -748,7 +764,8 @@ function createAgent(opts) {
         // The kernel refused to cover a step we thought was runnable. Fail closed: queue it.
         const gates = last.gate || last.missing || [];
         for (const gate of gates) {
-          const step = runnable.find((s) => s.action === gate.action) || { action: gate.action, params: {} };
+          const step = (typeof gate.index === 'number' ? runnable[gate.index] : null) ||
+            runnable.find((s) => s.action === gate.action) || { action: gate.action, params: {} };
           waiting.push({ step, row: gate });
         }
       }
@@ -968,7 +985,8 @@ function createAgent(opts) {
         return run;
       }
       for (const gate of (run.gate || run.missing || [])) {
-        const gateStep = steps.find((s) => s.action === gate.action) || null;
+        const gateStep = (typeof gate.index === 'number' ? steps[gate.index] : null) ||
+          steps.find((s) => s.action === gate.action) || null;
         const signed = await statementFor(signStatement, {
           userId,
           taskId: run.taskId,
@@ -1160,7 +1178,7 @@ function createAgent(opts) {
     clockGuard,
     anchor,
     ots,
-    kernelKeys,
+    kernelKeyInfo,
     horus,
     tools,
     queue,
@@ -2200,11 +2218,14 @@ const { createAocs } = require('src/aocs.js');
 const { createMemoryService } = require('src/memory.js');
 const { createIntentEngine, createPlanningEngine } = require('src/intent.js');
 const { TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('src/contracts.js');
+const { traceSteps } = require('src/provenance.js');
 
+// One trace per step, and no invention. A step the caller did not trace gets null, and the kernel
+// refuses it when it names a destination: a trace that nobody computed is not a clean one, it is a
+// missing one, and the taint check can only refuse what it was actually told about.
 function tracesFor(steps, provenance) {
   const supplied = Array.isArray(provenance) ? provenance : [];
-  return (steps || []).map((step, index) => supplied[index] ||
-    { action: step.action, marked: [], taintedDestinations: [] });
+  return (steps || []).map((step, index) => supplied[index] || null);
 }
 
 function createHorus(opts) {
@@ -2303,8 +2324,22 @@ function createHorus(opts) {
 
     // Provenance travels with the plan: what each parameter came from, as the agent computed it
     // from the request and the tool results it had read. The kernel decides what that means.
+    //
+    // When the caller traced the plan, that trace is used and nothing is added to it. When the
+    // caller supplied no plan at all, the pipeline itself built the steps by reading req.text, so
+    // the pipeline is the one that can say where each value came from and computes it here from
+    // that text. A plan the caller built itself with no trace stays untraced, and the kernel
+    // refuses the steps that name a destination.
+    const callerBuiltPlan = Array.isArray(req.steps) && req.steps.length > 0;
+    let provenance = tracesFor(plan.steps, req.provenance);
+    if (req.provenance === undefined && !callerBuiltPlan) {
+      provenance = traceSteps(plan.steps, { request: req.text });
+    }
+    // What the plan was assessed with is what a resume re-assesses with: a task that waited at the
+    // gate must not come back to a different answer because its trace was dropped in between.
+    task.provenance = provenance;
     const assessment = kernel.assessPlan({
-      taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance: tracesFor(plan.steps, req.provenance)
+      taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance
     });
     task.assessments = assessment.assessments;
 
@@ -2338,7 +2373,7 @@ function createHorus(opts) {
           .filter((a) => a.decision === 'NEEDS_APPROVAL')
           // The params travel with the gate entry so whoever grants the approval can name the step
           // it covers, and the gate the human reads is the same object the approval is bound to.
-          .map((a) => ({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params }))
+          .map((a) => ({ action: a.action, index: a.index, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params }))
       };
     }
     return authorizeAndRun(task, req.authority);
@@ -2990,6 +3025,28 @@ function resolveInside(root, relative, opts) {
   return abs;
 }
 
+// The workspace holds the kernel's private key and the approval and grant files under state/. The
+// read tool resolves any path inside the workspace, so it would serve them: an R0 read of
+// state/kernel-key.pem is a read of the key that signs every capsule. The guard belongs here, at
+// the tool, because the tool is what turns a path into bytes.
+const STATE_DIR = 'state';
+
+function shownRel(workspace, abs) {
+  const rel = storage.relative(storage.resolve(workspace, '.'), abs);
+  return rel && !rel.startsWith('..') ? rel : abs;
+}
+
+function stateRefusal(abs, workspace, stateDir) {
+  const roots = [];
+  if (stateDir) roots.push(storage.resolve(stateDir, '.'));
+  roots.push(storage.resolve(workspace, STATE_DIR));
+  for (const root of roots) {
+    const withSep = root.endsWith(storage.sep) ? root : root + storage.sep;
+    if (abs === root || abs.startsWith(withSep)) return root;
+  }
+  return null;
+}
+
 function buildTools(opts) {
   const options = opts || {};
   const search = options.search;
@@ -3013,6 +3070,11 @@ function buildTools(opts) {
       params: { path: { type: 'string', required: true, maxLength: 300 } },
       handler: (p) => {
         const abs = resolveInside(options.workspace, p.path);
+        const stateRoot = stateRefusal(abs, options.workspace, options.stateDir);
+        if (stateRoot) {
+          throw new Error('STATE_DIR_REFUSED: ' + p.path + ' is inside ' + shownRel(options.workspace, stateRoot) +
+            '/, which holds the signing key and the approval and grant records. The read tool does not serve that directory.');
+        }
         if (!storage.exists(abs)) throw new Error('FILE_NOT_FOUND: ' + p.path);
         const text = storage.readText(abs);
         return { ok: true, data: { path: p.path, bytes: byteLength(text), text: text.slice(0, 4000) } };
@@ -7241,6 +7303,23 @@ function createAuthorityKernel(opts) {
     const outcome = grantsStore.spend((onFile) => {
       const fresh = (Array.isArray(onFile) ? onFile : []).find((grant) => covers(grant));
       if (!fresh) return { ok: false, code: 'NOT_COVERED', reason: 'no live grant covers this step on the file' };
+      // The file is data, and it was read before this lock was taken. loadGrants checked it against
+      // the chain at load; a file edited between load and spend was never checked by anything, so
+      // the same check runs here, inside the critical section, before a use is written. Without it
+      // the edit widens the grant and the chain never learns.
+      const problem = checkLoadedGrant(fresh);
+      if (problem) return { ok: false, code: 'GRANT_REFUSED', reason: 'the grant on the file is not acceptable: ' + problem };
+      const chain = ledger.list();
+      const recorded = chain.filter((e) => e.type === 'approval.standing_granted' && e.data && e.data.grantId === fresh.id).pop();
+      if (!recorded) {
+        return { ok: false, code: 'GRANT_NOT_ON_CHAIN', reason: 'the ledger has no approval.standing_granted event for ' + fresh.id };
+      }
+      const drift = grantDrift(fresh, recorded.data, chain);
+      if (drift) return { ok: false, code: 'GRANT_DRIFT', reason: 'the grant on the file and the chain disagree: ' + drift };
+      const revoked = chain.find((e) => e.type === 'approval.standing_revoked' && e.data && e.data.grantId === fresh.id);
+      if (revoked && !fresh.revokedAt) {
+        return { ok: false, code: 'GRANT_REVOKED', reason: 'the grant was revoked at ' + revoked.ts + ', which the file does not record' };
+      }
       fresh.uses = Array.isArray(fresh.uses) ? fresh.uses : [];
       fresh.uses.push(usedAt);
       return { ok: true, grants: onFile, grant: fresh };
@@ -7563,10 +7642,9 @@ function createAuthorityKernel(opts) {
     const rows = [];
     for (let index = 0; index < steps.length; index++) {
       const step = steps[index];
-      // The same trace the authorization will use. Without it, a step that names a destination is
-      // denied here as untraced while the run that follows has a trace for it, and the two views
-      // of the same plan disagree.
-      const trace = supplied[index] || { action: step && step.action, marked: [], taintedDestinations: [] };
+      // The same trace the authorization will use, and the same absence: a step nobody traced is
+      // untraced here too, so this view and the authorization cannot disagree.
+      const trace = supplied[index] || null;
       let assessed;
       try {
         assessed = assessStep(step, null, trace);
@@ -7667,19 +7745,21 @@ function createAuthorityKernel(opts) {
       return { taskId: req.taskId, assessments: [], decision: 'DENY', reason: 'empty plan', code: 'EMPTY_PLAN' };
     }
     const assessments = [];
-    // Provenance arrives as one trace per step, computed by the caller from the request text and
-    // the tool results it has read. Absent, nothing changes: the taint check is an additional
-    // refusal, never a requirement that a caller has to satisfy to run.
+    // Provenance arrives as one trace per step, computed by the caller from the request text and the
+    // tool results it has read. A step with no trace is refused when it names a destination
+    // (PROVENANCE_REQUIRED): the taint check can only refuse what it is told about, so an absent
+    // trace is a refusal, not a default. Nothing here fills one in.
     const provenance = Array.isArray(req.provenance) ? req.provenance : [];
     if (provenance.length > 0) {
       ledger.append({
         type: 'provenance.traced', taskId: req.taskId, actor: 'authority-kernel',
         data: {
-          steps: provenance.map((row) => ({
-            action: row.action,
-            fields: row.fields,
-            marked: row.marked,
-            taintedDestinations: row.taintedDestinations
+          steps: provenance.map((row, index) => ({
+            action: row && row.action !== undefined ? row.action : (steps[index] && steps[index].action),
+            traced: Boolean(row),
+            fields: row ? row.fields : null,
+            marked: row ? row.marked : [],
+            taintedDestinations: row ? row.taintedDestinations : []
           }))
         }
       });
@@ -7700,6 +7780,9 @@ function createAuthorityKernel(opts) {
           reason: 'a check threw (' + String(err && err.message) + '), so execution is denied'
         };
       }
+      // The position of the step in the plan. Two steps of one action are two steps, and whoever
+      // grants an approval has to name the one they saw: an action name is not an address.
+      a.index = index;
       assessments.push(a);
     }
     let decision = 'ALLOW';
@@ -7787,7 +7870,7 @@ function createAuthorityKernel(opts) {
       if (peeked) { ready.push({ assessment: a, approval: peeked }); continue; }
       const grant = req.capability ? standingFor(req.capability, a.action, a.riskLevel, a.params) : null;
       if (grant) { ready.push({ assessment: a, grant }); continue; }
-      missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params });
+      missing.push({ action: a.action, index: a.index, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params });
     }
     if (missing.length > 0) {
       ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing } });
@@ -7834,7 +7917,7 @@ function createAuthorityKernel(opts) {
             ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
             const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
             err.code = 'APPROVAL_REQUIRED';
-            err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
+            err.missing = [{ action: a.action, index: a.index, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
             err.assessments = plan.assessments;
             throw err;
           }
@@ -7852,7 +7935,7 @@ function createAuthorityKernel(opts) {
         if (!standing) {
           const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
           err.code = 'APPROVAL_REQUIRED';
-          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
+          err.missing = [{ action: a.action, index: a.index, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
           err.assessments = plan.assessments;
           throw err;
         }

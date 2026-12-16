@@ -91,10 +91,15 @@ function createAgent(opts) {
   const search = options.search || createSearch({ env });
   const mailer = options.mailer || createMailer({ env });
   const modelClient = options.model || createModelClient({ env });
-  const tools = createAgentTools({ workspace, search, mailer, extraTools: options.extraTools });
   // v0.3 - what has to survive the process lives in <workspace>/state/. The core owns no
   // filesystem, so it is handed a journal and a grants store; this is where they are bound.
   const state = options.persist === false ? null : (options.state || statePaths(workspace));
+  // The tool layer is told where state/ is, because the read tool has to refuse it: the key file
+  // lives there, and a tool that reads any path in the workspace would serve it.
+  const tools = createAgentTools({
+    workspace, search, mailer, extraTools: options.extraTools,
+    stateDir: state ? state.dir : null
+  });
   const journal = options.journal || (state
     ? createJournal({ file: state.ledger, lock: state.ledgerLock, now: options.now })
     : null);
@@ -126,6 +131,16 @@ function createAgent(opts) {
   const humanKey = options.humanKey || (state ? humanKeyFiles(state) : null);
   const signStatement = options.signStatement || null;
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
+  // What a caller may know about the key: the public half, its fingerprint, and where the two files
+  // are. Not the key objects. Anything holding them can sign a capsule, which is exactly what the
+  // signature is for, so the private half never leaves this closure.
+  const kernelKeyInfo = kernelKeys ? Object.freeze({
+    fingerprint: kernelKeys.fingerprint,
+    publicKeyPem: kernelKeys.publicKeyPem,
+    publicPath: kernelKeys.publicPath,
+    path: kernelKeys.path,
+    created: kernelKeys.created === true
+  }) : null;
   const horus = options.horus || createHorus({
     userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
     stateTransaction, nonceStore, keys: kernelKeys, signStatement,
@@ -354,7 +369,8 @@ function createAgent(opts) {
   // A refusal that names the field, the value and the code, because a person reading the terminal
   // has to be able to see which address was proposed and why it was not allowed.
   function refuseTainted(ctx, run, assessment) {
-    const step = ctx.steps.find((s) => s.action === assessment.action) || { params: {} };
+    const step = (typeof assessment.index === 'number' ? ctx.steps[assessment.index] : null) ||
+      ctx.steps.find((s) => s.action === assessment.action) || { params: {} };
     const fields = (assessment.provenance && assessment.provenance.taintedDestinations) || [];
     const values = fields.map((name) => String((step.params || {})[name] === undefined ? '' : step.params[name]));
     out('');
@@ -395,7 +411,7 @@ function createAgent(opts) {
     }
     const gates = run.gate || run.missing || [];
     for (const gate of gates) {
-      const stepIndex = ctx.steps.findIndex((s) => s.action === gate.action);
+      const stepIndex = typeof gate.index === 'number' ? gate.index : ctx.steps.findIndex((s) => s.action === gate.action);
       const step = ctx.steps[stepIndex];
       const traced = (ctx.provenance || [])[stepIndex];
       const lines = gateLines(ctx.lang, gate, step, traced);
@@ -477,7 +493,8 @@ function createAgent(opts) {
         // The kernel refused to cover a step we thought was runnable. Fail closed: queue it.
         const gates = last.gate || last.missing || [];
         for (const gate of gates) {
-          const step = runnable.find((s) => s.action === gate.action) || { action: gate.action, params: {} };
+          const step = (typeof gate.index === 'number' ? runnable[gate.index] : null) ||
+            runnable.find((s) => s.action === gate.action) || { action: gate.action, params: {} };
           waiting.push({ step, row: gate });
         }
       }
@@ -697,7 +714,8 @@ function createAgent(opts) {
         return run;
       }
       for (const gate of (run.gate || run.missing || [])) {
-        const gateStep = steps.find((s) => s.action === gate.action) || null;
+        const gateStep = (typeof gate.index === 'number' ? steps[gate.index] : null) ||
+          steps.find((s) => s.action === gate.action) || null;
         const signed = await statementFor(signStatement, {
           userId,
           taskId: run.taskId,
@@ -889,7 +907,7 @@ function createAgent(opts) {
     clockGuard,
     anchor,
     ots,
-    kernelKeys,
+    kernelKeyInfo,
     horus,
     tools,
     queue,
