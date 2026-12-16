@@ -639,7 +639,7 @@ function createAgent(opts) {
   async function ledgerSummary(lang, runId) {
     // The chain a person should read is the whole one, across every run, not just this process's
     // slice of it, so this asks the journal when there is one.
-    const before = horus.ledger.verify();
+    const before = await horus.ledger.verify();
     // The export is signed, so the file proves what it says without trusting the machine it came
     // from: the kernel attests the head and length, and anyone with the public key in the file can
     // check it. The attestation event itself lands after this prefix, which is why the export is a
@@ -651,8 +651,8 @@ function createAgent(opts) {
       at: new Date(options.now ? options.now() : Date.now()).toISOString(),
       authority: { kind: 'human', userId }
     });
-    const events = horus.ledger.allEvents();
-    const chain = horus.ledger.verify();
+    const events = await horus.ledger.allEvents();
+    const chain = await horus.ledger.verify();
     const file = storage.resolve(runsDir, runId + '/ledger.json');
     storage.writeText(file, JSON.stringify({
       runId,
@@ -841,7 +841,7 @@ function createAgent(opts) {
           return index >= 0 ? (ctx.provenance || [])[index] || null : null;
         })
       });
-      horus.ledger.append({
+      await horus.ledger.append({
         type: 'approval.queued',
         taskId: last && last.taskId ? last.taskId : null,
         actor: 'agent:' + agentId,
@@ -874,7 +874,7 @@ function createAgent(opts) {
       const clock = clockGuard.check();
       if (!clock.ok) {
         out(errorText(lang, clock.reason, 'the device clock is behind ' + clock.highestSeen) + ' (' + clock.reason + ')');
-        horus.ledger.append({
+        await horus.ledger.append({
           type: 'clock.refused',
           taskId: null,
           actor: 'agent:' + agentId,
@@ -975,6 +975,8 @@ function createAgent(opts) {
     out('');
     out(t(lang, 'status_line', { status: result.status + (STATUS_GLOSS[result.status] ? ' · ' + STATUS_GLOSS[result.status][lang] : '') }));
     for (const line of await ledgerSummary(lang, runId)) out(line);
+    // One question to whoever holds the chain, and the two answers cannot disagree.
+    const verdict = await horus.ledger.verify();
     return Object.assign({}, result, {
       code: result.code || null,
       runId,
@@ -983,10 +985,10 @@ function createAgent(opts) {
       workspace,
       executed: seen.executed.slice(),
       failedSteps: seen.failed.slice(),
-      ledgerLength: horus.ledger.length,
-      // The verdict a person reads has to be about the file, not about this process's memory of it:
-      // ledgerSummary prints the file-based verify(), and the returned result used to disagree with it.
-      chain: horus.ledger.verify()
+      ledgerLength: verdict.length,
+      // The verdict a person reads has to be about the chain, not about this process's memory of it:
+      // ledgerSummary prints the same verify(), and the returned result used to disagree with it.
+      chain: verdict
     });
   }
 
@@ -1071,7 +1073,7 @@ function createAgent(opts) {
     }
   }
 
-  function denyQueued(id, input) {
+  async function denyQueued(id, input) {
     const req = input || {};
     // A denial is a decision too: taken once, under the lock, and never over an entry another
     // process is already approving.
@@ -1082,7 +1084,7 @@ function createAgent(opts) {
       throw new Error('QUEUE_TAKEN: ' + id + ' is ' + existing.status + ', not pending; it cannot be denied now');
     }
     const lang = req.lang || item.lang || 'en';
-    horus.ledger.append({
+    await horus.ledger.append({
       type: 'approval.queue_denied',
       taskId: null,
       actor: 'user:' + userId,
@@ -1146,7 +1148,7 @@ function createAgent(opts) {
     const req = input || {};
     const authority = req.authority || null;
     if (!authority || authority.kind !== 'human' || authority.userId !== userId) {
-      horus.ledger.append({
+      await horus.ledger.append({
         type: 'state.clear_denied', actor: 'authority-kernel',
         data: { reason: 'only the owner can clear the state', authority: authority ? authority.kind : null }
       });
@@ -1159,7 +1161,7 @@ function createAgent(opts) {
     // state.clear is R3: with no channel to ask, there is nobody to say yes, and clearing the
     // state is not something to do on the strength of a risk table row alone.
     if (!approval || typeof approval.ask !== 'function') {
-      horus.ledger.append({ type: 'state.clear_denied', actor: 'authority-kernel', data: { reason: 'no approval channel is configured', riskLevel: assessment.level } });
+      await horus.ledger.append({ type: 'state.clear_denied', actor: 'authority-kernel', data: { reason: 'no approval channel is configured', riskLevel: assessment.level } });
       return { ok: false, code: 'APPROVAL_UNAVAILABLE', reason: 'clearing the state is R3 and needs an approval channel; none is configured' };
     }
     if (approval && typeof approval.ask === 'function') {
@@ -1182,7 +1184,7 @@ function createAgent(opts) {
       const yes = await approval.ask(view);
       if (!yes) {
         // A refusal is recorded on the chain that is still live, because nothing was archived.
-        horus.ledger.append({ type: 'approval.rejected', taskId: null, actor: 'user:' + userId, data: { action: 'state.clear', riskLevel: assessment.level, reason: 'the user refused' } });
+        await horus.ledger.append({ type: 'approval.rejected', taskId: null, actor: 'user:' + userId, data: { action: 'state.clear', riskLevel: assessment.level, reason: 'the user refused' } });
         return { ok: false, code: 'REFUSED', reason: 'the user refused' };
       }
     }

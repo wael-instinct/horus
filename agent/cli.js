@@ -852,7 +852,7 @@ async function main() {
     return;
   }
   if (flags.deny) {
-    agent.denyQueued(flags.deny, { authority, lang });
+    await agent.denyQueued(flags.deny, { authority, lang });
     return;
   }
 
