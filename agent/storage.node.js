@@ -36,6 +36,15 @@ module.exports = {
   relative(from, to) { return path.relative(from, to); },
   cwd() { return process.cwd(); },
   exists(p) { return fs.existsSync(p); },
+  // The path with every link resolved, which is what a permission check has to compare: a symlink
+  // inside the workspace that points at the key directory is not inside the workspace any more once
+  // it is resolved. Throws when the path does not resolve, and a dangling link does not resolve.
+  realpath(p) { return fs.realpathSync(p); },
+  // The entry itself, links not followed, so a dangling link can be told apart from a missing file.
+  lstat(p) {
+    const st = fs.lstatSync(p);
+    return { isSymbolicLink: st.isSymbolicLink(), isDirectory: st.isDirectory(), isFile: st.isFile(), size: st.size };
+  },
   readText(p) { return fs.readFileSync(p, 'utf8'); },
   // The last non-empty line, read from the end of the file: one open, one small read, so an
   // append-time check does not have to parse the whole journal. A line longer than the window

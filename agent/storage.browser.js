@@ -108,6 +108,17 @@ module.exports = {
   exists(path) {
     return readRaw(normalize(path)) !== undefined;
   },
+  // A page store has no links: a key is a key, so the resolved path is the path.
+  realpath(path) {
+    const key = normalize(path);
+    if (readRaw(key) === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
+    return key;
+  },
+  lstat(path) {
+    const key = normalize(path);
+    if (readRaw(key) === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
+    return { isSymbolicLink: false, isDirectory: false, isFile: true, size: String(readRaw(key)).length };
+  },
   readText(path) {
     const value = readRaw(normalize(path));
     if (value === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);

@@ -94,6 +94,37 @@ module.exports = [
       try { read.handler({ path: 'state/grants.json' }); } catch (err) { otherState = err; }
       a.ok(otherState && /STATE_DIR_REFUSED/.test(String(otherState.message)), 'every file under state/ is refused, not only the key: ' + String(otherState && otherState.message));
 
+      // The lexical check compares the path as written, so a link inside the workspace that points
+      // at state/ is spelled "link/kernel-key.pem" and would read the key. The guard resolves both
+      // sides through the filesystem before it compares.
+      fs.symlinkSync(path.join(ws, 'state'), path.join(ws, 'link'));
+      let linkedDir = null;
+      try { read.handler({ path: 'link/kernel-key.pem' }); } catch (err) { linkedDir = err; }
+      a.ok(linkedDir && /STATE_DIR_REFUSED/.test(String(linkedDir.message)), 'a link to the state directory is refused: ' + String(linkedDir && linkedDir.message));
+
+      fs.symlinkSync(keyFile, path.join(ws, 'keylink'));
+      let linkedFile = null;
+      try { read.handler({ path: 'keylink' }); } catch (err) { linkedFile = err; }
+      a.ok(linkedFile && /STATE_DIR_REFUSED/.test(String(linkedFile.message)), 'a link straight to the key file is refused: ' + String(linkedFile && linkedFile.message));
+
+      fs.symlinkSync(path.join(ws, 'not-there'), path.join(ws, 'dangling'));
+      let dangling = null;
+      try { read.handler({ path: 'dangling' }); } catch (err) { dangling = err; }
+      a.ok(dangling && /SYMLINK_DANGLING/.test(String(dangling.message)), 'a dangling link is refused, not treated as a missing file: ' + String(dangling && dangling.message));
+
+      fs.symlinkSync('/etc/passwd', path.join(ws, 'outside'));
+      let outside = null;
+      try { read.handler({ path: 'outside' }); } catch (err) { outside = err; }
+      a.ok(outside && /PATH_OUTSIDE_WORKSPACE/.test(String(outside.message)), 'a link out of the workspace is refused: ' + String(outside && outside.message));
+
+      // The write tool takes a path too, and a write through a link would land in the key directory.
+      const write = tools.find((tool) => tool.action === 'files.write');
+      fs.symlinkSync(path.join(ws, 'state'), path.join(ws, 'runs', 'state-link'));
+      let writeRefused = null;
+      try { write.handler({ path: 'runs/state-link/kernel-key.pem', content: 'overwritten' }); } catch (err) { writeRefused = err; }
+      a.ok(writeRefused && /STATE_DIR_REFUSED/.test(String(writeRefused.message)), 'a write through a link into state/ is refused: ' + String(writeRefused && writeRefused.message));
+      a.ok(fs.readFileSync(keyFile, 'utf8').length > 0 && !fs.readFileSync(keyFile, 'utf8').includes('overwritten'), 'the key file is untouched');
+
       // A file outside state/ still reads, so the guard is about the directory and not about reading.
       fs.writeFileSync(path.join(ws, 'note.txt'), 'hello');
       a.equal(read.handler({ path: 'note.txt' }).data.text, 'hello', 'an ordinary workspace file still reads');

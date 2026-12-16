@@ -57,6 +57,49 @@ function resolveInside(root, relative, opts) {
 // the tool, because the tool is what turns a path into bytes.
 const STATE_DIR = 'state';
 
+// The lexical guard above compares the path as written. That is not enough on a real filesystem:
+// a symlink inside the workspace that points at state/ is spelled "link/kernel-key.pem" and reads
+// the key. So the same comparison is made again on the resolved paths: the candidate through
+// realpath, and each state root through realpath. A path that does not resolve at all is either
+// missing or a link whose target is missing, and a dangling link is refused rather than treated as
+// an absent file.
+function realOf(target) {
+  try { return storage.realpath(target); } catch (err) { return null; }
+}
+
+function linkAt(target) {
+  try { return storage.lstat(target).isSymbolicLink === true; } catch (err) { return false; }
+}
+
+function insideDir(child, parent) {
+  if (!child || !parent) return false;
+  const withSep = parent.endsWith(storage.sep) ? parent : parent + storage.sep;
+  return child === parent || child.startsWith(withSep);
+}
+
+// null when the path is acceptable, or the reason it is not.
+function realStateRefusal(abs, workspace, stateDir) {
+  const real = realOf(abs);
+  if (!real) {
+    if (linkAt(abs)) return 'SYMLINK_DANGLING: ' + abs + ' is a link whose target is not there';
+    return null;
+  }
+  const roots = [storage.resolve(workspace, STATE_DIR)];
+  if (stateDir) roots.push(storage.resolve(stateDir, '.'));
+  for (const root of roots) {
+    const realRoot = realOf(root);
+    if (realRoot && insideDir(real, realRoot)) {
+      return 'STATE_DIR_REFUSED: ' + abs + ' resolves to ' + real + ', inside ' + realRoot +
+        ', which holds the signing key and the approval and grant records. The tool does not serve that directory.';
+    }
+  }
+  const realWorkspace = realOf(storage.resolve(workspace, '.'));
+  if (realWorkspace && !insideDir(real, realWorkspace)) {
+    return 'PATH_OUTSIDE_WORKSPACE: ' + abs + ' resolves to ' + real + ', outside the workspace';
+  }
+  return null;
+}
+
 function shownRel(workspace, abs) {
   const rel = storage.relative(storage.resolve(workspace, '.'), abs);
   return rel && !rel.startsWith('..') ? rel : abs;
@@ -101,6 +144,8 @@ function buildTools(opts) {
           throw new Error('STATE_DIR_REFUSED: ' + p.path + ' is inside ' + shownRel(options.workspace, stateRoot) +
             '/, which holds the signing key and the approval and grant records. The read tool does not serve that directory.');
         }
+        const realRefusal = realStateRefusal(abs, options.workspace, options.stateDir);
+        if (realRefusal) throw new Error(realRefusal);
         if (!storage.exists(abs)) throw new Error('FILE_NOT_FOUND: ' + p.path);
         const text = storage.readText(abs);
         return { ok: true, data: { path: p.path, bytes: byteLength(text), text: text.slice(0, 4000) } };
@@ -116,6 +161,10 @@ function buildTools(opts) {
       },
       handler: (p) => {
         const abs = resolveInside(options.workspace, p.path, { under: RUN_SPACE });
+        // A write through a link would land wherever the link points, which is how a task space
+        // write reaches the key directory.
+        const realRefusal = realStateRefusal(abs, options.workspace, options.stateDir);
+        if (realRefusal) throw new Error(realRefusal);
         storage.writeText(abs, p.content);
         return {
           ok: true,
