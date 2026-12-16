@@ -14,6 +14,7 @@ const { spawn } = require('child_process');
 const { createGrantStore } = require('../agent/persistence');
 const { createHarness } = require('./harness');
 const { signAuthorize, signGrantStanding } = require('./human');
+const { ensureAuthority } = require('./daemon-rig');
 
 const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
@@ -22,7 +23,10 @@ const SEND = { to: 'demo@example.com', subject: 's', body: 'b' };
 // The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
 const tempWorkspace = require('./tmp').tempWorkspace;
 
-function runWorker(args, input) {
+async function runWorker(args, input) {
+  // The children reach one authority, and it has to outlive them: the agent starts a daemon as its
+  // own child, which dies with the first child to exit.
+  await ensureAuthority(args[1]);
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [WORKER].concat(args), { cwd: ROOT });
     let out = '';
@@ -46,7 +50,8 @@ function grant(workspace, spec) {
 }
 
 // A child that loads the grants file, says ready, and waits for "go" before spending.
-function spender(workspace, capability) {
+async function spender(workspace, capability) {
+  await ensureAuthority(workspace);
   const child = spawn(process.execPath, [WORKER, 'spend', workspace, JSON.stringify({ capability })], { cwd: ROOT });
   const state = { ready: null, result: null, stderr: '' };
   const waiting = { ready: [], result: [] };
@@ -84,7 +89,7 @@ function spender(workspace, capability) {
 
 async function race(workspace, capability, count) {
   const workers = [];
-  for (let i = 0; i < count; i += 1) workers.push(spender(workspace, capability));
+  for (let i = 0; i < count; i += 1) workers.push(await spender(workspace, capability));
   // A child that never reports ready would hang the whole suite, so every wait has a deadline.
   // The timer stays referenced while the wait is open, so a child that dies without a result fails
   // the test instead of letting node exit quietly; and it is cleared as soon as the wait settles, so

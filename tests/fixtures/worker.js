@@ -59,7 +59,9 @@ function waitForGo() {
 
 function buildAgent(extra) {
   return createAgent(Object.assign({
-authorityFactory: (registry, keys) => require('../../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),     userId: 'user-wael',
+    // No authorityFactory: this process is one of several on the same workspace, and the whole
+    // point of these tests is that they all reach the one authority for it.
+    userId: 'user-wael',
     workspace,
     out: () => {},
     approval: null,
@@ -72,7 +74,7 @@ async function main() {
   if (command === 'grant') {
     const spec = JSON.parse(payload);
     const agent = buildAgent();
-    const grant = signGrantStanding(agent.horus.kernel, {
+    const grant = await signGrantStanding(agent.horus.authority, {
       id: spec.id,
       capability: spec.capability,
       actions: spec.actions,
@@ -87,7 +89,7 @@ async function main() {
 
   if (command === 'grants') {
     const agent = buildAgent();
-    print({ grants: await agent.horus.authority.listStandingGrants(), restored: agent.horus.kernel.restoredGrants });
+    print({ grants: await agent.horus.authority.listStandingGrants(), restored: (await agent.horus.authority.restored()).grants });
     return;
   }
 
@@ -157,7 +159,7 @@ async function main() {
       process.stdin.resume();
     });
     try {
-      const capsule = signAuthorize(agent.horus.kernel, {
+      const capsule = await signAuthorize(agent.horus.authority, {
         taskId: spec.taskId,
         agentId: 'agent-1',
         steps: [{ action: 'email.send', params: spec.params }],
@@ -246,7 +248,7 @@ async function main() {
   if (command === 'gw-issue') {
     const spec = JSON.parse(payload);
     const agent = buildAgent();
-    const capsule = signAuthorize(agent.horus.kernel, {
+    const capsule = await signAuthorize(agent.horus.authority, {
       taskId: spec.taskId || 'task-gw',
       agentId: 'agent-1',
       steps: [{ action: 'web.search', params: { query: 'q' } }],

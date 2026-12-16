@@ -23,6 +23,7 @@ function inProcess(kernel, aocs, ledger) {
     publicKeyPem: kernel.publicKeyPem,
     policyVersion: kernel.policyVersion,
     humanKeyFingerprint: kernel.humanKeyFingerprint,
+
     now: kernel.now,
     assessPlan: call('assessPlan'),
     authorize: call('authorize'),
@@ -38,6 +39,7 @@ function inProcess(kernel, aocs, ledger) {
     isAgentQuarantined: call('isAgentQuarantined'),
     isRevoked: call('isRevoked'),
     recheckApproval: call('recheckApproval'),
+    restored: async () => ({ grants: kernel.restoredGrants || null, authority: kernel.restoredAuthority || null }),
     attest: call('attest'),
     listApprovals: call('listApprovals'),
     getCapsule: call('getCapsule'),
@@ -76,6 +78,7 @@ function overSocket(client, facts) {
     publicKeyPem: facts.publicKeyPem,
     policyVersion: facts.policyVersion,
     humanKeyFingerprint: facts.humanKeyFingerprint,
+
     now: facts.now || (() => new Date()),
     assessPlan: call('assess'),
     authorize: call('authorize'),
@@ -93,6 +96,13 @@ function overSocket(client, facts) {
     isAgentQuarantined: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).quarantined,
     isRevoked: async (capsuleId) => (await client.callOrThrow('revoked', { capsuleId })).revoked,
     recheckApproval: (ref, action, params) => client.callOrThrow('recheck-approval', { ref, action, params }),
+    // What the authority restored when it started. A method, not a property, because the answer
+    // lives in the other process: a grant that was refused on load is absent from the grant list,
+    // and absent is not the same as never written.
+    restored: async () => {
+      const pong = await client.callOrThrow('ping', {});
+      return { grants: pong.restoredGrants || null, authority: pong.restoredAuthority || null };
+    },
     attest: call('attest'),
     listApprovals: async () => (await client.callOrThrow('approvals', {})).approvals,
     getCapsule: async (capsuleId) => (await client.callOrThrow('capsule', { capsuleId })).capsule,

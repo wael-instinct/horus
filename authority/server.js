@@ -108,7 +108,16 @@ function createAuthorityServer(opts) {
   // Every op is one function over the kernel. No op reaches the filesystem itself: the kernel and
   // the ledger own that, which is why the authority can be handed a journal and a grants store.
   const handlers = {
-    ping: () => ({ pong: true, at: new Date(now()).toISOString(), publicKeyPem: kernel.publicKeyPem }),
+    // What this authority restored when it started is part of what it is: a caller asking "did
+    // the grant survive the restart" cannot answer it from the grants alone, because a grant that
+    // was refused on load is absent from that list and absent is not the same as never written.
+    ping: () => ({
+      pong: true,
+      at: new Date(now()).toISOString(),
+      publicKeyPem: kernel.publicKeyPem,
+      restoredGrants: kernel.restoredGrants || null,
+      restoredAuthority: kernel.restoredAuthority || null
+    }),
     assess: (req) => kernel.assessPlan({
       taskId: req.taskId, steps: req.steps, advisory: req.advisory, provenance: req.provenance
     }),
