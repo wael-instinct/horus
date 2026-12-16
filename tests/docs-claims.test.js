@@ -40,6 +40,48 @@ const FORBIDDEN = [
     why: 'same claim, Arabic: the gate is per process and the files are locked across processes'
   },
   {
+    // The seam made these false. Each is listed with what is true instead, so the next person fixes
+    // the sentence rather than deleting the test.
+    phrase: 'kernel-key.pem',
+    why: 'the kernel key is generated inside the authority process and never written to disk; only the public half is persisted (docs/isolation-design.md 4b)'
+  },
+  {
+    phrase: 'The gate is an object inside one process',
+    why: 'the gate is the authority process: the agent holds no key, cannot sign, and there is one authority per workspace'
+  },
+  {
+    phrase: 'still in memory, in each process that runs the kernel',
+    why: 'only the authority process holds the key, in memory; the agent process holds none'
+  },
+  {
+    phrase: 'an owner-only private file',
+    why: 'there is no private key file at all now'
+  },
+  {
+    phrase: 'the kernel key kept in the workspace',
+    why: 'the key is not kept in the workspace; agent/keys-store.js is the old on-disk keystore and nothing in the node build uses it'
+  },
+  {
+    phrase: 'البوابة كائن جوه عملية واحدة',
+    why: 'same claim, Arabic: the gate is the authority process, and the agent process holds no key'
+  },
+  {
+    phrase: 'مفتاح التوقيع نفسه لسه في الذاكرة، في كل عملية بتشغّل النواة',
+    why: 'same claim, Arabic: only the authority process holds the key, in memory'
+  },
+  {
+    phrase: 'والمفتاح بقى بيعيش في مساحة العمل',
+    why: 'same claim, Arabic: the key is generated in the authority and never written to disk'
+  },
+  {
+    phrase: 'وملف خاص لصاحبه',
+    why: 'same claim, Arabic: there is no private key file at all now'
+  },
+  {
+    phrase: 'البوابة والمفتاح كائن واحد جوه العملية',
+    why: 'same claim, Arabic: the gate is the authority process and the key lives in it, not in every process'
+  },
+  {
     phrase: 'still take the authority object',
     why: 'every method that records a human decision takes a signed statement now; none takes the object'
   },
@@ -166,6 +208,32 @@ module.exports = [
     name: 'DOCS - the authority claim says it is a check on an object, not on a person',
     fn: async () => {
       checkRequiredSources();
+    }
+  },
+  {
+    // A count in a README is a claim like any other, and it rots silently the moment a test is
+    // added. This counts the tests the runner would actually run, from the runner's own file list,
+    // and fails if either README quotes a different number.
+    name: 'DOCS - the test count a README quotes is the number of tests that run',
+    fn: async () => {
+      const runner = fs.readFileSync(path.join(__dirname, 'run.js'), 'utf8');
+      const listed = /const FILES = \[([\s\S]*?)\];/.exec(runner);
+      a.ok(listed, 'the runner lists its files');
+      const names = listed[1].match(/'[^']+\.test\.js'/g) || [];
+      a.ok(names.length > 20, 'the runner lists the suite: ' + names.length);
+      let count = 0;
+      for (const quoted of names) {
+        const file = quoted.replace(/'/g, '');
+        const tests = require(path.join(__dirname, file));
+        a.ok(Array.isArray(tests), file + ' exports its tests');
+        count += tests.length;
+      }
+      const english = /node tests\/run\.js\s+#\s*(\d+) passed/.exec(read('README.md'));
+      a.ok(english, 'the English README quotes the suite line');
+      a.equal(Number(english[1]), count, 'the English README quotes the number of tests that run (' + count + ')');
+      const arabic = /node tests\/run\.js\s+#\s*(\d+) ناجح/.exec(read('README.ar.md'));
+      a.ok(arabic, 'the Arabic README quotes the suite line');
+      a.equal(Number(arabic[1]), count, 'the Arabic README quotes the number of tests that run (' + count + ')');
     }
   }
 ];

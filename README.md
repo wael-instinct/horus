@@ -4,7 +4,7 @@
 
 [العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [AGPL-3.0](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 175 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 259 tests, all green.
 
 ## Run it in one command
 
@@ -61,7 +61,7 @@ The first two lines say where the search goes and whether the mail really leaves
 The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 175 passed, 0 failed
+node tests/run.js            # 259 passed, 0 failed
 node tools/preflight.js      # the three pre-publish checks: key scan, no email sent, clear is owner-only
 node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
@@ -81,7 +81,7 @@ The first line of the output says which mode is running. With no key, the script
 
 ## The honest limit, next to the claim
 
-**The gate is an object inside one process, and this is a prototype, not a production security boundary.** What crosses processes is the state: the counters the gate uses (uses, nonces, idempotency keys) are rebuilt from the ledger at startup, a standing grant's capacity is spent under a lock that works across processes, and the ledger is one chain across runs. The signing key itself is still in memory, in each process that runs the kernel. Nothing in this repository is production ready, and it should not be described as if it were.
+**The gate is its own process; the tools are not.** `bin/horusd` holds the kernel, the policy, the risk table, the ledger and AOCS, the signing key is generated inside it at start and never written to disk, the agent process holds no key at all, and there is one authority per workspace. That is a real boundary for the decision and the signature, and it is still a prototype, not a production security boundary. What it does not cover, in one list: the tools still run in the agent process, so code there can call a handler directly and never ask for a permit; the workspace files are shared, so an authorized write and a different write look the same on disk; the queue, the schedule, the clock and the run exports are the agent's own notes, so a modified schedule changes when something runs, not whether it is allowed; a same-uid attacker on a phone can still signal or read what that user can reach, though there is no key file left to read; and the human key file sits next to the workspace it protects. Nothing in this repository is production ready, and it should not be described as if it were.
 
 That is not the only limit. Also true today, and stated here rather than discovered later:
 
@@ -163,7 +163,7 @@ What each part proves, and what it does not:
 
 - **The block reference** dates the record with a public, append-only fact. Nobody can produce a block hash before the block exists. It does not put our hash inside Bitcoin.
 - **The OpenTimestamps proofs** do commit the digest to public calendars that aggregate into a Bitcoin transaction. They are **pending**: the proof only becomes complete once that transaction confirms, and completing and checking it needs an OpenTimestamps client (`ots upgrade`, `ots verify`). The anchor file says `pending: true`, so nobody has to guess which of the two they hold.
-- **The signature** binds the record to the kernel key, which now lives in the workspace (`state/kernel-key.pem`, owner-only) instead of being made fresh on every start. Its public half is `state/kernel-public.pem`, and `./horus key --publish kernel-public.pem` writes a copy to keep and publish. Verification takes it with `--key`, and a signature made by a different key is a failure, not a footnote.
+- **The signature** binds the record to the kernel key. That key is generated inside the authority process when it starts, never written to disk, and gone when the process exits; only the public half is kept, in `state/kernel-public.pem`, and `./horus key --publish kernel-public.pem` writes a copy to keep and publish. Verification takes it with `--key`, and a signature made by a different key is a failure, not a footnote.
 
 ```
 $ ./horus key --publish kernel-public.pem
@@ -569,7 +569,7 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (175 in total)
+## The other tests (259 in total)
 
 - **GRANTS (11)**: two real processes on one grants file: a grant with capacity 1 is spent once, five processes racing for one use produce one spend, capacity 3 and five processes produce three, a lock left by a dead process is broken, a lock held by a live process fails closed and the refusal is in the ledger, a throw inside the critical section still releases the lock, a lock whose pid was reused is broken at the absolute bound, two processes breaking the same stale lock at once still produce one spend, a pid owned by another user counts as alive, the browser port says its lock is single-context, and a failed rename leaves the grants file as it was.
 - **QUEUE-SCHEDULE (6)**: two processes cannot both approve and run the same queued item; five adds at once keep five entries; an entry is taken once and the second take gets nothing; five daemons cannot both claim the same due task; a holder whose lock was replaced sees it and does not release the new lock; five registrations at once keep all five.
@@ -583,7 +583,7 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 - **LEDGER / GATEWAY / POLICY (3)**: deleting an event fails the chain and reports the first broken index as a sequence gap, and of two edits the earliest is the one reported; and every gateway failure code - signature, expiry, revocation, binding, maxUses, action outside allowedActions, scope - denies the call and writes exactly one security incident naming that code, with the denial pointing at the incident it wrote; and each of the policy's three decisions carries a code and a non-empty reason, and that reason is the one the ledger keeps.
 - **DEFECT (3)**: clearing the state archives the chain instead of destroying it, and the new chain's first event names the head it continues from - with a non-owner refused; a simulated send never reports V3 or above, with the report saying it was not delivered; and each step is verified at its own level, so an R1 write next to an R3 send reports V2 data validity instead of inheriting the send's security review.
 - **PLANNER (8)**: a model plan completes through the gate over Node's own http transport against a fake OpenAI-compatible endpoint; a model claiming R0 for a send is overruled and the claim is printed; a riskLevel smuggled inside params fails closed at R4; missing parameters fail closed at R4; prose instead of a plan is refused and nothing runs; `classify()` itself; and a walk over every registered tool that fails on any tool the risk table cannot classify, checks that every table level is either carried by a registered tool or declared as not shipped (R2 and R4 are the declared gaps), and denies an unregistered action instead of defaulting it. The same test states the R0 side channel: web.search is R0, but the query itself leaves the machine.
-- **HARDENING (6)**: one kernel key per workspace with a stable fingerprint and an owner-only private file, and a broken key file refusing instead of silently replacing the key; an export verifying against the published key while a re-signed one is refused; a device clock behind the highest time seen refusing the run and recording it; an anchor carrying a real block from a public chain and a check that catches a different chain; the anchor signed by the kernel with the highest-seen time beside it; and OpenTimestamps submitting to every calendar, keeping each proof byte for byte, and failing when every calendar refuses.
+- **HARDENING (6)**: one kernel key per workspace, shared by every agent that reaches that authority and stable for as long as it runs, a different workspace with a different key, and no private key file on disk at all while the public half is written for a verifier; an export verifying against the published key while a re-signed one is refused; a device clock behind the highest time seen refusing the run and recording it; an anchor carrying a real block from a public chain and a check that catches a different chain; the anchor signed by the kernel with the highest-seen time beside it; and OpenTimestamps submitting to every calendar, keeping each proof byte for byte, and failing when every calendar refuses.
 - **RELAY (4)**: the allowlist is exact addresses and domains and nothing else; the relay refuses without a token, without an allowlist and off the allowlist; a good request is delivered over real SMTP and the rate limit then stops the next one; and the browser mail client reaches it and reports `transport: relay`.
 - **BROWSER (9)**: the page is one self-contained file and its bundle defines the core; its SHA-256 matches Node byte for byte including Arabic, and its ids are random; a full task in the page produces the same ledger events in the same order as the Node agent; a `no` at the gate stops the task and the refusal is recorded; an edited capsule is refused and another page's kernel cannot mint for this one; an edit to an earlier event breaks the chain at its sequence number; a grant created in one page still covers a gated step after a reload, without asking the dialog again; the mail tool writes a real message and reports `sent:false`; and the bundle carries no Node built-in while the bundler refuses one.
 - **TOOLS (12)**: the search parser reads a page captured from a real DuckDuckGo response, unwraps the redirect links and drops the ads; a page with nothing parseable throws instead of reporting an empty world; Brave sends the key in a header and never echoes it; the library default stays offline and the command line default is the live web; an Arabic subject is encoded as an RFC 2047 word, the body decodes back byte for byte, and a newline in a subject cannot become a header; a real SMTP server receives the message and the ledger records it; AUTH PLAIN logs in for real and the password never reaches the result, the transcript or the ledger; a refused recipient fails the step and nothing is reported as sent; STARTTLS is taken when offered, with EHLO again after the upgrade; with no server the result says `sent:false`; and the network seam is three files while the core still reaches none of it.
@@ -599,7 +599,7 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 
 Say it plainly, because a security tool that oversells itself is worse than none:
 
-- **The gate is an object inside one process, and the key with it.** This is a prototype, not a production security boundary. The three counters that make a capsule single-use are read back from the chain, so a restart does not hand them back, and a standing grant's capacity is spent under a lock that works across processes; the key itself is per process and in memory.
+- **The gate is its own process; the tools, the files and the human key are not.** This is a prototype, not a production security boundary. The three counters that make a capsule single-use are read back from the chain, so a restart does not hand them back; a standing grant's capacity is spent under a lock that works across processes; the authority holds the signing key in memory and the agent process holds none. What that leaves: the tools run in the agent process, the workspace files are shared, and a same-uid attacker on the phone can still reach whatever that user can reach.
 - **The scripted planner is rules, not understanding.** It matches Arabic and English keywords; wording outside the closed vocabulary maps to no steps and the task fails with `NO_STEPS`. Set `HORUS_MODEL_KEY` for the model planner. Either way the planner is only a planner: it returns steps and the kernel decides, so a bad plan stops at the gate rather than running.
 - **No database.** The state is files in `state/`, and it is the only copy: no Postgres, no Redis, no replication, no backup.
 - **The mail is SMTP, not a mail provider API.** A username and password in the environment, one recipient per message, no attachments, no DKIM, no retry and no bounce handling. No OAuth, so a two-factor Gmail account needs an app password.
@@ -669,7 +669,7 @@ Say it plainly, because a security tool that oversells itself is worse than none
 | `agent/anchor.js` | anchors the head to a public chain's tip, and checks a stored anchor |
 | `agent/ots.js` | submits the digest to OpenTimestamps calendars and keeps their proofs |
 | `agent/clock.js` | the highest time seen, and the refusal when the clock goes backwards |
-| `agent/keys-store.js` | the kernel key kept in the workspace, so a published public key means something |
+| `agent/keys-store.js` | the old on-disk keystore: the node build writes no kernel key file any more and nothing in it uses this module |
 | `agent/mailer.relay.js` | the browser's mail transport: the composed message, handed to a relay |
 | `tools/relay.js` | the relay: token, allowlist, parameter match, rate limit, then SMTP |
 | `tools/preflight.js` | the three pre-publish checks as one command: key scan, proof the mail path sends nothing, clear called directly with no UI |
