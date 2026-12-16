@@ -290,7 +290,7 @@ function createAuthorityServer(opts) {
   async function bindAndRename() {
     const staging = socketPath + '.' + process.pid + '.starting';
     try { fs.unlinkSync(staging); } catch (err) { /* a leftover from a crash, nothing to keep */ }
-    await new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       server = net.createServer((socket) => {
         socket.setNoDelay(true);
         const reader = protocol.createFrameReader();
