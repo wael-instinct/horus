@@ -1541,15 +1541,13 @@ module.exports = [
       const agent = createAgent(Object.assign({
         userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
         approval: { ask: async () => true },
-        authorityFactory: (registry, keys) => createLocalAuthority({
+        authorityFactory: (registry, keys, stores) => createLocalAuthority({
           registry,
           humanPublicKeyPem: keys.humanPublicKeyPem,
           humanKeyFingerprint: keys.humanKeyFingerprint,
           grantsStore,
-          approvalsStore: createApprovalStore({
-            file: path.join(dir, 'state', 'approvals.json'),
-            lock: path.join(dir, 'state', 'state.lock')
-          })
+          approvalsStore: stores.approvalsStore,
+          stateTransaction: stores.stateTransaction
         })
       }, humanKeyOptions()));
       const kernel = agent.horus.authority;
@@ -1596,7 +1594,7 @@ module.exports = [
         rows.length = 0; decision.grants.forEach((row) => rows.push(row));
         return Object.assign({ ok: true }, decision);
       };
-      const capsule = signAuthorize(kernel, {
+      const capsule = await signAuthorize(kernel, {
         taskId: 'task-tx', agentId: 'agent-1', capability: 'cap-tx',
         steps: [
           { action: 'email.send', params: sendParams },

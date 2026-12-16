@@ -140,6 +140,11 @@ function createAgent(opts) {
     ? options.authorityFactory(tools.registry, {
       humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
       humanKeyFingerprint: humanKey ? humanKey.fingerprint : null
+    }, {
+      // The stores and the transaction the agent would have given a daemon, so an authority built
+      // in this process is wired the same way: a kernel without its transaction has no rollback,
+      // and a test about a failed commit would be testing a kernel the product never builds.
+      stateTransaction, grantsStore, approvalsStore, nonceStore, journal
     })
     : null;
   const authorityConnection = options.authority || builtAuthority
