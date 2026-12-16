@@ -959,22 +959,35 @@ module.exports = [
   {
     // Finding 21, the cross-process half: AOCS scanned ledger.list(), which is this process's view,
     // so an incident another process recorded was invisible to the monitor.
-    name: 'AOCS - an_incident_recorded_by_another_process_is_seen',
+    name: 'AOCS - an_incident_recorded_by_a_second_process_is_seen_by_this_one',
     fn: async () => {
       const { createAocs } = require('../src/aocs');
       const ws = tempWorkspace('g21b');
-      const journalA = journalFor(ws);
+      // The same file the other process opens: the agent's state directory, not the bare workspace.
+      const { statePaths } = require('../agent/persistence');
+      const paths = statePaths(ws);
+      const journalA = createJournal({ file: paths.ledger, lock: paths.ledgerLock });
       const ledgerA = createLedger({ journal: journalA });
       const aocs = createAocs({ ledger: ledgerA, kernel: { agentState: () => 'ACTIVE', setAgentState: () => ({}) } });
       a.equal(aocs.scan().length, 0, 'nothing yet');
 
-      // A second ledger over the same journal is what another process looks like from here: it
-      // writes to the file, and this process's list() does not know about it.
-      const ledgerB = createLedger({ journal: createJournal({ file: path.join(ws, 'ledger.jsonl'), lock: path.join(ws, 'ledger.lock') }) });
-      ledgerB.append({
-        type: 'security.incident', taskId: 't', actor: 'execution-gateway',
-        data: { incidentType: 'SCOPE_VIOLATION', action: 'web.search', agentId: 'agent-1' }
+      // A real second process on the same journal: it writes the incident to the file, and this
+      // process's list() does not know about it. A second ledger object in this process would not
+      // prove anything about what another process can record.
+      const worker = path.join(__dirname, 'fixtures', 'worker.js');
+      const written = await new Promise((resolve) => {
+        const child = spawn(process.execPath, [worker, 'incident', ws, JSON.stringify({ taskId: 't', agentId: 'agent-1' })], { cwd: path.join(__dirname, '..') });
+        let out = '';
+        let errOut = '';
+        child.stdout.on('data', (c) => { out += c; });
+        child.stderr.on('data', (c) => { errOut += c; });
+        child.on('close', () => {
+          const line = out.split('\n').filter((l) => l.trim().startsWith('{')).pop();
+          resolve(line ? JSON.parse(line) : { ok: false, code: 'no output: ' + errOut.slice(0, 200) });
+        });
       });
+      a.equal(written.ok, true, 'the other process recorded the incident: ' + JSON.stringify(written));
+      a.notEqual(written.pid, process.pid, 'and it really was another process');
       a.equal(ledgerA.list().filter((e) => e.type === 'security.incident').length, 0, 'this process has not seen it');
       const signals = aocs.scan();
       a.equal(signals.length, 1, 'the monitor reads it from the file: ' + JSON.stringify(signals.map((s) => s.rule)));

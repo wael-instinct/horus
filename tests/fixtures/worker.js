@@ -182,6 +182,27 @@ async function main() {
     return;
   }
 
+  // Batch 1(f): a real second process writes a security incident into the shared chain, so the
+  // AOCS test proves the monitor reads the file rather than this process's own view of it.
+  if (command === 'incident') {
+    const spec = JSON.parse(payload || '{}');
+    const paths = statePaths(workspace);
+    const journal = createJournal({ file: paths.ledger, lock: paths.ledgerLock });
+    const ledger = createLedger({ journal });
+    const event = ledger.append({
+      type: 'security.incident',
+      taskId: spec.taskId || 'task-incident',
+      actor: 'execution-gateway',
+      data: {
+        incidentType: spec.incidentType || 'SCOPE_VIOLATION',
+        action: spec.action || 'web.search',
+        agentId: spec.agentId || 'agent-1'
+      }
+    });
+    print({ ok: true, pid: process.pid, seq: event.seq, hash: event.hash });
+    return;
+  }
+
   if (command === 'verify') {
     const agent = buildAgent();
     print({ chain: agent.horus.ledger.verify() });
