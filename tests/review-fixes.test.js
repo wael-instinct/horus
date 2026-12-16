@@ -563,6 +563,7 @@ module.exports = [
       });
       h.registry.bindGateway(rebuiltGateway);
       const rebuilt = { gateway: rebuiltGateway, calls: h.calls };
+      await rebuilt.ready;
       a.ok(rebuiltGateway.recoveredFromLedger.executed >= 1, 'the rebuild read the intent back');
       a.ok(rebuiltGateway.idempotencyKeys().includes('k-crash'), 'the key is still taken');
       a.equal(rebuiltGateway.usesFor(capsule.id), 1, 'and the use was not refunded');

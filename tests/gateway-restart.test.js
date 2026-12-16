@@ -48,6 +48,7 @@ module.exports = [
       a.equal(h.calls.search, 1);
 
       const rebuilt = rebuiltGateway(h);
+      await rebuilt.ready;
       a.ok(rebuilt.recoveredFromLedger.capsules >= 1, 'the rebuild read the issued capsule back: ' + JSON.stringify(rebuilt.recoveredFromLedger));
       a.equal(rebuilt.usesFor(capsule.id), 1, 'and it knows the capsule has been used once');
       a.equal(rebuilt.noncesKnown(), 1, 'and the nonce of the issued capsule is remembered');
@@ -70,6 +71,7 @@ module.exports = [
       a.equal(h.calls.search, 1);
 
       const rebuilt = rebuiltGateway(h);
+      await rebuilt.ready;
       a.ok(rebuilt.recoveredFromLedger.executed >= 1, 'the rebuild read the executed event back');
 
       const replay = await rebuilt.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'same-key' });
@@ -89,6 +91,7 @@ module.exports = [
     name: 'GATEWAY - a fresh chain recovers nothing and blocks nothing',
     fn: async () => {
       const h = createHarness();
+      await h.horus.gateway.ready;
       a.equal(h.horus.gateway.recoveredFromLedger.capsules, 0);
       a.equal(h.horus.gateway.recoveredFromLedger.executed, 0);
       a.equal(h.horus.gateway.idempotencyKeys().length, 0);

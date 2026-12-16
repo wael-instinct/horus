@@ -485,7 +485,11 @@ function createExecutionGateway(opts) {
   return {
     execute,
     attachTicketMinter,
-    recoveredFromLedger: recovered,
+    // A getter, not a copy: the rebuild is a request to the authority, so it settles after the
+    // gateway exists. `ready` is that promise, and a caller that needs the counters awaits it - the
+    // execute path already does, which is why nothing is spent twice in the meantime.
+    get recoveredFromLedger() { return recovered; },
+    ready,
     idempotencyKeys: () => Array.from(idempotency.keys()),
     // Read-only view, for tests and for the UI: how many capsule nonces this gateway remembers.
     noncesKnown: () => nonces.size,
