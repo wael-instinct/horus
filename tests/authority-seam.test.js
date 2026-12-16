@@ -20,11 +20,8 @@ const { TEST_HUMAN } = require('./human');
 
 const SEND = { to: 'a@example.com', subject: 's', body: 'b' };
 
-function tempWorkspace(tag) {
-  const dir = path.join(os.tmpdir(), 'horus-seam-' + tag + '-' + require('../src/crypto-port').randomHex(4));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function catalogue() {
   return [
@@ -65,7 +62,33 @@ function silentServer(socketPath, onAccept) {
   });
 }
 
+// The suite's own litter, measured: a child process that builds harnesses, fails inside one, and
+// exits must leave no directory behind.
+function tempCount() {
+  return fs.readdirSync(os.tmpdir()).filter((name) => /^horus-(test|human|review|review2|seam)-/.test(name)).length;
+}
+
 module.exports = [
+  {
+    name: 'SEAM - a test that makes a workspace removes it, even when it fails',
+    fn: async () => {
+      const before = tempCount();
+      const script = [
+        "const { createHarness } = require(" + JSON.stringify(path.join(__dirname, 'harness')) + ");",
+        "const { tempWorkspace } = require(" + JSON.stringify(path.join(__dirname, 'tmp')) + ");",
+        "tempWorkspace('leak-a');",
+        "createHarness();",
+        "try { throw new Error('a test that fails after making things'); } catch (err) { /* the runner catches it */ }",
+        "process.exitCode = 1;"
+      ].join('\n');
+      await new Promise((resolve) => {
+        const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'pipe'] });
+        child.on('close', () => resolve());
+      });
+      const after = tempCount();
+      a.equal(after, before, 'the child left nothing behind: ' + before + ' before, ' + after + ' after');
+    }
+  },
   {
     name: 'SEAM - a frame survives a split read, and a frame that is too large is refused',
     fn: async () => {
@@ -377,6 +400,58 @@ module.exports = [
       } finally {
         await server.stop();
       }
+    }
+  },
+  {
+    // The startup race, asserted as a property rather than a timing: two agents started at once
+    // against one workspace must reach one authority, and the socket path must never be openable
+    // before it is ready. The listener binds a private path and renames it into place, so there is
+    // no window in which the final path exists and does not answer.
+    name: 'SEAM - two agents starting together reach one authority, and the socket is never half-open',
+    fn: async () => {
+      const ws = tempWorkspace('race');
+      const script = [
+        "const { createAgent } = require(" + JSON.stringify(path.join(__dirname, '..', 'agent', 'agent')) + ");",
+        "const { humanKeyOptions } = require(" + JSON.stringify(path.join(__dirname, 'human')) + ");",
+        "const agent = createAgent(Object.assign({ userId: 'user-wael', workspace: process.argv[1], out: () => {}, env: {}, mode: 'scripted', approval: null }, humanKeyOptions()));",
+        "agent.horus.authority.listStandingGrants().then((row) => {",
+        "  process.stdout.write(JSON.stringify({ ok: true, pem: agent.horus.authority.publicKeyPem }));",
+        "}).catch((err) => { process.stdout.write(JSON.stringify({ ok: false, message: String(err && err.message) })); });"
+      ].join('\n');
+      const socketPath = path.join(ws, 'state', 'horusd.sock');
+      const children = [0, 1].map(() => new Promise((resolve) => {
+        const child = spawn(process.execPath, ['-e', script, ws], { stdio: ['ignore', 'pipe', 'pipe'] });
+        let out = '';
+        let errOut = '';
+        child.stdout.on('data', (c) => { out += c; });
+        child.stderr.on('data', (c) => { errOut += c; });
+        child.on('close', () => {
+          const line = out.split('\n').filter((l) => l.trim().startsWith('{'))[0];
+          resolve(line ? JSON.parse(line) : { ok: false, message: 'no output: ' + errOut.slice(0, 200) });
+        });
+      }));
+      // While they start, the final path must never accept a connection that then fails.
+      let halfOpen = 0;
+      let checks = 0;
+      const poll = setInterval(() => {
+        if (!fs.existsSync(socketPath)) return;
+        checks += 1;
+        const socket = net.createConnection(socketPath);
+        // Only ECONNREFUSED counts: that is a path that exists with nothing listening behind it,
+        // which is exactly the window this test is about. A reset from a socket this poller
+        // destroyed itself is not evidence of anything.
+        socket.on('connect', () => { socket.destroy(); });
+        socket.on('error', (err) => { if (err && err.code === 'ECONNREFUSED') halfOpen += 1; });
+      }, 2);
+      const results = await Promise.all(children);
+      clearInterval(poll);
+      a.equal(results.filter((r) => r.ok).length, 2, 'both agents reached an authority: ' + JSON.stringify(results));
+      a.equal(results[0].pem, results[1].pem, 'and it was the same authority, one key');
+      a.equal(halfOpen, 0, 'the socket was never visible before it was ready (' + checks + ' looks while they started)');
+      // One daemon, not two.
+      const pids = new Set();
+      for (const r of results) pids.add(r.pem);
+      a.equal(pids.size, 1, 'one authority served both');
     }
   },
   {

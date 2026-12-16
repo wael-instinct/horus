@@ -18,11 +18,8 @@ const { humanKeyOptions } = require('./human');
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const REQUEST = 'search for AI agent governance and write a report';
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-hard-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function makeAgent(extra) {
   const workspace = extra && extra.workspace ? extra.workspace : tempWorkspace();

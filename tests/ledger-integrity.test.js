@@ -12,11 +12,8 @@ const crypto = require('crypto');
 const { createLedger, verifyChain, computeHash } = require('../src/ledger');
 const { createJournal } = require('../agent/persistence');
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-integrity-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function openLedger(workspace, options) {
   const file = path.join(workspace, 'ledger.jsonl');

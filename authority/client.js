@@ -66,7 +66,15 @@ function createAuthorityClient(opts) {
           return;
         }
       });
-      socket.on('error', (err) => finish(unavailable('the socket failed', err)));
+      socket.on('error', (err) => {
+        // ECONNREFUSED with the file present is a leftover socket from a process that is gone: the
+        // authority removed nothing on the way out, or died. Named, so the caller can tell it from
+        // a dead daemon or a bad path.
+        const stale = err && (err.code === 'ECONNREFUSED' || err.code === 'ENOENT');
+        finish(unavailable(stale
+          ? 'nothing is listening at ' + socketPath + ' (' + err.code + '): the socket file is stale'
+          : 'the socket failed (' + (err && err.code ? err.code : 'unknown') + ')', err));
+      });
       socket.on('close', () => {
         // A close before a complete frame is a half-written reply, which is a failure and not an
         // empty answer.

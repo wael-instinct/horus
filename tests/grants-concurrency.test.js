@@ -19,11 +19,8 @@ const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
 const SEND = { to: 'demo@example.com', subject: 's', body: 'b' };
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-grants-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function runWorker(args, input) {
   return new Promise((resolve, reject) => {

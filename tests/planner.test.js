@@ -20,11 +20,8 @@ const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
 const AR_REQUEST = 'ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعت التقرير على demo@example.com';
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-planner-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 // A real HTTP server on the loopback interface. `reply(body, requestCount)` returns the steps the
 // fake model "proposes"; everything else about the request is the client's own doing.

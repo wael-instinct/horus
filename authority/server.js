@@ -9,6 +9,7 @@
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
+const { createExclusiveLock } = require('../agent/persistence');
 const protocol = require('./protocol');
 const { createLedger } = require('../src/ledger');
 const { createToolRegistry } = require('../src/registry');
@@ -228,20 +229,44 @@ function createAuthorityServer(opts) {
   }
 
   async function start() {
-    if (fs.existsSync(socketPath)) {
-      if (await isLive(socketPath)) {
-        const err = new Error('AUTHORITY_ALREADY_RUNNING: another authority is listening at ' + socketPath);
-        err.code = 'AUTHORITY_ALREADY_RUNNING';
-        throw err;
-      }
-      // Nobody is listening: the file is a leftover from a process that died, and removing it is
-      // the only way to bind.
-      try { fs.unlinkSync(socketPath); } catch (err) { /* it went on its own */ }
+    // No window between "bound" and "visible". The listener binds a path of its own in the same
+    // directory and is renamed onto the real one once it is listening; rename is atomic inside one
+    // filesystem, so a client that opens the final path opens a socket that is already listening,
+    // and a client that opens it before the rename finds nothing rather than a half-open one.
+    // One starter at a time. Without this, two daemons can both find no live socket, both bind a
+    // private path, and the second rename replaces the first one's socket: the loser then serves a
+    // path nobody can reach, which is worse than refusing. The lock is the same cross-process lock
+    // the rest of the workspace uses, so a daemon that died holding it does not block the next one.
+    const startupLock = createExclusiveLock({
+      lockFile: socketPath + '.lock', what: 'the authority socket', staleMs: 10000, maxWaitMs: 5000
+    });
+    if (startupLock.lockSupport === 'none') {
+      const err = new Error('AUTHORITY_START_UNLOCKED: this runtime has no exclusive lock, so two starts could race');
+      err.code = 'AUTHORITY_START_UNLOCKED';
+      throw err;
     }
-    // Bind, and if the path is taken, look again: a live authority means this one stops without
-    // touching the socket file, and a leftover means remove it and bind once more. Two processes
-    // starting together both land here, and exactly one of them ends up serving.
-    const bind = (attempt) => new Promise((resolve, reject) => {
+    // The whole bind-and-rename runs inside the lock. A second daemon either waits here and then
+    // finds a live socket, or gives up with AUTHORITY_START_BUSY - it never binds while another one
+    // is between its own bind and its rename.
+    const staged = startupLock.withExclusive(async () => {
+      if (fs.existsSync(socketPath) && await isLive(socketPath)) {
+        return { ok: false, code: 'AUTHORITY_ALREADY_RUNNING' };
+      }
+      return bindAndRename();
+    });
+    if (!staged || staged.ok === false) {
+      const err = new Error(String((staged && staged.code) || 'AUTHORITY_START_BUSY') + ': another authority is at ' + socketPath);
+      err.code = (staged && staged.code) || 'AUTHORITY_START_BUSY';
+      throw err;
+    }
+    return { socketPath, publicKeyPem: kernel.publicKeyPem };
+  }
+
+  // Bind a private path, then rename it onto the real one. Both happen inside the startup lock.
+  async function bindAndRename() {
+    const staging = socketPath + '.' + process.pid + '.starting';
+    try { fs.unlinkSync(staging); } catch (err) { /* a leftover from a crash, nothing to keep */ }
+    await new Promise((resolve, reject) => {
       server = net.createServer((socket) => {
         socket.setNoDelay(true);
         const reader = protocol.createFrameReader();
@@ -269,34 +294,34 @@ function createAuthorityServer(opts) {
         socket.on('error', () => close());
         socket.on('close', () => { closed = true; });
       });
-      server.on('error', async (err) => {
-        if (err && err.code === 'EADDRINUSE' && attempt === 0) {
-          server = null;
-          if (await isLive(socketPath)) {
-            const taken = new Error('AUTHORITY_ALREADY_RUNNING: another authority is listening at ' + socketPath);
-            taken.code = 'AUTHORITY_ALREADY_RUNNING';
-            reject(taken);
-            return;
-          }
-          try { fs.unlinkSync(socketPath); } catch (unlinkErr) { /* it went on its own */ }
-          bind(1).then(resolve, reject);
-          return;
-        }
+      server.on('error', (err) => {
+        try { fs.unlinkSync(staging); } catch (unlinkErr) { /* nothing to remove */ }
         reject(err);
       });
-      server.listen(socketPath, () => {
-        try { fs.chmodSync(socketPath, 0o600); } catch (err) { /* the mode is set below too */ }
-        resolve({ socketPath, publicKeyPem: kernel.publicKeyPem });
+      server.listen(staging, () => {
+        try { fs.chmodSync(staging, 0o600); } catch (err) { /* the socket inherits the umask otherwise */ }
+        // A stale file at the real path is not live (checked above); replacing it is the rename.
+        try {
+          fs.renameSync(staging, socketPath);
+        } catch (err) {
+          try { fs.unlinkSync(staging); } catch (unlinkErr) { /* nothing to remove */ }
+          reject(err);
+          return;
+        }
+        try { fs.chmodSync(socketPath, 0o600); } catch (err) { /* already owner-only */ }
+        resolve({ ok: true, socketPath, publicKeyPem: kernel.publicKeyPem });
       });
     });
-    return bind(0);
   }
 
   function stop() {
     return new Promise((resolve) => {
       if (!server) return resolve({ stopped: false });
+      // The name goes first, then the listener. Closing the listener while its path is still there
+      // leaves a window in which the path exists and refuses connections, which is the same
+      // half-open state the rename at start exists to prevent.
+      try { fs.unlinkSync(socketPath); } catch (err) { /* already gone */ }
       server.close(() => {
-        try { fs.unlinkSync(socketPath); } catch (err) { /* already gone */ }
         server = null;
         resolve({ stopped: true });
       });

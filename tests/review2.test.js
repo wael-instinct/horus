@@ -19,11 +19,8 @@ const HUMAN = { kind: 'human', userId: 'user-wael' };
 const SEND_A = { to: 'a@example.com', subject: 'one', body: 'first body' };
 const SEND_B = { to: 'b@example.com', subject: 'two', body: 'second body' };
 
-function tempWorkspace(tag) {
-  const dir = path.join(os.tmpdir(), 'horus-review2-' + tag + '-' + port.randomHex(4));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function journalFor(workspace) {
   return createJournal({ file: path.join(workspace, 'ledger.jsonl'), lock: path.join(workspace, 'ledger.lock') });

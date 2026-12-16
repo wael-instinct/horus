@@ -22,11 +22,8 @@ const EN_REQUEST = 'search for AI agent governance, write a report and email it 
 const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-persist-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function makeAgent(workspace, extra) {
   const lines = [];

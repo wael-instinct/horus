@@ -15,11 +15,8 @@ const { createHarness, issueCapsule } = require('./harness');
 const { createLedger } = require('../src/ledger');
 const { createJournal } = require('../agent/persistence');
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-write-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function journalFor(workspace) {
   return createJournal({ file: path.join(workspace, 'ledger.jsonl'), lock: path.join(workspace, 'ledger.lock') });

@@ -19,11 +19,8 @@ const { signGrantStanding, signRegisterPolicyGrant, signRevokePolicyGrant, signA
 const HUMAN = { kind: 'human', userId: 'user-wael' };
 const SEND = { to: 'client@example.com', subject: 'report', body: 'the body' };
 
-function tempWorkspace(tag) {
-  const dir = path.join(os.tmpdir(), 'horus-human-' + tag + '-' + port.randomHex(4));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 // An agent on a real workspace, with a human key enrolled there and a signer that uses it. This is
 // the CLI's shape: the agent holds the public key, and signing needs the passphrase.

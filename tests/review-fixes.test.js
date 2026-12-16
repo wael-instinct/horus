@@ -21,11 +21,8 @@ const { TEST_HUMAN, humanKeyOptions, signAuthorize, signGrantStanding, signRegis
 
 const HUMAN = { kind: 'human', userId: 'user-wael' };
 
-function tempWorkspace(tag) {
-  const dir = path.join(os.tmpdir(), 'horus-review-' + (tag || 'x') + '-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function journalFor(workspace) {
   return createJournal({ file: path.join(workspace, 'ledger.jsonl'), lock: path.join(workspace, 'ledger.lock') });

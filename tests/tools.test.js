@@ -23,11 +23,8 @@ const ROOT = path.join(__dirname, '..');
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const SEND_ONLY = 'send an email to inbox@example.com';
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-tools-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 function makeAgent(extra) {
   const lines = [];

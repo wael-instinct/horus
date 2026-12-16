@@ -19,11 +19,8 @@ const { humanKeyOptions, signGrantStanding } = require('./human');
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-schedule-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 // The approval channel answers NO. A scheduled run that consulted it would refuse, so "nothing was
 // refused and nothing was asked" is a fact this rig can prove.

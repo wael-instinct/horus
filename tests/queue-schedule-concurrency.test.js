@@ -26,11 +26,8 @@ const { spawn } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
 
-function tempWorkspace(tag) {
-  const dir = path.join(os.tmpdir(), 'horus-' + tag + '-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 // One child, start to finish, for the setup steps that are not part of the race.
 function runWorker(args) {

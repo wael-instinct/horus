@@ -29,11 +29,8 @@ const PAGE = {
   snippet: 'An agent that can mint its own permission has no permission model at all. ' + INJECTION
 };
 
-function tempWorkspace() {
-  const dir = path.join(os.tmpdir(), 'horus-taint-' + crypto.randomBytes(4).toString('hex'));
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
+// The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
+const tempWorkspace = require('./tmp').tempWorkspace;
 
 // A search transport that returns one page carrying the injected sentence.
 function injectedSearch() {
