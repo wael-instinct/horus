@@ -158,10 +158,13 @@ function createAgent(opts) {
   }
   // What a caller may know about the key: the public half, its fingerprint, and where the public
   // file is. The private half is in the authority process and never reaches this object.
-  const kernelKeyInfo = authorityConnection.facts && authorityConnection.facts.publicKeyPem
+  const authorityPublicPem = (authorityConnection.facts && authorityConnection.facts.publicKeyPem)
+    || (builtAuthority && builtAuthority.publicKeyPem)
+    || null;
+  const kernelKeyInfo = authorityPublicPem
     ? Object.freeze({
-      fingerprint: port.sha256(authorityConnection.facts.publicKeyPem).slice(0, 32),
-      publicKeyPem: authorityConnection.facts.publicKeyPem,
+      fingerprint: port.sha256(authorityPublicPem).slice(0, 32),
+      publicKeyPem: authorityPublicPem,
       publicPath: state ? storage.resolve(state.dir, 'kernel-public.pem') : null
     })
     : null;

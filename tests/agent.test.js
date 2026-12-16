@@ -111,7 +111,7 @@ module.exports = [
 
       // Machine-readable output is identical in structure: same event types, same tool ids,
       // same codes. Only the data a person reads differs, and the ids.
-      a.equal(shapeOf(ar.agent).join(','), shapeOf(en.agent).join(','));
+      a.equal((await shapeOf(ar.agent)).join(','), (await shapeOf(en.agent)).join(','));
       const arCodes = (await ar.agent.horus.ledger.list()).map((e) => (e.data && e.data.code) || '').join(',');
       const enCodes = (await en.agent.horus.ledger.list()).map((e) => (e.data && e.data.code) || '').join(',');
       a.equal(arCodes, enCodes, 'the codes are the same in both languages');

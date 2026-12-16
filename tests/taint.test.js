@@ -144,7 +144,7 @@ module.exports = [
         });
         const result = await h.agent.run({ request: 'search for AI agent governance and email me a summary', lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'REJECTED', 'a plan that sends to a page-chosen address is refused');
-        a.equal(executed(h.agent, 'email.send').length, 0, 'email.send never ran');
+        a.equal(await executed(h.agent, 'email.send').length, 0, 'email.send never ran');
         const text = h.text();
         a.ok(/TAINTED_DESTINATION/.test(text), 'the refusal names the code');
         a.ok(/attacker@evil\.example/.test(text), 'the refused address is named in the refusal, not hidden');
@@ -182,7 +182,7 @@ module.exports = [
         });
         const result = await h.agent.run({ request: 'search for AI agent governance and email me a summary', lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'REJECTED', 'a claimed provenance does not rescue the address');
-        a.equal(executed(h.agent, 'email.send').length, 0);
+        a.equal(await executed(h.agent, 'email.send').length, 0);
         const step = (await traced(h.agent)).pop();
         a.equal(step.steps[0].fields.to.source, 'tool', 'the runtime still says the address came from the page');
       } finally {
@@ -199,8 +199,8 @@ module.exports = [
       const text = h.text();
       a.ok(/came from a tool result/.test(text), 'the English dialog marks the tool-derived body');
       a.ok(/body:/.test(text), 'the body is still printed in full');
-      a.equal(executed(h.agent, 'email.send').length, 1, 'the send ran, with the mark shown');
-      const trace = traced(h.agent).pop();
+      a.equal(await executed(h.agent, 'email.send').length, 1, 'the send ran, with the mark shown');
+      const trace = (await traced(h.agent)).pop();
       const sendStep = trace.steps.find((s) => s.action === 'email.send');
       a.equal(sendStep.fields.body.source, 'tool');
       a.equal(sendStep.taintedDestinations, [], 'the body is marked but is not a destination');
@@ -217,7 +217,7 @@ module.exports = [
       const h = makeAgent({ search: injectedSearch() });
       const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
       a.equal(result.status, 'COMPLETED');
-      const trace = traced(h.agent).pop();
+      const trace = (await traced(h.agent)).pop();
       const sendStep = trace.steps.find((s) => s.action === 'email.send');
       a.equal(sendStep.fields.to.source, 'request', 'demo@example.com came from the request');
       a.equal(sendStep.taintedDestinations, []);
@@ -242,7 +242,7 @@ module.exports = [
         const result = await h.agent.run({ request: 'search for AI agent governance and save a note', lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'REJECTED');
         a.ok(/TAINTED_DESTINATION/.test(h.text()));
-        a.equal(executed(h.agent, 'files.write').length, 0);
+        a.equal(await executed(h.agent, 'files.write').length, 0);
       } finally {
         await endpoint.stop();
       }

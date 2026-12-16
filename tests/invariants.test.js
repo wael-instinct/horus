@@ -220,13 +220,13 @@ module.exports = [
   {
     name: 'INV-06 Fail Closed - a throwing policy, risk, verifier or missing key means DENY, never ALLOW',
     fn: async () => {
-      const hPolicy = createHarness({ horus: { policy: { evaluate: () => { throw new Error('policy database down'); } } } });
+      const hPolicy = createHarness({ authorityOptions: { policy: { evaluate: () => { throw new Error('policy database down'); } } } });
       const run = await hPolicy.horus.runTask({ authority: hPolicy.authority, agentId: 'agent-1', text: 'ابحث عن شيء', query: 'q' });
       a.equal(run.status, 'REJECTED');
       a.ok((await countIncidents(hPolicy, 'FAIL_CLOSED')) >= 1, 'the failure is an incident');
       a.equal(hPolicy.calls.search, 0);
 
-      const hRisk = createHarness({ horus: { risk: { assess: () => { throw new Error('risk rules unavailable'); } } } });
+      const hRisk = createHarness({ authorityOptions: { risk: { assess: () => { throw new Error('risk rules unavailable'); } } } });
       const run2 = await hRisk.horus.runTask({ authority: hRisk.authority, agentId: 'agent-1', text: 'ابحث عن شيء', query: 'q' });
       a.equal(run2.status, 'REJECTED');
       a.equal(hRisk.calls.search, 0);

@@ -189,7 +189,7 @@ module.exports = [
         const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'REJECTED', 'an unreadable call is refused, not run');
         a.equal((await executed(h.agent)).length, 0, 'nothing executed');
-        const data = JSON.stringify(assessed(h.agent));
+        const data = JSON.stringify(await assessed(h.agent));
         a.ok(/"action":"email\.send","riskLevel":"R4"/.test(data), 'the step was assessed at R4: ' + data.slice(0, 300));
         // R4 is refused outright by policy in v1, which is the strongest fail-closed answer there is.
         a.ok(/R4_DISABLED/.test(data), 'the gate refused the R4 call rather than approving it');
@@ -215,7 +215,7 @@ module.exports = [
         const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'REJECTED');
         a.equal((await executed(h.agent)).length, 0);
-        const data = JSON.stringify(assessed(h.agent));
+        const data = JSON.stringify(await assessed(h.agent));
         a.ok(/"action":"email\.send","riskLevel":"R4"/.test(data), 'missing parameters are R4, the highest level');
         const direct = createRiskEngine({ registry: h.agent.tools.registry });
         const verdict = direct.classify({ action: 'email.send', params: { subject: 's', body: 'b' } });

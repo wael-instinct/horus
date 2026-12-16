@@ -66,7 +66,7 @@ module.exports = [
   {
     name: 'A4 - a broken Policy Engine means the execution is rejected (Fail Closed)',
     fn: async () => {
-      const h = createHarness({ horus: { policy: { evaluate: () => { throw new Error('policy unavailable'); } } } });
+      const h = createHarness({ authorityOptions: { policy: { evaluate: () => { throw new Error('policy unavailable'); } } } });
       const run = await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن شيء', query: 'q' });
       a.equal(run.status, 'REJECTED');
       a.equal(h.calls.search, 0);
