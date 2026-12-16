@@ -21,9 +21,9 @@
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
   h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
   .chip { font-size: 13px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }
-  nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 16px; }
+  nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 12px 0 16px; }
   nav button {
-    min-height: 48px; font-size: 15px; border-radius: var(--radius); border: 1px solid var(--line);
+    min-height: 48px; font-size: 14px; padding: 0 4px; border-radius: var(--radius); border: 1px solid var(--line);
     background: var(--card); color: var(--text); font-family: inherit;
   }
   nav button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
@@ -58,6 +58,20 @@
   }
   .hash-label { font-size: 12px; color: var(--dim); margin-top: 12px; }
   label { display: block; font-size: 14px; color: var(--dim); margin: 12px 0 6px; }
+  textarea {
+    width: 100%; min-height: 88px; font-size: 16px; line-height: 1.5; padding: 12px;
+    border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg);
+    color: var(--text); font-family: inherit; resize: vertical;
+  }
+  /* The agent's own words: a log, not a table. It keeps the page's direction and lets each line
+     carry its own, because a run log is a mix of Arabic prose and English action names. */
+  .log {
+    margin: 10px 0 0; padding: 10px; border-radius: 10px; background: rgba(127,127,127,.10);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.6;
+    white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext;
+  }
+  .steps li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .steps li:last-child { border-bottom: 0; }
   input[type="password"] {
     width: 100%; min-height: 48px; font-size: 16px; padding: 12px; border-radius: var(--radius);
     border: 1px solid var(--line); background: var(--bg); color: var(--text); font-family: inherit;
@@ -99,13 +113,27 @@
 </details>
 
 <nav role="tablist">
-  <button role="tab" data-tab="gate" aria-selected="true" id="tab-gate"></button>
+  <button role="tab" data-tab="run" aria-selected="true" id="tab-run"></button>
+  <button role="tab" data-tab="gate" aria-selected="false" id="tab-gate"></button>
   <button role="tab" data-tab="ledger" aria-selected="false" id="tab-ledger"></button>
   <button role="tab" data-tab="tasks" aria-selected="false" id="tab-tasks"></button>
   <button role="tab" data-tab="state" aria-selected="false" id="tab-state"></button>
 </nav>
 
-<section data-tab="gate" data-active="true">
+<section data-tab="run" data-active="true">
+  <div class="card" id="run-box">
+    <h2 id="run-title"></h2>
+    <label for="run-request" id="run-label"></label>
+    <textarea id="run-request" dir="auto" autocomplete="off" autocapitalize="sentences"></textarea>
+    <div class="actions">
+      <button class="primary" id="run-go" type="button"></button>
+      <button id="run-new" type="button"></button>
+    </div>
+    <p class="note" id="run-note"></p>
+  </div>
+  <div id="run-panel"></div>
+</section>
+<section data-tab="gate" data-active="false">
   <div id="queue-list"></div>
 </section>
 
@@ -138,7 +166,7 @@
   var LANG = '{{LANG}}';
   var STRINGS = {
     en: {
-      gate: 'Gate', ledger: 'Ledger', tasks: 'Tasks', state: 'State',
+      run: 'Run', gate: 'Gate', ledger: 'Ledger', tasks: 'Tasks', state: 'State',
       emptyQueue: 'Nothing is waiting for you.',
       emptyLedger: 'The chain is empty.',
       emptyTasks: 'No task is registered.',
@@ -162,10 +190,27 @@
       loopbackOnly: 'This page only answers this machine, so that request was refused.',
       tasksTitle: 'Registered tasks', stateTitle: 'Agent state', grantsTitle: 'Standing grants',
       noGrants: 'No standing grant.',
-      connected: 'connected', disconnected: 'no authority'
+      connected: 'connected', disconnected: 'no authority',
+      runTitle: 'Ask HORUS',
+      runLabel: 'What do you want it to do?',
+      runGo: 'Plan it',
+      runNew: 'Start over',
+      runNote: 'It plans the stage, shows you the whole plan, and asks for your passphrase for that stage. Each step that needs approval asks you with its own parameters. Nothing runs before you approve it.',
+      needRequest: 'Type the request first.',
+      stage: 'Stage',
+      planTitle: 'The plan for this stage, exactly as it will run',
+      stepGate: 'This step needs your approval',
+      approveStage: 'Approve this stage',
+      approveStep: 'Approve this step',
+      waitingPerson: 'This stage is waiting for your passphrase',
+      logTitle: 'What the agent says',
+      resultTitle: 'Result',
+      running: 'running',
+      finished: 'finished',
+      noPlan: 'This stage has no step yet.',
     },
     ar: {
-      gate: 'البوابة', ledger: 'السجل', tasks: 'المهام', state: 'الحالة',
+      run: 'شغّل', gate: 'البوابة', ledger: 'السجل', tasks: 'المهام', state: 'الحالة',
       emptyQueue: 'مفيش حاجة مستنية قرارك.',
       emptyLedger: 'السجل فاضي.',
       emptyTasks: 'مفيش مهام مسجلة.',
@@ -189,7 +234,24 @@
       loopbackOnly: 'الصفحة دي بترد على الجهاز ده بس، فالطلب ده اترفض.',
       tasksTitle: 'المهام المسجلة', stateTitle: 'حالة الوكيل', grantsTitle: 'التفويضات القائمة',
       noGrants: 'مفيش تفويض قائم.',
-      connected: 'متصل', disconnected: 'مفيش سلطة'
+      connected: 'متصل', disconnected: 'مفيش سلطة',
+      runTitle: 'اطلب من HORUS',
+      runLabel: 'عايزه يعمل إيه؟',
+      runGo: 'خطّط',
+      runNew: 'من الأول',
+      runNote: 'بيخطّط المرحلة، وبيعرض عليك الخطة كلها، وبيطلب كلمة السر للمرحلة دي. وكل خطوة محتاجة موافقة بيطلبها بمعطياتها هي. مفيش حاجة بتتنفّذ قبل ما توافق.',
+      needRequest: 'اكتب الطلب الأول.',
+      stage: 'مرحلة',
+      planTitle: 'خطة المرحلة دي، بالظبط زي ما هتتنفّذ',
+      stepGate: 'الخطوة دي محتاجة موافقتك',
+      approveStage: 'وافق على المرحلة',
+      approveStep: 'وافق على الخطوة',
+      waitingPerson: 'المرحلة دي مستنية كلمة السر',
+      logTitle: 'اللي الوكيل بيقوله',
+      resultTitle: 'النتيجة',
+      running: 'شغّال',
+      finished: 'خلص',
+      noPlan: 'المرحلة دي مفيش فيها خطوة لسه.',
     }
   };
   var t = STRINGS[LANG] || STRINGS.en;
@@ -452,6 +514,153 @@
     });
   }
 
+  // ---- the run: a request, the plan for the stage that is about to run, the gate for each sensitive
+  // step inside it, and the passphrase at every point the terminal would ask for one.
+  //
+  // The plan is never made here. It comes from the server, which recorded it before showing it, so a
+  // reload mid-run re-renders the same plan instead of planning a second one - the passphrase a person
+  // is about to type has to cover the steps they are reading.
+  var runId = null;
+  var runTimer = null;
+
+  function runFromHash() {
+    var m = /(?:^|[#&])run=([A-Za-z0-9._-]+)/.exec(location.hash || '');
+    return m ? m[1] : null;
+  }
+  function setRunHash(id) {
+    var base = location.pathname + location.search;
+    if (id) {
+      if (history.replaceState) history.replaceState(null, '', base + '#run=' + id);
+      else location.hash = 'run=' + id;
+    } else if (location.hash) {
+      if (history.replaceState) history.replaceState(null, '', base);
+      else location.hash = '';
+    }
+  }
+
+  function passphraseCard(title, step, buttonText, submit) {
+    var card = make('div', 'card');
+    card.appendChild(make('h2', '', title));
+    if (step) {
+      card.appendChild(renderParams(step.params));
+      var row = make('div', 'row');
+      row.appendChild(make('span', 'dim', step.action));
+      if (step.riskLevel) row.appendChild(make('span', 'badge ' + String(step.riskLevel).toLowerCase(), step.riskLevel));
+      card.appendChild(row);
+    }
+    var fieldId = 'pass-' + Math.random().toString(16).slice(2, 8);
+    var label = make('label', '', t.passphrase);
+    label.setAttribute('for', fieldId);
+    card.appendChild(label);
+    var input = document.createElement('input');
+    input.type = 'password';
+    input.id = fieldId;
+    input.setAttribute('autocomplete', 'current-password');
+    card.appendChild(input);
+    var actions = make('div', 'actions');
+    var go = make('button', 'primary', buttonText);
+    go.type = 'button';
+    actions.appendChild(go);
+    card.appendChild(actions);
+    go.addEventListener('click', function () {
+      if (!input.value) { toast(t.needPass, 'bad'); return; }
+      go.disabled = true;
+      submit(input.value).then(function () {
+        input.value = '';
+        return refreshRun();
+      }).catch(function (err) {
+        toast(String(err && err.message ? err.message : t.failed), 'bad');
+        go.disabled = false;
+      });
+    });
+    return card;
+  }
+
+  function renderRun(data) {
+    var host = el('run-panel');
+    host.innerHTML = '';
+    if (!data) return;
+    // A gated step is asked about first, with its own parameters: the terminal asks about it before it
+    // asks for the stage's signature, and the page follows the same order. It belongs to the stage the
+    // run is moving to, which has no plan shown yet, so the plan below stays labelled with its own
+    // stage number.
+    var pendingGate = (data.gates || []).filter(function (g) { return g.status === 'AWAITING_PERSON'; })[0];
+    if (pendingGate) {
+      host.appendChild(passphraseCard(t.stepGate, pendingGate.step, t.approveStep, function (pass) {
+        return api('POST', '/api/run/approve-step', { taskId: runId, step: pendingGate.step, passphrase: pass });
+      }));
+    }
+    var card = make('div', 'card');
+    var head = make('div', 'row');
+    head.appendChild(make('h2', '', t.stage + ' ' + data.stage));
+    head.appendChild(make('span', 'badge', data.running ? t.running : t.finished));
+    card.appendChild(head);
+    if (data.shown && data.shown.steps && data.shown.steps.length > 0) {
+      card.appendChild(make('div', 'dim', t.planTitle));
+      var list = make('ul', 'steps');
+      data.shown.steps.forEach(function (step, i) {
+        var li = make('li', '');
+        var row = make('div', 'row');
+        row.appendChild(make('strong', '', (i + 1) + '. ' + step.action));
+        if (step.riskLevel) row.appendChild(make('span', 'badge ' + String(step.riskLevel).toLowerCase(), step.riskLevel));
+        li.appendChild(row);
+        li.appendChild(renderParams(step.params));
+        list.appendChild(li);
+      });
+      card.appendChild(list);
+      card.appendChild(make('div', 'hash-label', t.paramsHash));
+      card.appendChild(make('div', 'hash', data.shown.digest));
+    } else {
+      card.appendChild(make('div', 'dim', t.noPlan));
+    }
+    host.appendChild(card);
+
+    if (!pendingGate && data.status === 'AWAITING_PERSON' && data.shown) {
+      host.appendChild(passphraseCard(t.waitingPerson, null, t.approveStage, function (pass) {
+        return api('POST', '/api/run/approve', { taskId: runId, stage: data.stage, passphrase: pass });
+      }));
+    }
+
+    if (data.log) {
+      var logCard = make('div', 'card');
+      logCard.appendChild(make('h2', '', t.logTitle));
+      var lines = String(data.log).split('\n').filter(function (line) { return line.trim() !== ''; });
+      logCard.appendChild(make('pre', 'log', lines.slice(-40).join('\n')));
+      host.appendChild(logCard);
+    }
+    if (data.note && data.note.result) {
+      var resultCard = make('div', 'card');
+      var rhead = make('div', 'row');
+      rhead.appendChild(make('h2', '', t.resultTitle));
+      rhead.appendChild(make('span', 'badge', String(data.note.result.status || '')));
+      resultCard.appendChild(rhead);
+      resultCard.appendChild(make('div', 'dim', data.note.source === 'agent' ? t.logTitle : ''));
+      host.appendChild(resultCard);
+    }
+  }
+
+  function refreshRun() {
+    if (!runId) return Promise.resolve();
+    return api('GET', '/api/run?taskId=' + encodeURIComponent(runId)).then(function (data) {
+      renderRun(data);
+      if (!data.running) stopRunPolling();
+      return data;
+    }).catch(function (err) {
+      stopRunPolling();
+      toast(String(err && err.message ? err.message : t.failed), 'bad');
+    });
+  }
+  function startRunPolling() {
+    stopRunPolling();
+    runTimer = setInterval(function () { refreshRun(); }, 800);
+  }
+  function stopRunPolling() {
+    if (runTimer) { clearInterval(runTimer); runTimer = null; }
+  }
+  function showRunBox(show) {
+    el('run-box').hidden = !show;
+  }
+
   function loadQueue() {
     return api('GET', '/api/queue').then(function (data) { renderQueue(data.items); }).catch(function (err) { toast(String(err && err.message ? err.message : t.failed), 'bad'); });
   }
@@ -476,12 +685,14 @@
     for (var j = 0; j < sections.length; j += 1) {
       sections[j].setAttribute('data-active', sections[j].getAttribute('data-tab') === name ? 'true' : 'false');
     }
+    if (name === 'run') refreshRun();
     if (name === 'gate') loadQueue();
     if (name === 'ledger') loadLedger();
     if (name === 'tasks') loadTasks();
     if (name === 'state') loadState();
   }
 
+  el('tab-run').textContent = t.run;
   el('tab-gate').textContent = t.gate;
   el('tab-ledger').textContent = t.ledger;
   el('tab-tasks').textContent = t.tasks;
@@ -490,16 +701,58 @@
   el('limit-body').textContent = t.limitMore;
   el('limit-note').setAttribute('aria-label', t.limitOpen);
   el('ledger-title').textContent = t.ledger;
+  el('run-title').textContent = t.runTitle;
+  el('run-label').textContent = t.runLabel;
+  el('run-go').textContent = t.runGo;
+  el('run-new').textContent = t.runNew;
+  el('run-note').textContent = t.runNote;
+  el('run-request').setAttribute('placeholder', t.runLabel);
 
   var buttons = document.querySelectorAll('nav button');
   for (var i = 0; i < buttons.length; i += 1) {
     buttons[i].addEventListener('click', function (event) { selectTab(event.currentTarget.getAttribute('data-tab')); });
   }
 
+  el('run-go').addEventListener('click', function () {
+    var request = el('run-request').value.trim();
+    if (!request) { toast(t.needRequest, 'bad'); return; }
+    var go = el('run-go');
+    go.disabled = true;
+    api('POST', '/api/run', { request: request, lang: LANG }).then(function (data) {
+      runId = data.taskId;
+      setRunHash(runId);
+      showRunBox(false);
+      el('run-request').value = '';
+      startRunPolling();
+      return refreshRun();
+    }).catch(function (err) {
+      toast(String(err && err.message ? err.message : t.failed), 'bad');
+    }).then(function () { go.disabled = false; });
+  });
+  el('run-new').addEventListener('click', function () {
+    stopRunPolling();
+    runId = null;
+    setRunHash(null);
+    showRunBox(true);
+    el('run-panel').innerHTML = '';
+  });
+
   api('GET', '/api/ping').then(function (data) {
     el('conn').textContent = t.connected;
     if (data.humanKeyFingerprint) el('conn').title = data.humanKeyFingerprint;
-    selectTab('gate');
+    // A reload mid-run comes back to the same run: the plan on screen is the one the server recorded,
+    // not a new plan for the same request.
+    runId = runFromHash();
+    if (runId) {
+      showRunBox(false);
+      startRunPolling();
+      selectTab('run');
+      refreshRun();
+    } else {
+      // The run box is where a person starts, so it is the tab the page opens on. The gate is one
+      // tap away and says so when something is waiting.
+      selectTab('run');
+    }
   }).catch(function () {
     el('conn').textContent = t.disconnected;
     // Not a toast: this is the state of the page, and it stays on screen until the server answers.

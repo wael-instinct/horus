@@ -20,6 +20,7 @@ const { createUiServer } = require('../agent/ui-server');
 const humanKey = require('../agent/human-key');
 const { stopAll } = require('./daemon-rig');
 const { ensureAuthority } = require('../authority/spawn');
+const { createRemoteSigner } = require('../agent/remote-signer');
 const tempWorkspace = require('./tmp').tempWorkspace;
 
 const PASS = 'correct horse battery staple';
@@ -141,6 +142,39 @@ async function driveRun(base, token, taskId, opts) {
 }
 
 module.exports = [
+  {
+    name: 'RUN ROUTE - a refused statement stops the step: the child\'s own yes cannot run a tool',
+    fn: async () => {
+      const ws = rig();
+      // A server that refuses every statement, the way the run guard does when a step was not shown
+      // to a person. The child's prompt still answers yes; nothing may run because of that.
+      const stub = http.createServer((req, res) => {
+        res.writeHead(409, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'RUN_STEPS_NOT_SHOWN: refused by this test' }));
+      });
+      await new Promise((resolve) => stub.listen(0, '127.0.0.1', resolve));
+      const where = 'http://127.0.0.1:' + stub.address().port;
+      const signer = createRemoteSigner({ url: where, token: 'test-run-token', runId: 'task-refused', deadlineMs: 5000, pollMs: 50 });
+      const agent = createAgent({
+        userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted',
+        approval: { ask: async () => true }, signStatement: signer
+      });
+      try {
+        const result = await agent.run({ request: WRITE_REQUEST, lang: 'en', authority: AUTHORITY, taskId: 'task-refused' });
+        a.equal(result.status, 'REJECTED', 'the run is refused, not completed: ' + JSON.stringify(result.status));
+        a.ok(/RUN_STEPS_NOT_SHOWN/.test(String(result.code || result.reason)), 'and it carries the refusal: ' + String(result.code || result.reason));
+        const types = await eventsFor(ws, 'task-refused');
+        a.ok(!types.includes('tool.executed'), 'no tool ran: ' + types.join(','));
+        a.ok(!types.includes('tool.started'), 'no tool was even started: ' + types.join(','));
+        const outbox = path.join(ws, 'outbox');
+        const files = fs.existsSync(outbox) ? fs.readdirSync(outbox) : [];
+        a.equal(files.length, 0, 'nothing reached the outbox');
+      } finally {
+        await new Promise((resolve) => stub.close(resolve));
+        stopAll();
+      }
+    }
+  },
   {
     name: 'RUN ROUTE - the run token opens the statement route and no other, and cannot ask for another run',
     fn: async () => {

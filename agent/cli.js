@@ -791,9 +791,11 @@ async function runRemoteCommand(argv, out) {
     out,
     {
       signStatement,
-      // The person's yes is the passphrase they type for this step at the page, and that is enforced
-      // where it is checked: the statement for the step only exists after the server has shown the
-      // step and the person has approved it. Asking on this child's stdin would be asking a pipe.
+      // The child's own prompt always answers yes, and that is safe for one reason: the yes that
+      // matters is the statement, and the remote signer refuses to produce one without a person. The
+      // statement for a step exists only after the server has shown that step with its parameters and
+      // someone typed the passphrase for it, so this answer is never the difference between running and
+      // not running. Asking on this child's stdin would be asking a pipe.
       approval: { ask: async () => true }
     }
   );
