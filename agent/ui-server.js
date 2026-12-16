@@ -151,16 +151,23 @@ function createUiServer(opts) {
     if (line) {
       try { result = JSON.parse(line.slice('HORUS_CHILD_RESULT '.length)); } catch (err) { result = null; }
     }
+    // What a step did travels as a code plus the raw values, never as a sentence for the page to
+    // show as it is: the page renders it in the language it is being read in. A code is given only
+    // for an outcome this file knows by name; anything else keeps the tool's own English words and
+    // stays English on the Arabic page too. A machine translation of an outcome is worse than the
+    // raw sentence, because it reads as though someone had checked it.
     const detail = new Map();
     for (const row of (result && Array.isArray(result.results) ? result.results : [])) {
       const data = row && row.outcome && row.outcome.result && row.outcome.result.data;
       if (!data || typeof data !== 'object') continue;
-      const parts = [];
-      // The tool's own words for what it did, then where the artifact went. A flag like sent:false is
-      // already said in the note, and a person reading this does not need it twice in machine syntax.
-      if (typeof data.note === 'string' && data.note) parts.push(data.note);
-      if (data.path) parts.push(String(data.path));
-      if (parts.length > 0) detail.set(row.action, parts.join(' · '));
+      let code = null;
+      if (data.sent === false && String(data.transport || '') === 'file') code = 'MAIL_NOT_SENT_NO_SMTP';
+      const entry = {
+        code,
+        path: data.path ? String(data.path) : null,
+        raw: typeof data.note === 'string' && data.note ? data.note : null
+      };
+      if (entry.code || entry.path || entry.raw) detail.set(row.action, entry);
     }
     let steps = [];
     let chain = null;

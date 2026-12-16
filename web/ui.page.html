@@ -227,6 +227,11 @@
       chainVerified: 'The chain verified: {n} entries, every one still in order.',
       chainNotVerified: 'The chain did not verify: {why}',
       failureFirst: 'The run stopped:',
+      // Outcomes the page can name are named; anything else keeps the tool's own words. A machine
+      // translation of an outcome would read as though someone had checked it.
+      outcome: {
+        MAIL_NOT_SENT_NO_SMTP: 'no mail server is configured, so this message was written to the outbox and not sent'
+      },
       running: 'running',
       finished: 'finished',
       noPlan: 'This stage has no step yet.',
@@ -284,6 +289,9 @@
       chainVerified: 'السلسلة سليمة: {n} قيد، كلهم لسه بترتيبهم.',
       chainNotVerified: 'السلسلة مش سليمة: {why}',
       failureFirst: 'التشغيل وقف:',
+      outcome: {
+        MAIL_NOT_SENT_NO_SMTP: 'مفيش سيرفر إيميل متظبط، فالرسالة اتكتبت في الـoutbox وما اتبعتتش'
+      },
       running: 'شغّال',
       finished: 'خلص',
       noPlan: 'المرحلة دي مفيش فيها خطوة لسه.',
@@ -644,7 +652,14 @@
         var bits = [];
         if (step.passed === true) bits.push(t.verified + (step.level ? ' ' + step.level : ''));
         else if (step.passed === false) bits.push(t.notVerified);
-        if (step.detail) bits.push(step.detail);
+        if (step.detail) {
+          var phrase = step.detail.code && t.outcome ? t.outcome[step.detail.code] : null;
+          // A named outcome is said in the page's language; one that is not named keeps the tool's own
+          // sentence, in the language the tool wrote it, rather than an unchecked translation.
+          var said = phrase || step.detail.raw;
+          if (said) bits.push(said);
+          if (step.detail.path) bits.push(step.detail.path);
+        }
         if (bits.length > 0) li.appendChild(make('div', 'dim', bits.join(' · ')));
         list.appendChild(li);
       });
