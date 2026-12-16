@@ -489,6 +489,46 @@ module.exports = [
     }
   },
   {
+    // A daemon killed with SIGKILL leaves its socket file, its pid file and its lock behind. The
+    // next agent on that workspace must get a working authority, must not inherit the dead one, and
+    // must not leave the old process behind.
+    name: 'SEAM - a daemon killed with SIGKILL does not block the next agent, and is not left running',
+    fn: async () => {
+      const ws = tempWorkspace('sigkill');
+      const daemon = path.join(__dirname, '..', 'bin', 'horusd');
+      const first = spawn(process.execPath, [daemon, '--workspace', ws], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const pidPath = path.join(ws, 'state', 'horusd.pid');
+      const socketPath = path.join(ws, 'state', 'horusd.sock');
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('the first daemon did not start')), 8000);
+        const tick = setInterval(() => {
+          if (fs.existsSync(pidPath) && fs.existsSync(socketPath)) { clearInterval(tick); clearTimeout(timer); resolve(); }
+        }, 20);
+      });
+      const firstPid = JSON.parse(fs.readFileSync(pidPath, 'utf8')).pid;
+      a.equal(firstPid, first.pid, 'the pid file names the process that is running');
+      first.kill('SIGKILL');
+      await new Promise((resolve) => first.on('exit', resolve));
+      a.equal(fs.existsSync(socketPath), true, 'the killed daemon left its socket file behind, which is the point');
+      a.equal(fs.existsSync(pidPath), true, 'and its pid file');
+
+      // A real agent on the same workspace, through the same spawn path a user's command takes.
+      const { createAgent } = require('../agent/agent');
+      const { humanKeyOptions } = require('./human');
+      const agent = createAgent(Object.assign({
+        userId: 'user-wael', workspace: ws, out: () => {}, env: {}, mode: 'scripted', approval: null
+      }, humanKeyOptions()));
+      const reply = await agent.horus.authority.listStandingGrants();
+      a.equal(Array.isArray(reply), true, 'the next agent got a working authority: ' + JSON.stringify(reply).slice(0, 80));
+      const secondPid = JSON.parse(fs.readFileSync(pidPath, 'utf8')).pid;
+      a.notEqual(secondPid, firstPid, 'and it is a new process, not the dead one');
+      let alive = true;
+      try { process.kill(firstPid, 0); } catch (err) { alive = false; }
+      a.equal(alive, false, 'the killed daemon is gone');
+      try { process.kill(secondPid, 'SIGTERM'); } catch (err) { /* already gone */ }
+    }
+  },
+  {
     name: 'SEAM - bin/horusd starts, says where it listens, and stops on a signal',
     fn: async () => {
       const ws = tempWorkspace('daemon');

@@ -177,6 +177,7 @@ function createAuthorityServer(opts) {
   };
 
   function handle(message) {
+    touchIdle();
     const req = message && typeof message === 'object' ? message : {};
     const id = req.id;
     if (!id || typeof id !== 'string') {
@@ -206,6 +207,37 @@ function createAuthorityServer(opts) {
   }
 
   let server = null;
+  const pidPath = path.join(stateDir, 'horusd.pid');
+  const idleTimeoutMs = Number.isFinite(options.idleTimeoutMs) ? options.idleTimeoutMs : 5 * 60 * 1000;
+  let idleTimer = null;
+
+  function pidAlive(pid) {
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (err) {
+      return err && err.code === 'EPERM';
+    }
+  }
+
+  function clearIdle() {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  }
+
+  function touchIdle() {
+    if (!idleTimeoutMs || idleTimeoutMs <= 0) return;
+    clearIdle();
+    idleTimer = setTimeout(() => {
+      // Nothing has asked this authority anything for the idle window. It stops itself, and it
+      // removes its name before closing the listener, the same way stop() does.
+      stop().catch(() => {});
+    }, idleTimeoutMs);
+    if (typeof idleTimer.unref === 'function') idleTimer.unref();
+  }
 
   // Is something actually listening there? A socket file outlives the process that made it, and a
   // file that is there but refuses a connection is a leftover. The difference matters twice: a
@@ -333,6 +365,21 @@ function createAuthorityServer(opts) {
           return;
         }
         try { fs.chmodSync(socketPath, 0o600); } catch (err) { /* already owner-only */ }
+        // The pid file is how the next start knows whether a socket file belongs to a live process.
+        // A pid whose process is gone is removed rather than trusted: SIGKILL leaves the file behind
+        // and nothing else can clean it up.
+        try {
+          if (fs.existsSync(pidPath)) {
+            const previous = JSON.parse(fs.readFileSync(pidPath, 'utf8'));
+            if (previous && previous.pid && !pidAlive(previous.pid)) fs.unlinkSync(pidPath);
+          }
+        } catch (err) { /* an unreadable pid file is removed below by the write */ }
+        try {
+          fs.writeFileSync(pidPath, JSON.stringify({
+            pid: process.pid, socket: socketPath, startedAt: new Date(now()).toISOString()
+          }, null, 2));
+        } catch (err) { /* a pid file is a convenience; the socket is the truth */ }
+        touchIdle();
         resolve({ ok: true, socketPath, publicKeyPem: kernel.publicKeyPem });
       });
     });
@@ -344,7 +391,12 @@ function createAuthorityServer(opts) {
       // The name goes first, then the listener. Closing the listener while its path is still there
       // leaves a window in which the path exists and refuses connections, which is the same
       // half-open state the rename at start exists to prevent.
+      clearIdle();
       try { fs.unlinkSync(socketPath); } catch (err) { /* already gone */ }
+      try {
+        const recorded = JSON.parse(fs.readFileSync(pidPath, 'utf8'));
+        if (recorded && recorded.pid === process.pid) fs.unlinkSync(pidPath);
+      } catch (err) { /* no pid file, or not ours to remove */ }
       server.close(() => {
         server = null;
         resolve({ stopped: true });

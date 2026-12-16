@@ -82,8 +82,10 @@ function overSocket(client, facts) {
     rejectApproval: call('reject'),
     grantStandingGrant: call('grant-standing'),
     revokeStandingGrant: call('revoke-standing'),
-    listStandingGrants: call('standing-grants'),
-    standingCoverage: call('standing-coverage'),
+    // The op answers with a named field; the in-process kernel answers with the array. The facade
+    // hands back the same shape either way, which is the whole point of having one.
+    listStandingGrants: async () => (await client.callOrThrow('standing-grants', {})).grants,
+    standingCoverage: async (input) => (await client.callOrThrow('standing-coverage', input || {})).rows,
     setAgentState: (agentId, state, input) => client.callOrThrow('set-agent-state', Object.assign({}, input || {}, { agentId, state })),
     agentState: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).state,
     isAgentQuarantined: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).quarantined,

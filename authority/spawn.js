@@ -56,6 +56,23 @@ function ensureAuthority(opts) {
   if (shared && fs.existsSync(socketPath)) {
     return { client: shared.client, facts: shared.facts, socketPath, started: false, stop: () => {}, child: null };
   }
+  // A socket file with a pid file whose process is gone, or a live pid with a socket nobody answers
+  // on, is stale. It is removed before anything else so the start below is not fighting a corpse.
+  const pidPath = storage.resolve(stateDir, 'horusd.pid');
+  function pidAlive(pid) {
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    try { process.kill(pid, 0); return true; } catch (err) { return err && err.code === 'EPERM'; }
+  }
+  if (fs.existsSync(pidPath)) {
+    let recorded = null;
+    try { recorded = JSON.parse(fs.readFileSync(pidPath, 'utf8')); } catch (err) { recorded = null; }
+    const alive = recorded && pidAlive(recorded.pid);
+    if (!alive || !fs.existsSync(socketPath)) {
+      // Dead process, or a live pid with no socket: either way nothing is serving this path.
+      try { fs.unlinkSync(pidPath); } catch (err) { /* already gone */ }
+      if (!alive) { try { fs.unlinkSync(socketPath); } catch (err) { /* already gone */ } }
+    }
+  }
   let child = null;
   let started = false;
   if (!fs.existsSync(socketPath)) {
