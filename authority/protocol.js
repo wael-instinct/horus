@@ -44,6 +44,10 @@ const OPS = Object.freeze({
   'standing-coverage': { deadlineMs: 2000 },
   'set-agent-state': { deadlineMs: 5000 },
   attest: { deadlineMs: 2000 },
+  review: { deadlineMs: 5000 },
+  scan: { deadlineMs: 5000 },
+  'kill-switch': { deadlineMs: 5000 },
+  'release-agent': { deadlineMs: 5000 },
   // Nothing but a round trip. It exists so a caller can tell "the authority is up" from "the
   // authority is up and busy", and so the tests have an op with no side effect.
   ping: { deadlineMs: 2000 }

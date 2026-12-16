@@ -47,8 +47,17 @@ module.exports = [
     fn: async () => {
       const orchestrator = fs.readFileSync(path.join(SRC, 'orchestrator.js'), 'utf8');
       a.ok(!orchestrator.includes('aocs'));
+      // AOCS is authority-side now: the wiring that builds it is src/local-authority.js (the demo and
+      // the kernel's own tests) and authority/server.js (the daemon). The pipeline takes the verdicts
+      // from the facade and never builds one.
+      const builders = ['src/local-authority.js', 'authority/server.js'].map((rel) => ({
+        rel, text: fs.readFileSync(path.join(ROOT, rel), 'utf8')
+      }));
+      for (const file of builders) {
+        a.ok(file.text.includes("require('./aocs')") || file.text.includes("require('../src/aocs')"), file.rel + ' builds AOCS');
+      }
       const pipeline = fs.readFileSync(path.join(SRC, 'pipeline.js'), 'utf8');
-      a.ok(pipeline.includes("require('./aocs')"), 'only the wiring layer builds AOCS');
+      a.ok(!pipeline.includes("require('./aocs')"), 'the pipeline does not build AOCS any more');
     }
   },
   {

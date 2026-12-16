@@ -20,7 +20,7 @@ const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
 const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createStateTransaction, createNonceStore, rotateLedger } = require('./persistence');
 const { createClockGuard } = require('./clock');
-const { loadOrCreateKernelKeys } = require('./keys-store');
+const { ensureAuthority } = require('../authority/spawn');
 const { createAnchor, checkAnchor } = require('./anchor');
 const { createOts } = require('./ots');
 const { createSchedule } = require('./schedule');
@@ -130,22 +130,33 @@ function createAgent(opts) {
     : null);
   const humanKey = options.humanKey || (state ? humanKeyFiles(state) : null);
   const signStatement = options.signStatement || null;
-  const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
-  // What a caller may know about the key: the public half, its fingerprint, and where the two files
-  // are. Not the key objects. Anything holding them can sign a capsule, which is exactly what the
-  // signature is for, so the private half never leaves this closure.
-  const kernelKeyInfo = kernelKeys ? Object.freeze({
-    fingerprint: kernelKeys.fingerprint,
-    publicKeyPem: kernelKeys.publicKeyPem,
-    publicPath: kernelKeys.publicPath,
-    path: kernelKeys.path,
-    created: kernelKeys.created === true
-  }) : null;
+  // The agent holds no signing key. The authority process does, and this process can only ask it.
+  // `authority` is that connection: an injected client in a test, or the daemon this command starts
+  // (or joins) for the workspace.
+  const authorityConnection = options.authority
+    || (options.authorityClient
+      ? { client: options.authorityClient, facts: options.authorityFacts || {}, started: false, stop: () => {} }
+      : (state ? ensureAuthority({
+        workspace, stateDir: state.dir, now: options.now,
+        spawn: options.spawnAuthority !== false, deadlineMs: options.authorityDeadlineMs
+      }) : null));
+  if (!authorityConnection) {
+    throw new Error('AUTHORITY_REQUIRED: the agent needs an authority process (or a client for one); it does not sign anything itself');
+  }
+  // What a caller may know about the key: the public half, its fingerprint, and where the public
+  // file is. The private half is in the authority process and never reaches this object.
+  const kernelKeyInfo = authorityConnection.facts && authorityConnection.facts.publicKeyPem
+    ? Object.freeze({
+      fingerprint: port.sha256(authorityConnection.facts.publicKeyPem).slice(0, 32),
+      publicKeyPem: authorityConnection.facts.publicKeyPem,
+      publicPath: state ? storage.resolve(state.dir, 'kernel-public.pem') : null
+    })
+    : null;
   const horus = options.horus || createHorus({
     userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
-    stateTransaction, nonceStore, keys: kernelKeys, signStatement,
-    humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
-    humanKeyFingerprint: humanKey ? humanKey.fingerprint : null
+    stateTransaction, nonceStore, signStatement,
+    authorityClient: authorityConnection.client,
+    authorityFacts: Object.assign({ now: options.now || (() => new Date()) }, authorityConnection.facts)
   });
   const queue = options.queue || createQueue({
     file: storage.resolve(workspace, 'queue.json'),

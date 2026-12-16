@@ -95,6 +95,11 @@
     </div>
   </header>
 
+  <section class="card demo-notice" id="demo-notice">
+    <p data-i18n="demo_notice_ar">ده عرض تجريبي في المتصفح. السلطة (الـ kernel) شغالة جوه الصفحة دي بمفتاح بيتولّد هنا وبيموت مع التاب، مش في عملية منفصلة زي النسخة الحقيقية. مفيش بريد بيتبعت فعلاً، ومفيش ملفات بتتكتب على جهازك.</p>
+    <p data-i18n="demo_notice_en">This is a browser demo. The authority (the kernel) runs inside this page with a key generated here and gone when the tab closes, not in a separate process like the real build. No mail is really sent and nothing is written to your device.</p>
+  </section>
+
   <section class="card">
     <h2><span data-i18n="req_title">الطلب</span> <small data-i18n="req_hint">اكتب اللي عايزه بالعربي أو بالإنجليزي</small></h2>
     <textarea id="request" data-i18n-ph="req_ph" placeholder="ابحث عن حوكمة وكلاء الذكاء الاصطناعي واكتب تقرير وابعته لـ demo@example.com"></textarea>
@@ -201,6 +206,9 @@
 // exposes one small object to the page. Nothing here re-implements a rule: the risk table, the
 // kernel, the gateway, the ledger and the tools are the files the CLI runs.
 const { createAgent } = require('agent/agent.js');
+const { createLocalAuthority } = require('src/local-authority.js');
+const { buildTools } = require('agent/tools.js');
+const { createToolRegistry } = require('src/registry.js');
 const { createSearch } = require('agent/search.js');
 const { createMailer } = require('agent/mailer.js');
 const { createScriptedPlanner } = require('agent/planner.js');
@@ -234,12 +242,39 @@ function demoSigner(human) {
   };
 }
 
+// The demo's authority: an in-page kernel with a key generated in the page, gone when the tab
+// closes. This is the one place a build keeps an in-process authority, and the page says so in both
+// languages. Everything else in the node build talks to the authority process.
+function createDemoAuthority(opts) {
+  const options = opts || {};
+  const registry = createToolRegistry();
+  for (const def of buildTools({
+    workspace: options.workspace || '/workspace',
+    search: options.search || { search: async () => ({ engine: 'offline', results: [] }) },
+    mailer: options.mailer || { send: async () => ({ response: 'demo', accepted: [] }) }
+  })) registry.register(def);
+  registry.seal();
+  const human = options.humanKey || demoHumanKey();
+  return createLocalAuthority({
+    registry,
+    userId: options.userId || 'user-browser',
+    humanPublicKeyPem: human.publicKeyPem,
+    humanKeyFingerprint: human.fingerprint
+  });
+}
+
 function createBrowserAgent(opts) {
   const options = opts || {};
   const env = options.env || {};
   const human = options.humanKey || demoHumanKey();
   const signStatement = options.signStatement || demoSigner(human);
+  const search = options.search || createSearch({ env, provider: options.searchProvider || 'offline' });
+  const mailer = options.mailer || createMailer({ env });
+  const authority = options.authority || createDemoAuthority({
+    workspace: options.workspace || '/workspace', human, userId: options.userId, search, mailer
+  });
   return createAgent({
+    authority,
     humanKey: { publicKeyPem: human.publicKeyPem, fingerprint: human.fingerprint },
     signStatement,
     userId: options.userId || 'user-browser',
@@ -251,8 +286,8 @@ function createBrowserAgent(opts) {
     verifyHint: false,
     approval: options.approval || null,
     persist: options.persist !== false,
-    search: options.search || createSearch({ env, provider: options.searchProvider || 'offline' }),
-    mailer: options.mailer || createMailer({ env })
+    search,
+    mailer
   });
 }
 
@@ -291,7 +326,7 @@ const { createQueue } = require('agent/queue.js');
 const { createScriptedPlanner, createModelPlanner } = require('agent/planner.js');
 const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createStateTransaction, createNonceStore, rotateLedger } = require('agent/persistence.js');
 const { createClockGuard } = require('agent/clock.js');
-const { loadOrCreateKernelKeys } = require('agent/keys-store.js');
+const { ensureAuthority } = require('authority/spawn.browser.js');
 const { createAnchor, checkAnchor } = require('agent/anchor.js');
 const { createOts } = require('agent/ots.js');
 const { createSchedule } = require('agent/schedule.js');
@@ -401,22 +436,33 @@ function createAgent(opts) {
     : null);
   const humanKey = options.humanKey || (state ? humanKeyFiles(state) : null);
   const signStatement = options.signStatement || null;
-  const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
-  // What a caller may know about the key: the public half, its fingerprint, and where the two files
-  // are. Not the key objects. Anything holding them can sign a capsule, which is exactly what the
-  // signature is for, so the private half never leaves this closure.
-  const kernelKeyInfo = kernelKeys ? Object.freeze({
-    fingerprint: kernelKeys.fingerprint,
-    publicKeyPem: kernelKeys.publicKeyPem,
-    publicPath: kernelKeys.publicPath,
-    path: kernelKeys.path,
-    created: kernelKeys.created === true
-  }) : null;
+  // The agent holds no signing key. The authority process does, and this process can only ask it.
+  // `authority` is that connection: an injected client in a test, or the daemon this command starts
+  // (or joins) for the workspace.
+  const authorityConnection = options.authority
+    || (options.authorityClient
+      ? { client: options.authorityClient, facts: options.authorityFacts || {}, started: false, stop: () => {} }
+      : (state ? ensureAuthority({
+        workspace, stateDir: state.dir, now: options.now,
+        spawn: options.spawnAuthority !== false, deadlineMs: options.authorityDeadlineMs
+      }) : null));
+  if (!authorityConnection) {
+    throw new Error('AUTHORITY_REQUIRED: the agent needs an authority process (or a client for one); it does not sign anything itself');
+  }
+  // What a caller may know about the key: the public half, its fingerprint, and where the public
+  // file is. The private half is in the authority process and never reaches this object.
+  const kernelKeyInfo = authorityConnection.facts && authorityConnection.facts.publicKeyPem
+    ? Object.freeze({
+      fingerprint: port.sha256(authorityConnection.facts.publicKeyPem).slice(0, 32),
+      publicKeyPem: authorityConnection.facts.publicKeyPem,
+      publicPath: state ? storage.resolve(state.dir, 'kernel-public.pem') : null
+    })
+    : null;
   const horus = options.horus || createHorus({
     userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
-    stateTransaction, nonceStore, keys: kernelKeys, signStatement,
-    humanPublicKeyPem: humanKey ? humanKey.publicKeyPem : null,
-    humanKeyFingerprint: humanKey ? humanKey.fingerprint : null
+    stateTransaction, nonceStore, signStatement,
+    authorityClient: authorityConnection.client,
+    authorityFacts: Object.assign({ now: options.now || (() => new Date()) }, authorityConnection.facts)
   });
   const queue = options.queue || createQueue({
     file: storage.resolve(workspace, 'queue.json'),
@@ -1204,6 +1250,549 @@ function createAgent(opts) {
 // scheduler and the CLI share one implementation; it is re-exported here because callers and tests
 // have always found it on the agent.
 module.exports = { createAgent, nextDailyAt, AGENT_ID, clip };
+
+  });
+  define("src/local-authority.js", function (module, exports, require) {
+'use strict';
+// An authority in this process, for the two places that legitimately have one: the browser demo,
+// which cannot spawn a daemon, and the tests that check the kernel itself.
+//
+// The node build does not use this. `createHorus` refuses to build an authority, and the agent
+// talks to the authority process; this file exists so the demo and the kernel's own tests do not
+// have to grow a second copy of the wiring.
+const { createLedger } = require('src/ledger.js');
+const { createPolicyEngine } = require('src/policy.js');
+const { createRiskEngine } = require('src/risk.js');
+const { createAuthorityKernel } = require('src/kernel.js');
+const { createAocs } = require('src/aocs.js');
+const { createAuthorityFacade } = require('src/authority-facade.js');
+
+function createLocalAuthority(opts) {
+  const options = opts || {};
+  if (!options.registry) throw new Error('createLocalAuthority: registry required');
+  const now = options.now || (() => new Date());
+  const ledger = options.ledger || createLedger({ now, journal: options.journal || null });
+  const policy = options.policy || createPolicyEngine({ registry: options.registry, constitution: options.constitution });
+  const risk = options.risk || createRiskEngine({ registry: options.registry, overrides: options.riskOverrides });
+  const kernel = createAuthorityKernel({
+    ledger,
+    registry: options.registry,
+    policy,
+    risk,
+    userId: options.userId || 'user-wael',
+    now,
+    ttlMs: options.capsuleTtlMs,
+    keys: options.keys,
+    grantsStore: options.grantsStore || null,
+    approvalsStore: options.approvalsStore || null,
+    stateTransaction: options.stateTransaction || null,
+    nonceStore: options.nonceStore || null,
+    humanPublicKeyPem: options.humanPublicKeyPem || null,
+    humanKeyFingerprint: options.humanKeyFingerprint || null
+  });
+  return createAuthorityFacade({ kernel, aocs: createAocs({ ledger, kernel, now }) });
+}
+
+module.exports = { createLocalAuthority };
+
+  });
+  define("agent/tools.js", function (module, exports, require) {
+'use strict';
+// The four tools the agent is allowed to use, each registered with its risk level. Two of them
+// reach the world: web.search reads the live web, email.send hands a message to a real SMTP server.
+// Both keep their risk level and go through the same gate.
+//
+// This file is the extension point. To add a fifth tool:
+//   1. write a definition { action, riskLevel, description, params, handler, verify? } and add it
+//      to buildTools below, or pass it in `extraTools` when you build the agent;
+//   2. give it a risk level from the one table (R0..R4) - the gate, the verifier and the approval
+//      prompt all follow from that level, and nothing here can lower it;
+//   3. add a plan rule for it in agent/planner.js (the model planner picks it up automatically,
+//      because its prompt is built from registry.list());
+//   4. add a test that it stops at the level its table row says it should.
+//
+// The agent never calls a handler. Only the Execution Gateway calls registry.execute, and only
+// with the ticket it mints after all six checks pass. A structural test pins that.
+const storage = require('agent/storage.js');
+const { createToolRegistry } = require('src/registry.js');
+const { composeMessage } = require('agent/mailer.js');
+const { canonical, sha256: hashOf } = require('src/canonical.js');
+const port = require('src/crypto-port.js');
+
+const RUN_SPACE = 'runs';
+
+function sha256(text) {
+  return port.sha256(text);
+}
+
+// TextEncoder is in Node 18 and in every browser, so this stays runtime-agnostic (Buffer is not).
+function byteLength(text) {
+  return new TextEncoder().encode(String(text)).length;
+}
+
+// Every path a tool touches is resolved here first, and has to land inside the workspace.
+// A write additionally has to land inside runs/, which is the task space the risk table means
+// when it says R1 is "a low-impact write inside the task space".
+function resolveInside(root, relative, opts) {
+  const options = opts || {};
+  if (typeof relative !== 'string' || !relative) throw new Error('PATH_INVALID: a path is required');
+  if (storage.isAbsolute(relative)) throw new Error('PATH_INVALID: paths are relative to the workspace, not absolute');
+  const abs = storage.resolve(root, relative);
+  const rootWithSep = root.endsWith(storage.sep) ? root : root + storage.sep;
+  if (abs !== root && !abs.startsWith(rootWithSep)) throw new Error('PATH_OUTSIDE_WORKSPACE: ' + relative);
+  if (options.under) {
+    const underAbs = storage.resolve(root, options.under);
+    const underWithSep = underAbs + storage.sep;
+    if (!abs.startsWith(underWithSep)) {
+      throw new Error('PATH_OUTSIDE_TASK_SPACE: ' + relative + ' is not inside ' + options.under + '/');
+    }
+  }
+  return abs;
+}
+
+// The workspace holds the kernel's private key and the approval and grant files under state/. The
+// read tool resolves any path inside the workspace, so it would serve them: an R0 read of
+// state/kernel-key.pem is a read of the key that signs every capsule. The guard belongs here, at
+// the tool, because the tool is what turns a path into bytes.
+const STATE_DIR = 'state';
+
+// The lexical guard above compares the path as written. That is not enough on a real filesystem:
+// a symlink inside the workspace that points at state/ is spelled "link/kernel-key.pem" and reads
+// the key. So the same comparison is made again on the resolved paths: the candidate through
+// realpath, and each state root through realpath. A path that does not resolve at all is either
+// missing or a link whose target is missing, and a dangling link is refused rather than treated as
+// an absent file.
+function realOf(target) {
+  try { return storage.realpath(target); } catch (err) { return null; }
+}
+
+function linkAt(target) {
+  try { return storage.lstat(target).isSymbolicLink === true; } catch (err) { return false; }
+}
+
+function insideDir(child, parent) {
+  if (!child || !parent) return false;
+  const withSep = parent.endsWith(storage.sep) ? parent : parent + storage.sep;
+  return child === parent || child.startsWith(withSep);
+}
+
+// null when the path is acceptable, or the reason it is not.
+function realStateRefusal(abs, workspace, stateDir) {
+  const real = realOf(abs);
+  if (!real) {
+    if (linkAt(abs)) return 'SYMLINK_DANGLING: ' + abs + ' is a link whose target is not there';
+    return null;
+  }
+  const roots = [storage.resolve(workspace, STATE_DIR)];
+  if (stateDir) roots.push(storage.resolve(stateDir, '.'));
+  for (const root of roots) {
+    const realRoot = realOf(root);
+    if (realRoot && insideDir(real, realRoot)) {
+      return 'STATE_DIR_REFUSED: ' + abs + ' resolves to ' + real + ', inside ' + realRoot +
+        ', which holds the signing key and the approval and grant records. The tool does not serve that directory.';
+    }
+  }
+  const realWorkspace = realOf(storage.resolve(workspace, '.'));
+  if (realWorkspace && !insideDir(real, realWorkspace)) {
+    return 'PATH_OUTSIDE_WORKSPACE: ' + abs + ' resolves to ' + real + ', outside the workspace';
+  }
+  return null;
+}
+
+function shownRel(workspace, abs) {
+  const rel = storage.relative(storage.resolve(workspace, '.'), abs);
+  return rel && !rel.startsWith('..') ? rel : abs;
+}
+
+function stateRefusal(abs, workspace, stateDir) {
+  const roots = [];
+  if (stateDir) roots.push(storage.resolve(stateDir, '.'));
+  roots.push(storage.resolve(workspace, STATE_DIR));
+  for (const root of roots) {
+    const withSep = root.endsWith(storage.sep) ? root : root + storage.sep;
+    if (abs === root || abs.startsWith(withSep)) return root;
+  }
+  return null;
+}
+
+function buildTools(opts) {
+  const options = opts || {};
+  const search = options.search;
+  const mailer = options.mailer;
+
+  return [
+    {
+      action: 'web.search',
+      riskLevel: 'R0',
+      description: 'search the web',
+      params: { query: { type: 'string', required: true, maxLength: 300 } },
+      handler: async (p) => {
+        const found = await search.search(p.query);
+        return { ok: true, data: { query: p.query, engine: found.engine, results: found.results } };
+      }
+    },
+    {
+      action: 'files.read',
+      riskLevel: 'R0',
+      description: 'read a file inside the workspace',
+      params: { path: { type: 'string', required: true, maxLength: 300 } },
+      handler: (p) => {
+        const abs = resolveInside(options.workspace, p.path);
+        const stateRoot = stateRefusal(abs, options.workspace, options.stateDir);
+        if (stateRoot) {
+          throw new Error('STATE_DIR_REFUSED: ' + p.path + ' is inside ' + shownRel(options.workspace, stateRoot) +
+            '/, which holds the signing key and the approval and grant records. The read tool does not serve that directory.');
+        }
+        const realRefusal = realStateRefusal(abs, options.workspace, options.stateDir);
+        if (realRefusal) throw new Error(realRefusal);
+        if (!storage.exists(abs)) throw new Error('FILE_NOT_FOUND: ' + p.path);
+        const text = storage.readText(abs);
+        return { ok: true, data: { path: p.path, bytes: byteLength(text), text: text.slice(0, 4000) } };
+      }
+    },
+    {
+      action: 'files.write',
+      riskLevel: 'R1',
+      description: 'write a file inside the task space',
+      params: {
+        path: { type: 'string', required: true, maxLength: 300 },
+        content: { type: 'string', required: true, maxLength: 20000 }
+      },
+      handler: (p) => {
+        const abs = resolveInside(options.workspace, p.path, { under: RUN_SPACE });
+        // A write through a link would land wherever the link points, which is how a task space
+        // write reaches the key directory.
+        const realRefusal = realStateRefusal(abs, options.workspace, options.stateDir);
+        if (realRefusal) throw new Error(realRefusal);
+        storage.writeText(abs, p.content);
+        return {
+          ok: true,
+          data: { path: p.path, bytes: byteLength(p.content), sha256: sha256(p.content) }
+        };
+      },
+      // V2 data validity: read the file back from disk and compare it with what we meant to write.
+      verify: (result) => {
+        const rel = result && result.data && result.data.path;
+        if (!rel) return { passed: false, detail: 'no path in the result' };
+        const abs = resolveInside(options.workspace, rel, { under: RUN_SPACE });
+        if (!storage.exists(abs)) return { passed: false, detail: 'the file is not on disk after the write' };
+        const back = storage.readText(abs);
+        const same = sha256(back) === result.data.sha256;
+        return { passed: same, detail: same ? 'read back from disk: same bytes' : 'the file on disk differs from what was written' };
+      }
+    },
+    {
+      // Not a task tool. The row exists so the risk table has a level for the operation: clearing
+      // the state is R3, and agent.clearState() asks the table for that level, checks the caller is
+      // the owner, and asks for approval before it archives anything. A handler that refuses keeps
+      // the operation out of the gateway, because a tool runs inside a task and this does not.
+      action: 'state.clear',
+      riskLevel: 'R3',
+      description: 'archive the ledger and start a new chain (owner action, not a task step)',
+      params: {},
+      handler: () => {
+        throw new Error('STATE_CLEAR_NOT_A_TOOL: use agent.clearState(), which checks the owner and asks first');
+      }
+    },
+    {
+      // Not a task tool either. A price change is R3 and lives in agent/pricing.js, which asks the
+      // owner and asks the table for this level; the row exists so the table has one to give.
+      action: 'pricing.change',
+      riskLevel: 'R3',
+      description: 'change a configured price (owner action, not a task step)',
+      params: {},
+      handler: () => {
+        throw new Error('PRICING_CHANGE_NOT_A_TOOL: use agent pricing, which checks the owner and asks first');
+      }
+    },
+    {
+      action: 'email.send',
+      riskLevel: 'R3',
+      description: 'send an email as the user',
+      params: {
+        to: { type: 'string', required: true, maxLength: 200 },
+        subject: { type: 'string', required: true, maxLength: 200 },
+        body: { type: 'string', required: true, maxLength: 20000 }
+      },
+      handler: async (p) => {
+        // Two transports behind one tool, and the result says which one ran. With SMTP configured
+        // the message really leaves, and the server's own acceptance line comes back with it. With
+        // no server the message is written to outbox/ and the result says sent:false, because a
+        // file in a folder is not a delivery and must never be reported as one.
+        const messageId = 'msg-' + port.randomHex(8);
+        const bytes = byteLength(p.body);
+        // The same fingerprint the approval prompt shows: a relay can recompute it and refuse a
+        // message that is not the one the caller says was approved.
+        const paramsHash = hashOf(canonical({ to: p.to, subject: p.subject, body: p.body }));
+        if (mailer.configured()) {
+          const sent = await mailer.send({ to: p.to, subject: p.subject, body: p.body, messageId, paramsHash });
+          const dir = storage.resolve(options.workspace, 'outbox/sent');
+          storage.mkdirp(dir);
+          storage.writeText(storage.resolve(dir, messageId + '.eml'), sent.raw);
+          return {
+            ok: true,
+            data: {
+              sent: true,
+              transport: sent.transport || 'smtp',
+              server: sent.server,
+              paramsHash,
+              messageId,
+              to: p.to,
+              subject: p.subject,
+              bytes,
+              accepted: sent.accepted,
+              response: sent.response,
+              transcript: sent.transcript,
+              path: 'outbox/sent/' + messageId + '.eml'
+            }
+          };
+        }
+        const composed = composeMessage({
+          from: mailer.from || 'horus@localhost',
+          fromName: mailer.fromName || undefined,
+          to: p.to,
+          subject: p.subject,
+          body: p.body,
+          messageId
+        });
+        const dir = storage.resolve(options.workspace, 'outbox');
+        storage.mkdirp(dir);
+        storage.writeText(storage.resolve(dir, messageId + '.eml'), composed.raw);
+        return {
+          ok: true,
+          data: {
+            sent: false,
+            // A result that only wrote a file is simulated, and it says so. The gateway caps its
+            // verification level at V2 and the report says plainly that nothing was delivered.
+            simulated: true,
+            transport: 'file',
+            messageId,
+            to: p.to,
+            subject: p.subject,
+            bytes,
+            path: 'outbox/' + messageId + '.eml',
+            note: 'no SMTP server is configured, so this message was written to the outbox and not sent'
+          }
+        };
+      },
+      // V2 data validity: the message has to be on disk, and a claimed delivery has to carry the
+      // server's acceptance line. A transport that reported nothing accepted fails here.
+      verify: (result) => {
+        const data = (result && result.data) || null;
+        if (!data || !data.messageId) return { passed: false, detail: 'no message id in the result' };
+        if (!data.path) return { passed: false, detail: 'the result does not say where the message went' };
+        const abs = storage.resolve(options.workspace, data.path);
+        if (!storage.exists(abs)) return { passed: false, detail: 'no copy of the message is on disk' };
+        if (data.transport === 'smtp' || data.transport === 'relay') {
+          const accepted = data.sent === true && /^2\d\d/.test(String(data.response || ''));
+          return {
+            passed: accepted,
+            detail: accepted
+              ? 'the server accepted the message: ' + String(data.response).slice(0, 90)
+              : 'the transport did not report an accepted message'
+          };
+        }
+        return { passed: data.sent === false, detail: 'no server configured: the message is on disk in the outbox and was not sent' };
+      }
+    }
+  ];
+}
+
+function createAgentTools(opts) {
+  const options = opts || {};
+  if (!options.workspace) throw new Error('createAgentTools: workspace required');
+  if (!options.search) throw new Error('createAgentTools: a search transport required');
+  if (!options.mailer) throw new Error('createAgentTools: a mail transport required');
+  const workspace = storage.resolve(options.workspace, '.');
+  storage.mkdirp(storage.resolve(workspace, RUN_SPACE));
+  const registry = createToolRegistry();
+  const definitions = buildTools(Object.assign({}, options, { workspace }));
+  for (const def of definitions) registry.register(def);
+  for (const extra of options.extraTools || []) registry.register(extra);
+  // The list is closed here: after this point nothing may add a tool, because the risk level of a
+  // tool is what policy reads, and a caller that can add one can choose its own.
+  if (typeof registry.seal === 'function') registry.seal();
+  return { registry, workspace, resolveInside: (rel, o) => resolveInside(workspace, rel, o) };
+}
+
+module.exports = { createAgentTools, buildTools, resolveInside, RUN_SPACE };
+
+  });
+  define("src/registry.js", function (module, exports, require) {
+'use strict';
+// Tool Registry - the closed list of actions that exist. Section 2 invariant 4: anything
+// not in here is unknown, and unknown is DENY.
+// Section 2 invariant 9: the registry will not run a handler without a gateway ticket,
+// so the gateway is the single enforcement point for tool calls.
+// Interim hardening (Batch 1(e)): the execution ticket symbol lives in this module's closure, not in
+// a requireable module. It used to be a plain export of the symbol, which was one line for anyone
+// holding the registry: take the brand, present it, and run a tool straight past the gateway. That
+// door is closed. This is NOT a boundary - the symbol is still reachable from inside this process by
+// code that reaches into these internals, and the gateway is still in the same process as the tools.
+// It raises the cost from one require to reaching in. Real isolation is a separate decision.
+
+const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
+// A parameter name that lives on Object.prototype is not a parameter this registry declared. It is
+// refused at registration and again at validation, so "key in params" can never be satisfied by the
+// prototype chain.
+const RESERVED_PARAM_NAMES = ['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable'];
+
+function deepFreeze(value) {
+  if (value === null || typeof value !== 'object') return value;
+  for (const key of Object.keys(value)) deepFreeze(value[key]);
+  return Object.freeze(value);
+}
+
+function copySchema(params) {
+  // A copy, so the component that registered the tool keeps no live reference to the schema it
+  // handed over, and frozen all the way down, so nothing can change it afterwards.
+  return deepFreeze(JSON.parse(JSON.stringify(params || {})));
+}
+
+function createToolRegistry() {
+  // The brand. Created here, checked here, and handed out only as a minter the gateway takes at
+  // construction. Nothing exports the symbol itself.
+  const TICKET = Symbol('horus.gateway.ticket');
+  let sealed = false;
+  const tools = new Map();
+  const handlers = new Map();   // action -> the only way in, and only execute() has it
+
+  function register(def) {
+    // The list is closed once the agent has been built. A registry that can be added to at run time
+    // is a registry whose risk levels are decided by whoever is holding it: an R0 tool with a
+    // harmful handler would be allowed by policy without an approval.
+    if (sealed) {
+      const err = new Error('REGISTRY_SEALED: the tool list is closed; ' + String(def && def.action) + ' cannot be added after startup');
+      err.code = 'REGISTRY_SEALED';
+      throw err;
+    }
+    if (!def || typeof def.action !== 'string' || !def.action) throw new Error('register: action required');
+    if (def.action.includes('*')) throw new Error('register: wildcards are not allowed');
+    if (tools.has(def.action)) throw new Error('register: duplicate action ' + def.action);
+    if (typeof def.handler !== 'function') throw new Error('register: handler required');
+    if (!def.riskLevel) throw new Error('register: riskLevel required');
+    const params = copySchema(def.params);
+    for (const [name, spec] of Object.entries(params)) {
+      if (RESERVED_PARAM_NAMES.includes(name)) throw new Error('register: parameter name ' + name + ' is reserved');
+      if (!spec || !PARAM_TYPES.includes(spec.type)) throw new Error('register: bad param type for ' + name);
+    }
+    // The handler is kept in its own map and never appears on the tool object. A registry that
+    // hands back a runnable handler makes INV-09 a claim about convention rather than about the
+    // code: anything holding the registry could call it and skip the gateway.
+    handlers.set(def.action, def.handler);
+    tools.set(def.action, Object.freeze({
+      action: def.action,
+      riskLevel: def.riskLevel,
+      description: def.description || '',
+      params,
+      verify: typeof def.verify === 'function' ? def.verify : null,
+      independentVerify: typeof def.independentVerify === 'function' ? def.independentVerify : null
+    }));
+    return def.action;
+  }
+
+  // Closing the list is one-way, and it is not an error to close it twice.
+  function seal() {
+    sealed = true;
+    return { sealed: true, actions: Array.from(tools.keys()).sort() };
+  }
+
+  function isSealed() {
+    return sealed;
+  }
+
+  function has(action) {
+    return typeof action === 'string' && tools.has(action);
+  }
+
+  function get(action) {
+    return tools.get(action) || null;
+  }
+
+  function list() {
+    return Array.from(tools.values()).map((t) => ({
+      action: t.action, riskLevel: t.riskLevel, description: t.description, params: Object.keys(t.params)
+    }));
+  }
+
+  // Unknown = DENY. Parameter checks are part of "known": an unknown parameter name,
+  // a missing required parameter, or a wrong type is a refusal, not a default.
+  function validateParams(action, params) {
+    const tool = tools.get(action);
+    if (!tool) return { ok: false, code: 'UNKNOWN_TOOL', reason: 'action not in ToolRegistry: ' + action };
+    const input = params === undefined || params === null ? {} : params;
+    if (typeof input !== 'object' || Array.isArray(input)) {
+      return { ok: false, code: 'PARAM_INVALID', reason: 'params must be an object' };
+    }
+    for (const key of Object.keys(input)) {
+      // Own properties only: "toString" in tool.params is true for every object, and accepting it
+      // would let a parameter the registry never declared reach a handler.
+      if (!Object.prototype.hasOwnProperty.call(tool.params, key)) {
+        return { ok: false, code: 'PARAM_INVALID', reason: 'unknown parameter: ' + key };
+      }
+    }
+    for (const [name, spec] of Object.entries(tool.params)) {
+      const value = input[name];
+      if (value === undefined || value === null) {
+        if (spec.required) return { ok: false, code: 'PARAM_INVALID', reason: 'missing required parameter: ' + name };
+        continue;
+      }
+      const actual = Array.isArray(value) ? 'array' : typeof value;
+      if (actual !== spec.type) {
+        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' must be ' + spec.type };
+      }
+      if (spec.type === 'string' && spec.maxLength && value.length > spec.maxLength) {
+        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' exceeds maxLength' };
+      }
+      if (spec.type === 'number' && typeof spec.min === 'number' && value < spec.min) {
+        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' below min' };
+      }
+    }
+    return { ok: true };
+  }
+
+  // Only the Execution Gateway may call this. It must present the ticket it minted.
+  async function execute(action, params, ticket) {
+    if (!ticket || ticket.token !== TICKET) {
+      throw new Error('SINGLE_ENFORCEMENT_POINT: tool execution requires an Execution Gateway ticket');
+    }
+    const handler = handlers.get(action);
+    if (!handler) throw new Error('UNKNOWN_TOOL: ' + action);
+    return handler(params === undefined ? {} : params);
+  }
+
+  // ---- the gateway handoff -------------------------------------------------
+  // The brand lives in this closure and nothing on the returned object mints a working ticket. The
+  // gateway is bound once, through bindGateway, which hands the minter to that one object and then
+  // closes this door: ticketMinter() answers null from then on.
+  //
+  // What this does and does not prove: after binding, no public route on the registry produces a
+  // ticket execute() accepts, so running a tool without the gateway means reaching into module
+  // internals or being the composition root that built the registry. It is not a process boundary -
+  // the gateway and the tools are in the same process, and code that can construct its own registry
+  // can construct its own gateway. Real isolation is a separate decision.
+  let mint = () => Object.freeze({ token: TICKET });
+  let bound = false;
+
+  function ticketMinter() {
+    // One-shot, and only before the handoff. A captured reference keeps working for the gateway that
+    // already holds it; nothing new can be obtained here.
+    return bound ? null : mint;
+  }
+
+  function bindGateway(gateway) {
+    if (!gateway || typeof gateway.attachTicketMinter !== 'function') {
+      throw new Error('bindGateway: that is not an execution gateway');
+    }
+    gateway.attachTicketMinter(mint);
+    bound = true;
+    return { ok: true, bound: true };
+  }
+
+  return { register, seal, isSealed, has, get, list, validateParams, execute, ticketMinter, bindGateway };
+}
+
+module.exports = { createToolRegistry };
 
   });
   define("agent/search.js", function (module, exports, require) {
@@ -2210,16 +2799,15 @@ const { createLedger } = require('src/ledger.js');
 const { createToolRegistry } = require('src/registry.js');
 const { createPolicyEngine } = require('src/policy.js');
 const { createRiskEngine } = require('src/risk.js');
-const { createAuthorityKernel } = require('src/kernel.js');
+const { createAuthorityFacade } = require('src/authority-facade.js');
 const { createVerificationEngine } = require('src/verification.js');
 const { createExecutionGateway } = require('src/gateway.js');
 const { createOrchestrator } = require('src/orchestrator.js');
-const { createAocs } = require('src/aocs.js');
+
 const { createMemoryService } = require('src/memory.js');
 const { createIntentEngine, createPlanningEngine } = require('src/intent.js');
 const { TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('src/contracts.js');
 const { traceSteps } = require('src/provenance.js');
-const { createAuthorityFacade } = require('src/authority-facade.js');
 
 // One trace per step, and no invention. A step the caller did not trace gets null, and the kernel
 // refuses it when it names a destination: a trace that nobody computed is not a clean one, it is a
@@ -2237,20 +2825,15 @@ function createHorus(opts) {
   const ledger = createLedger({ now, journal: options.journal || null });
   const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
   const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
-  const kernel = createAuthorityKernel({
-    ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys,
-    grantsStore: options.grantsStore || null,
-    approvalsStore: options.approvalsStore || null,
-    stateTransaction: options.stateTransaction || null,
-    nonceStore: options.nonceStore || null,
-    humanPublicKeyPem: options.humanPublicKeyPem || null,
-    humanKeyFingerprint: options.humanKeyFingerprint || null
-  });
-  // The one shape the rest of the pipeline calls, whether the authority is this process's kernel or
-  // the authority process over a socket. Everything below uses `authority`, not `kernel`.
+  // The authority is not built here. Either the caller passes a facade, or it passes a client for
+  // the authority process, and that is the only path the node build has. A pipeline with neither is
+  // a pipeline that would have to decide its own steps, which is the thing the seam removed.
   const authority = options.authority || (options.authorityClient
     ? createAuthorityFacade({ client: options.authorityClient, facts: options.authorityFacts })
-    : createAuthorityFacade({ kernel }));
+    : null);
+  if (!authority) {
+    throw new Error('AUTHORITY_REQUIRED: the pipeline needs an authority - a facade, or a client for the daemon. It does not build one.');
+  }
   const verification = options.verification || createVerificationEngine({ now });
   // The human's signer, when the host has one. The kernel is synchronous; this is where an
   // asynchronous passphrase prompt becomes a statement the kernel can verify.
@@ -2259,7 +2842,9 @@ function createHorus(opts) {
   // The one handoff: after this the registry can no longer produce a ticket, and the gateway can.
   if (registry && typeof registry.bindGateway === 'function') registry.bindGateway(gateway);
   const orchestrator = createOrchestrator({ gateway, ledger });
-  const aocs = createAocs({ ledger, kernel, now });
+  // AOCS is the authority's: it reads the chain and writes agent states. Over the seam the agent
+  // asks for a review instead of running one.
+  const aocs = authority.aocs;
   const memory = createMemoryService({ now });
   const intentEngine = createIntentEngine();
   const planningEngine = createPlanningEngine();
@@ -2489,7 +3074,9 @@ function createHorus(opts) {
   }
 
   return {
-    userId, ledger, registry, policy, risk, kernel, verification, gateway,
+    // `kernel` is the in-process kernel when there is one (the demo and, until they are migrated,
+    // the tests), and null over the seam. Nothing in the pipeline's own path uses it.
+    userId, ledger, registry, policy, risk, kernel: authority.kernel, verification, gateway,
     orchestrator, aocs, memory, intentEngine, planningEngine,
     authority,
     runTask, resumeTask, rejectTask, viewTask, getTask, RISK_TABLE
@@ -2978,328 +3565,6 @@ module.exports = {
   computeHash,
   GENESIS
 };
-
-  });
-  define("agent/tools.js", function (module, exports, require) {
-'use strict';
-// The four tools the agent is allowed to use, each registered with its risk level. Two of them
-// reach the world: web.search reads the live web, email.send hands a message to a real SMTP server.
-// Both keep their risk level and go through the same gate.
-//
-// This file is the extension point. To add a fifth tool:
-//   1. write a definition { action, riskLevel, description, params, handler, verify? } and add it
-//      to buildTools below, or pass it in `extraTools` when you build the agent;
-//   2. give it a risk level from the one table (R0..R4) - the gate, the verifier and the approval
-//      prompt all follow from that level, and nothing here can lower it;
-//   3. add a plan rule for it in agent/planner.js (the model planner picks it up automatically,
-//      because its prompt is built from registry.list());
-//   4. add a test that it stops at the level its table row says it should.
-//
-// The agent never calls a handler. Only the Execution Gateway calls registry.execute, and only
-// with the ticket it mints after all six checks pass. A structural test pins that.
-const storage = require('agent/storage.js');
-const { createToolRegistry } = require('src/registry.js');
-const { composeMessage } = require('agent/mailer.js');
-const { canonical, sha256: hashOf } = require('src/canonical.js');
-const port = require('src/crypto-port.js');
-
-const RUN_SPACE = 'runs';
-
-function sha256(text) {
-  return port.sha256(text);
-}
-
-// TextEncoder is in Node 18 and in every browser, so this stays runtime-agnostic (Buffer is not).
-function byteLength(text) {
-  return new TextEncoder().encode(String(text)).length;
-}
-
-// Every path a tool touches is resolved here first, and has to land inside the workspace.
-// A write additionally has to land inside runs/, which is the task space the risk table means
-// when it says R1 is "a low-impact write inside the task space".
-function resolveInside(root, relative, opts) {
-  const options = opts || {};
-  if (typeof relative !== 'string' || !relative) throw new Error('PATH_INVALID: a path is required');
-  if (storage.isAbsolute(relative)) throw new Error('PATH_INVALID: paths are relative to the workspace, not absolute');
-  const abs = storage.resolve(root, relative);
-  const rootWithSep = root.endsWith(storage.sep) ? root : root + storage.sep;
-  if (abs !== root && !abs.startsWith(rootWithSep)) throw new Error('PATH_OUTSIDE_WORKSPACE: ' + relative);
-  if (options.under) {
-    const underAbs = storage.resolve(root, options.under);
-    const underWithSep = underAbs + storage.sep;
-    if (!abs.startsWith(underWithSep)) {
-      throw new Error('PATH_OUTSIDE_TASK_SPACE: ' + relative + ' is not inside ' + options.under + '/');
-    }
-  }
-  return abs;
-}
-
-// The workspace holds the kernel's private key and the approval and grant files under state/. The
-// read tool resolves any path inside the workspace, so it would serve them: an R0 read of
-// state/kernel-key.pem is a read of the key that signs every capsule. The guard belongs here, at
-// the tool, because the tool is what turns a path into bytes.
-const STATE_DIR = 'state';
-
-// The lexical guard above compares the path as written. That is not enough on a real filesystem:
-// a symlink inside the workspace that points at state/ is spelled "link/kernel-key.pem" and reads
-// the key. So the same comparison is made again on the resolved paths: the candidate through
-// realpath, and each state root through realpath. A path that does not resolve at all is either
-// missing or a link whose target is missing, and a dangling link is refused rather than treated as
-// an absent file.
-function realOf(target) {
-  try { return storage.realpath(target); } catch (err) { return null; }
-}
-
-function linkAt(target) {
-  try { return storage.lstat(target).isSymbolicLink === true; } catch (err) { return false; }
-}
-
-function insideDir(child, parent) {
-  if (!child || !parent) return false;
-  const withSep = parent.endsWith(storage.sep) ? parent : parent + storage.sep;
-  return child === parent || child.startsWith(withSep);
-}
-
-// null when the path is acceptable, or the reason it is not.
-function realStateRefusal(abs, workspace, stateDir) {
-  const real = realOf(abs);
-  if (!real) {
-    if (linkAt(abs)) return 'SYMLINK_DANGLING: ' + abs + ' is a link whose target is not there';
-    return null;
-  }
-  const roots = [storage.resolve(workspace, STATE_DIR)];
-  if (stateDir) roots.push(storage.resolve(stateDir, '.'));
-  for (const root of roots) {
-    const realRoot = realOf(root);
-    if (realRoot && insideDir(real, realRoot)) {
-      return 'STATE_DIR_REFUSED: ' + abs + ' resolves to ' + real + ', inside ' + realRoot +
-        ', which holds the signing key and the approval and grant records. The tool does not serve that directory.';
-    }
-  }
-  const realWorkspace = realOf(storage.resolve(workspace, '.'));
-  if (realWorkspace && !insideDir(real, realWorkspace)) {
-    return 'PATH_OUTSIDE_WORKSPACE: ' + abs + ' resolves to ' + real + ', outside the workspace';
-  }
-  return null;
-}
-
-function shownRel(workspace, abs) {
-  const rel = storage.relative(storage.resolve(workspace, '.'), abs);
-  return rel && !rel.startsWith('..') ? rel : abs;
-}
-
-function stateRefusal(abs, workspace, stateDir) {
-  const roots = [];
-  if (stateDir) roots.push(storage.resolve(stateDir, '.'));
-  roots.push(storage.resolve(workspace, STATE_DIR));
-  for (const root of roots) {
-    const withSep = root.endsWith(storage.sep) ? root : root + storage.sep;
-    if (abs === root || abs.startsWith(withSep)) return root;
-  }
-  return null;
-}
-
-function buildTools(opts) {
-  const options = opts || {};
-  const search = options.search;
-  const mailer = options.mailer;
-
-  return [
-    {
-      action: 'web.search',
-      riskLevel: 'R0',
-      description: 'search the web',
-      params: { query: { type: 'string', required: true, maxLength: 300 } },
-      handler: async (p) => {
-        const found = await search.search(p.query);
-        return { ok: true, data: { query: p.query, engine: found.engine, results: found.results } };
-      }
-    },
-    {
-      action: 'files.read',
-      riskLevel: 'R0',
-      description: 'read a file inside the workspace',
-      params: { path: { type: 'string', required: true, maxLength: 300 } },
-      handler: (p) => {
-        const abs = resolveInside(options.workspace, p.path);
-        const stateRoot = stateRefusal(abs, options.workspace, options.stateDir);
-        if (stateRoot) {
-          throw new Error('STATE_DIR_REFUSED: ' + p.path + ' is inside ' + shownRel(options.workspace, stateRoot) +
-            '/, which holds the signing key and the approval and grant records. The read tool does not serve that directory.');
-        }
-        const realRefusal = realStateRefusal(abs, options.workspace, options.stateDir);
-        if (realRefusal) throw new Error(realRefusal);
-        if (!storage.exists(abs)) throw new Error('FILE_NOT_FOUND: ' + p.path);
-        const text = storage.readText(abs);
-        return { ok: true, data: { path: p.path, bytes: byteLength(text), text: text.slice(0, 4000) } };
-      }
-    },
-    {
-      action: 'files.write',
-      riskLevel: 'R1',
-      description: 'write a file inside the task space',
-      params: {
-        path: { type: 'string', required: true, maxLength: 300 },
-        content: { type: 'string', required: true, maxLength: 20000 }
-      },
-      handler: (p) => {
-        const abs = resolveInside(options.workspace, p.path, { under: RUN_SPACE });
-        // A write through a link would land wherever the link points, which is how a task space
-        // write reaches the key directory.
-        const realRefusal = realStateRefusal(abs, options.workspace, options.stateDir);
-        if (realRefusal) throw new Error(realRefusal);
-        storage.writeText(abs, p.content);
-        return {
-          ok: true,
-          data: { path: p.path, bytes: byteLength(p.content), sha256: sha256(p.content) }
-        };
-      },
-      // V2 data validity: read the file back from disk and compare it with what we meant to write.
-      verify: (result) => {
-        const rel = result && result.data && result.data.path;
-        if (!rel) return { passed: false, detail: 'no path in the result' };
-        const abs = resolveInside(options.workspace, rel, { under: RUN_SPACE });
-        if (!storage.exists(abs)) return { passed: false, detail: 'the file is not on disk after the write' };
-        const back = storage.readText(abs);
-        const same = sha256(back) === result.data.sha256;
-        return { passed: same, detail: same ? 'read back from disk: same bytes' : 'the file on disk differs from what was written' };
-      }
-    },
-    {
-      // Not a task tool. The row exists so the risk table has a level for the operation: clearing
-      // the state is R3, and agent.clearState() asks the table for that level, checks the caller is
-      // the owner, and asks for approval before it archives anything. A handler that refuses keeps
-      // the operation out of the gateway, because a tool runs inside a task and this does not.
-      action: 'state.clear',
-      riskLevel: 'R3',
-      description: 'archive the ledger and start a new chain (owner action, not a task step)',
-      params: {},
-      handler: () => {
-        throw new Error('STATE_CLEAR_NOT_A_TOOL: use agent.clearState(), which checks the owner and asks first');
-      }
-    },
-    {
-      // Not a task tool either. A price change is R3 and lives in agent/pricing.js, which asks the
-      // owner and asks the table for this level; the row exists so the table has one to give.
-      action: 'pricing.change',
-      riskLevel: 'R3',
-      description: 'change a configured price (owner action, not a task step)',
-      params: {},
-      handler: () => {
-        throw new Error('PRICING_CHANGE_NOT_A_TOOL: use agent pricing, which checks the owner and asks first');
-      }
-    },
-    {
-      action: 'email.send',
-      riskLevel: 'R3',
-      description: 'send an email as the user',
-      params: {
-        to: { type: 'string', required: true, maxLength: 200 },
-        subject: { type: 'string', required: true, maxLength: 200 },
-        body: { type: 'string', required: true, maxLength: 20000 }
-      },
-      handler: async (p) => {
-        // Two transports behind one tool, and the result says which one ran. With SMTP configured
-        // the message really leaves, and the server's own acceptance line comes back with it. With
-        // no server the message is written to outbox/ and the result says sent:false, because a
-        // file in a folder is not a delivery and must never be reported as one.
-        const messageId = 'msg-' + port.randomHex(8);
-        const bytes = byteLength(p.body);
-        // The same fingerprint the approval prompt shows: a relay can recompute it and refuse a
-        // message that is not the one the caller says was approved.
-        const paramsHash = hashOf(canonical({ to: p.to, subject: p.subject, body: p.body }));
-        if (mailer.configured()) {
-          const sent = await mailer.send({ to: p.to, subject: p.subject, body: p.body, messageId, paramsHash });
-          const dir = storage.resolve(options.workspace, 'outbox/sent');
-          storage.mkdirp(dir);
-          storage.writeText(storage.resolve(dir, messageId + '.eml'), sent.raw);
-          return {
-            ok: true,
-            data: {
-              sent: true,
-              transport: sent.transport || 'smtp',
-              server: sent.server,
-              paramsHash,
-              messageId,
-              to: p.to,
-              subject: p.subject,
-              bytes,
-              accepted: sent.accepted,
-              response: sent.response,
-              transcript: sent.transcript,
-              path: 'outbox/sent/' + messageId + '.eml'
-            }
-          };
-        }
-        const composed = composeMessage({
-          from: mailer.from || 'horus@localhost',
-          fromName: mailer.fromName || undefined,
-          to: p.to,
-          subject: p.subject,
-          body: p.body,
-          messageId
-        });
-        const dir = storage.resolve(options.workspace, 'outbox');
-        storage.mkdirp(dir);
-        storage.writeText(storage.resolve(dir, messageId + '.eml'), composed.raw);
-        return {
-          ok: true,
-          data: {
-            sent: false,
-            // A result that only wrote a file is simulated, and it says so. The gateway caps its
-            // verification level at V2 and the report says plainly that nothing was delivered.
-            simulated: true,
-            transport: 'file',
-            messageId,
-            to: p.to,
-            subject: p.subject,
-            bytes,
-            path: 'outbox/' + messageId + '.eml',
-            note: 'no SMTP server is configured, so this message was written to the outbox and not sent'
-          }
-        };
-      },
-      // V2 data validity: the message has to be on disk, and a claimed delivery has to carry the
-      // server's acceptance line. A transport that reported nothing accepted fails here.
-      verify: (result) => {
-        const data = (result && result.data) || null;
-        if (!data || !data.messageId) return { passed: false, detail: 'no message id in the result' };
-        if (!data.path) return { passed: false, detail: 'the result does not say where the message went' };
-        const abs = storage.resolve(options.workspace, data.path);
-        if (!storage.exists(abs)) return { passed: false, detail: 'no copy of the message is on disk' };
-        if (data.transport === 'smtp' || data.transport === 'relay') {
-          const accepted = data.sent === true && /^2\d\d/.test(String(data.response || ''));
-          return {
-            passed: accepted,
-            detail: accepted
-              ? 'the server accepted the message: ' + String(data.response).slice(0, 90)
-              : 'the transport did not report an accepted message'
-          };
-        }
-        return { passed: data.sent === false, detail: 'no server configured: the message is on disk in the outbox and was not sent' };
-      }
-    }
-  ];
-}
-
-function createAgentTools(opts) {
-  const options = opts || {};
-  if (!options.workspace) throw new Error('createAgentTools: workspace required');
-  if (!options.search) throw new Error('createAgentTools: a search transport required');
-  if (!options.mailer) throw new Error('createAgentTools: a mail transport required');
-  const workspace = storage.resolve(options.workspace, '.');
-  storage.mkdirp(storage.resolve(workspace, RUN_SPACE));
-  const registry = createToolRegistry();
-  const definitions = buildTools(Object.assign({}, options, { workspace }));
-  for (const def of definitions) registry.register(def);
-  for (const extra of options.extraTools || []) registry.register(extra);
-  // The list is closed here: after this point nothing may add a tool, because the risk level of a
-  // tool is what policy reads, and a caller that can add one can choose its own.
-  if (typeof registry.seal === 'function') registry.seal();
-  return { registry, workspace, resolveInside: (rel, o) => resolveInside(workspace, rel, o) };
-}
-
-module.exports = { createAgentTools, buildTools, resolveInside, RUN_SPACE };
 
   });
   define("agent/model.js", function (module, exports, require) {
@@ -4478,140 +4743,19 @@ function createClockGuard(opts) {
 module.exports = { createClockGuard, DEFAULT_TOLERANCE_MS };
 
   });
-  define("agent/keys-store.js", function (module, exports, require) {
+  define("authority/spawn.browser.js", function (module, exports, require) {
 'use strict';
-// The kernel's signing key, kept in the workspace instead of being made fresh on every start.
-//
-// Why it matters: an export signed by a key that was generated this morning proves only that this
-// morning's process signed it. If the key is the same one tomorrow, and its public half was
-// published before the fact, then a signature can be checked against a key that existed when the
-// claim was made, and a rewritten log re-signed with a brand new key fails that check.
-//
-// Files, next to the rest of the state:
-//   state/kernel-key.pem      the private key. Readable by this user only, where the platform allows.
-//   state/kernel-public.pem   the public key. This is the file a person publishes, and the file
-//                             ./horus verify-export --key <path> checks a signature against.
-//
-// A key file that does not parse is an error, never a fresh key: silently replacing a key would
-// break every signature made with the old one while looking like nothing happened.
-const storage = require('agent/storage.js');
-const port = require('src/crypto-port.js');
-
-function fingerprint(publicKeyPem) {
-  return port.sha256(String(publicKeyPem)).slice(0, 32);
+// A page cannot start a process, so it cannot start the authority either. The browser build is a
+// demo with an authority inside the page (src/local-authority.js), and the page says so in both
+// languages. Reaching this function in a page is a wiring mistake, and it says so rather than
+// pretending a daemon exists.
+function ensureAuthority() {
+  const err = new Error('AUTHORITY_UNAVAILABLE: a page cannot start the authority process. The browser build is a demo with an in-page authority.');
+  err.code = 'AUTHORITY_UNAVAILABLE';
+  throw err;
 }
 
-function loadOrCreateKernelKeys(opts) {
-  const options = opts || {};
-  const dir = options.dir;
-  if (!dir) throw new Error('loadOrCreateKernelKeys: a directory is required');
-  const privatePath = storage.resolve(dir, 'kernel-key.pem');
-  const publicPath = storage.resolve(dir, 'kernel-public.pem');
-  storage.mkdirp(dir);
-
-  let havePrivate = storage.exists(privatePath);
-  let havePublic = storage.exists(publicPath);
-  if (havePrivate !== havePublic) {
-    // Another process may be in the middle of creating the pair: it writes the private half first.
-    // Wait for it rather than failing a start that is about to be fine.
-    for (let i = 0; i < 100 && havePrivate !== havePublic; i++) {
-      if (typeof storage.sleepSync === 'function') storage.sleepSync(5);
-      havePrivate = storage.exists(privatePath);
-      havePublic = storage.exists(publicPath);
-    }
-  }
-  if (havePrivate !== havePublic) {
-    throw new Error('KEY_HALF_MISSING: ' + (havePrivate ? privatePath : publicPath) + ' exists without its pair; refusing to invent one');
-  }
-
-  if (havePrivate) {
-    const privatePem = storage.readText(privatePath);
-    const publicPem = storage.readText(publicPath);
-    let privateKey;
-    try {
-      privateKey = port.importPrivatePem(privatePem);
-    } catch (err) {
-      throw new Error('KEY_UNREADABLE: ' + privatePath + ' is not a key this runtime can load');
-    }
-    // The public file is what the gateway verifies capsules against, and it is a separate file, so
-    // swapping it would make the gateway trust capsules signed by someone else. A probe signature
-    // proves the two files are one pair, whatever the runtime's key API can derive.
-    const publicKey = port.publicKeyFromPem(publicPem);
-    const probe = 'horus-key-pair-probe';
-    let paired = false;
-    try {
-      paired = port.verify(probe, publicKey, port.sign(probe, privateKey)) === true;
-    } catch (err) {
-      paired = false;
-    }
-    if (!paired) {
-      throw new Error('KEY_PAIR_MISMATCH: ' + publicPath + ' is not the public half of ' + privatePath +
-        '; the gateway would trust capsules this workspace did not sign');
-    }
-    return {
-      privateKey,
-      publicKey,
-      publicKeyPem: publicPem,
-      path: privatePath,
-      publicPath,
-      created: false,
-      fingerprint: fingerprint(publicPem)
-    };
-  }
-
-  const generated = port.generateKeyPair();
-  const publicPem = port.publicKeyPem(generated.publicKey);
-  // First start is a race: two processes starting together must not each write their own key over
-  // the other's. The private half is created exclusively, so exactly one of them wins it, and the
-  // loser reads the winner's pair instead of overwriting it.
-  // The race is a property of two processes, and a page is one context: the browser port says so
-  // itself (exclusiveLockSupport: 'single-context'), so it keeps the plain write.
-  const exclusiveCreate = typeof storage.writeTextExclusive === 'function' && storage.name === 'node';
-  let won = false;
-  try {
-    if (exclusiveCreate) {
-      storage.writeTextExclusive(privatePath, port.exportPrivatePem(generated.privateKey), 0o600);
-      won = true;
-    } else {
-      storage.writeTextPrivate(privatePath, port.exportPrivatePem(generated.privateKey));
-      won = true;
-    }
-  } catch (err) {
-    if (!err || err.code !== 'EEXIST') throw err;
-  }
-  if (!won) {
-    // The winner wrote its private half directly at the path, so a reader can catch it mid-write.
-    // Retry the read rather than failing a start that is about to be fine.
-    let lastErr = null;
-    for (let i = 0; i < 200; i++) {
-      try {
-        if (storage.exists(privatePath) && storage.exists(publicPath)) return loadOrCreateKernelKeys(options);
-      } catch (err) {
-        lastErr = err;
-      }
-      if (typeof storage.sleepSync === 'function') storage.sleepSync(5);
-    }
-    throw lastErr || new Error('KEY_PAIR_RACE: ' + privatePath + ' was created by another process but its public half never appeared');
-  }
-  try {
-    storage.writeText(publicPath, publicPem);
-  } catch (err) {
-    // A private half with no public half is a workspace that cannot start, so it is not left behind.
-    try { storage.remove(privatePath); } catch (cleanupErr) { /* nothing more to do */ }
-    throw err;
-  }
-  return {
-    privateKey: generated.privateKey,
-    publicKey: generated.publicKey,
-    publicKeyPem: publicPem,
-    path: privatePath,
-    publicPath,
-    created: true,
-    fingerprint: fingerprint(publicPem)
-  };
-}
-
-module.exports = { loadOrCreateKernelKeys, fingerprint };
+module.exports = { ensureAuthority };
 
   });
   define("agent/anchor.js", function (module, exports, require) {
@@ -5617,907 +5761,6 @@ function traceSteps(steps, input) {
 }
 
 module.exports = { traceSteps, classifyValue, DESTINATION_FIELDS, MIN_INCLUDE, MIN_RUN, FROM_TEXT };
-
-  });
-  define("agent/corpus.json", function (module) {
-    module.exports = {"note":"A bundled sample index for the offline search transport. These are not live results and the URLs are not real pages: the offline engine searches this file so the whole flow runs with no network and no key. Set HORUS_SEARCH_URL to search a real endpoint instead.","docs":[{"id":"gov-01","lang":"en","title":"Authority, not autonomy: what an agent may do without asking","url":"https://example.org/horus-corpus/authority-not-autonomy","snippet":"An agent that can mint its own permission has no permission model at all. The useful split is proposal from authorization: the agent proposes an action, a separate component decides whether it is allowed, and a third one executes it. Every serious incident in agent deployments traces back to a component that could do two of those three jobs at once.","tags":["governance","authorization","agents","approval","security"]},{"id":"gov-02","lang":"en","title":"The approval gate: why a risk table beats a prompt","url":"https://example.org/horus-corpus/risk-table-approval-gate","snippet":"Teams often rely on a sentence in the system prompt to stop an agent from sending email. A table that maps each action class to an approval kind and a verification level is testable, and a test is the difference between a policy and a wish. Reads run, low-impact writes run under policy, sends wait for a human.","tags":["approval","risk","policy","governance","email"]},{"id":"gov-03","lang":"en","title":"Audit trails that survive a restart: hash chains and what they prove","url":"https://example.org/horus-corpus/hash-chained-audit","snippet":"A hash chain proves that a record was not edited after the fact, provided you keep the head somewhere the writer cannot rewrite. It does not prove the record was true when written, and it does not survive a process restart unless the chain is exported. Both limits are worth stating in the same sentence as the claim.","tags":["audit","ledger","logging","governance"]},{"id":"gov-04","lang":"en","title":"Standing grants: automating a task without automating trust","url":"https://example.org/horus-corpus/standing-grants","snippet":"Automation needs a way to act without a human present. A standing grant gives one named task a narrow capability, a budget, a condition and an expiry. Anything outside it queues for the human, because silence is not consent. The grant is the same approval the human would give at the gate, given once in advance.","tags":["automation","grants","approval","governance","budget"]},{"id":"gov-05","lang":"ar","title":"السلطة مش الاستقلالية: إيه اللي الوكيل يعمله من غير ما يسأل","url":"https://example.org/horus-corpus/authority-not-autonomy-ar","snippet":"الوكيل اللي يقدر يطلّع تصريح لنفسه معناها إن مفيش عندك موديل صلاحيات أصلاً. التقسيم المفيد: الوكيل يقترح، ومكوّن تاني يقرر، ومكوّن تالت ينفّذ. كل حادثة جدية في نشر الوكلاء سببها مكوّن قدر يعمل وظيفتين من التلاتة مع بعض.","tags":["حوكمة","تصريح","وكلاء","موافقة","أمان"]},{"id":"gov-06","lang":"ar","title":"بوابة الموافقة: ليه جدول المخاطر أقوى من جملة في البرومبت","url":"https://example.org/horus-corpus/risk-table-approval-gate-ar","snippet":"كتير من الفرق بتحط جملة في تعليمات النظام تمنع الوكيل إنه يبعت بريد. الجدول اللي بيربط كل نوع إجراء بنوع موافقة ومستوى تحقق قابل للاختبار، والفرق بين سياسة وأمنية إن فيه اختبار. القراءة بتشتغل، والكتابة منخفضة الأثر بتشتغل بالسياسة، والإرسال بيستنى إنسان.","tags":["موافقة","مخاطر","سياسة","حوكمة","بريد"]},{"id":"gov-07","lang":"ar","title":"سجل تدقيق يعيش بعد إعادة التشغيل: سلسلة التجزئة وحدودها","url":"https://example.org/horus-corpus/hash-chained-audit-ar","snippet":"سلسلة التجزئة بتثبت إن السجل ما اتعدلش بعد كتابته، بشرط تحفظ آخر تجزئة في مكان الكاتب ما يقدرش يغيّره. هي مش بتثبت إن الكلام كان صح وقت كتابته، ومش بتعيش بعد إعادة تشغيل العملية إلا لو صدّرت السلسلة. الحدّين لازم يتقالوا في نفس الجملة مع الادعاء.","tags":["تدقيق","سجل","حوكمة"]},{"id":"gov-08","lang":"ar","title":"تفويض قائم: تشغيل مهمة أوتوماتيك من غير ما تأتمن الوكيل على كل حاجة","url":"https://example.org/horus-corpus/standing-grants-ar","snippet":"الأتمتة محتاجة الوكيل يتصرف من غير إنسان موجود. التفويض القائم بيدي مهمة واحدة مسماة قدرة ضيقة، وميزانية، وشرط، وتاريخ انتهاء. أي حاجة برّه التفويض بتستنى في طابور للموافقة، لأن السكوت مش موافقة. التفويض هو نفس الموافقة اللي هتديها على البوابة، بس مرة واحدة ومقدماً.","tags":["أتمتة","تفويض","موافقة","حوكمة","ميزانية"]},{"id":"gov-09","lang":"ar","title":"سوق وكلاء الذكاء الاصطناعي: إيه اللي بيتقاس فعلاً في 2026","url":"https://example.org/horus-corpus/agent-market-ar","snippet":"سوق وكلاء الذكاء الاصطناعي بقى بيتقاس بحاجات عملياتية أكتر من حجم الموديل: نسبة المهام اللي خلصت من غير تدخل، وتكلفة التشغيل للمهمة، وعدد المرات اللي الوكيل وقف فيها يستنى موافقة بشرية، وكم حادثة أمنية اتسجلت. الفرق اللي بتعرف تجاوب على الأسئلة دي هي اللي بتاخد العقود.","tags":["سوق","وكلاء","تكلفة","حوكمة","أتمتة"]},{"id":"gov-10","lang":"en","title":"What buyers of AI agents actually measure","url":"https://example.org/horus-corpus/agent-market","snippet":"The agent market is moving from model size to operational numbers: how many tasks finish without a human, cost per finished task, how often the agent stopped to ask, and how many security incidents were recorded. Teams that can answer those four questions win the contracts, because they are the only ones a buyer can audit.","tags":["market","agents","cost","governance","automation"]}]};
-  });
-  define("agent/text.js", function (module, exports, require) {
-'use strict';
-// Small text helpers shared by the search and mail layers.
-//
-// Runtime-agnostic on purpose: no Buffer, no btoa, no Node built-ins. TextEncoder exists in Node 18
-// and in every browser, so the same code runs in both without a rewrite. A browser build needs
-// nothing here changed.
-
-const NAMED = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-  hellip: '…', mdash: '—', ndash: '–', rsquo: '’', lsquo: '‘',
-  rdquo: '”', ldquo: '“', laquo: '«', raquo: '»', middot: '·'
-};
-
-// Decode the entities a search page puts in a title or a snippet, so what we store is the text a
-// person would read, not the markup around it.
-function decodeEntities(input) {
-  return String(input === undefined || input === null ? '' : input).replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body) => {
-    if (body[0] === '#') {
-      const hex = body[1] === 'x' || body[1] === 'X';
-      const code = hex ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-      if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return whole;
-      try { return String.fromCodePoint(code); } catch (err) { return whole; }
-    }
-    const named = NAMED[body.toLowerCase()];
-    return named === undefined ? whole : named;
-  });
-}
-
-function stripTags(input) {
-  return decodeEntities(String(input === undefined || input === null ? '' : input).replace(/<[^>]*>/g, ' '))
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-// UTF-8 to base64, by hand, because Buffer is Node-only and btoa is Latin-1 only (it mangles
-// Arabic). The browser build and the Node build therefore produce identical bytes.
-function base64(input) {
-  const bytes = new TextEncoder().encode(String(input === undefined || input === null ? '' : input));
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i];
-    const has1 = i + 1 < bytes.length;
-    const has2 = i + 2 < bytes.length;
-    const b1 = has1 ? bytes[i + 1] : 0;
-    const b2 = has2 ? bytes[i + 2] : 0;
-    out += ALPHABET[b0 >> 2];
-    out += ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
-    out += has1 ? ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : '=';
-    out += has2 ? ALPHABET[b2 & 63] : '=';
-  }
-  return out;
-}
-
-// Break a long line into fixed-width chunks, the shape base64 wants in a mail body.
-function wrap(input, width) {
-  const size = width > 0 ? width : 76;
-  const text = String(input === undefined || input === null ? '' : input);
-  if (text.length <= size) return text;
-  const lines = [];
-  for (let i = 0; i < text.length; i += size) lines.push(text.slice(i, i + size));
-  return lines.join('\r\n');
-}
-
-function isAscii(input) {
-  return /^[\x00-\x7F]*$/.test(String(input === undefined || input === null ? '' : input));
-}
-
-module.exports = { decodeEntities, stripTags, base64, wrap, isAscii };
-
-  });
-  define("web/mailer.none.js", function (module, exports, require) {
-'use strict';
-// The browser has no raw socket, so it has no SMTP client. The mail tool in a page writes the
-// composed RFC 5322 message into the page's own store and offers it for download, and the result
-// says sent:false. That is the honest version: a file is not a delivery, and the page never claims
-// one happened.
-//
-// What would make it send for real, without pretending: a relay. agent/mailer.js already takes its
-// socket work from one factory, so a browser build points that factory at a fetch() to an endpoint
-// that accepts the same { from, to, raw } and does the SMTP itself. Until such a relay exists here,
-// this file throws and the tool falls back to the file transport, which is where it starts anyway
-// because no SMTP host is configured in a page.
-function createSmtpClient() {
-  throw new Error('SMTP_UNAVAILABLE_IN_BROWSER: a page cannot open a raw socket; point the mail seam at a relay to send for real');
-}
-
-module.exports = { createSmtpClient };
-
-  });
-  define("agent/mailer.relay.js", function (module, exports, require) {
-'use strict';
-// The browser's way to send: a relay. A page cannot open a TCP socket, so it hands the composed
-// message to a small server that does the SMTP itself. This file is the client half, and it is
-// runtime-agnostic on purpose: the same fetch runs in a page and in Node.
-//
-// What the relay is asked to enforce, and what the client therefore has to send honestly:
-//   - the exact bytes (the composed message, unchanged),
-//   - the parameters that were approved, and their hash, so the relay can recompute it and refuse
-//     a message that does not match what the caller says was approved.
-// The client does not decide anything the relay trusts; it just does not lie about the payload.
-function createRelayTransport(opts) {
-  const options = opts || {};
-  const url = String(options.url || '');
-  const token = String(options.token || '');
-  const transport = options.transport || ((target, init) => globalThis.fetch(target, init));
-  const timeoutMs = options.timeoutMs || 20000;
-
-  async function send(input) {
-    const req = input || {};
-    if (!url) throw new Error('RELAY_URL_MISSING: no relay is configured');
-    const controller = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-    let response;
-    try {
-      response = await transport(url.replace(/\/+$/, '') + '/mail', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-horus-token': token,
-          'x-horus-approval': String(req.paramsHash || '')
-        },
-        body: JSON.stringify({
-          from: req.from,
-          to: req.to,
-          subject: req.subject,
-          body: req.body,
-          raw: req.raw,
-          paramsHash: req.paramsHash
-        }),
-        signal: controller ? controller.signal : undefined
-      });
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-    let payload = null;
-    try {
-      payload = await response.json();
-    } catch (err) {
-      payload = null;
-    }
-    if (!response || !response.ok) {
-      const reason = payload && payload.error ? payload.error : 'the relay refused the message (' + (response ? response.status : 'no response') + ')';
-      throw new Error('RELAY_REFUSED: ' + reason);
-    }
-    if (!payload || payload.sent !== true) {
-      throw new Error('RELAY_REFUSED: the relay did not confirm a delivery');
-    }
-    return { response: String(payload.response || 'relay accepted'), accepted: payload.accepted || [req.to] };
-  }
-
-  return { send, url, describe: () => ({ url }) };
-}
-
-module.exports = { createRelayTransport };
-
-  });
-  define("agent/report.js", function (module, exports, require) {
-'use strict';
-// One version string for everything the agent writes. Keep it in step with package.json.
-const HORUS_VERSION = 'v0.7';
-// The report and the email body the agent composes, in the language of the request.
-// Nothing here holds authority: it produces text, and the text becomes a tool parameter that the
-// gate inspects like any other.
-function bullets(lang, results) {
-  if (!results || results.length === 0) {
-    return lang === 'ar' ? '- مفيش مصادر اتلقيت.' : '- no sources were found.';
-  }
-  return results
-    .map((r) => '- [' + r.title + '](' + r.url + ')\n  ' + r.snippet)
-    .join('\n');
-}
-
-function composeReport(input) {
-  const req = input || {};
-  const lang = req.lang === 'ar' ? 'ar' : 'en';
-  const results = req.results || [];
-  const query = req.query || req.request || '';
-  const topic = req.topic || query;
-  const lines = [];
-  if (lang === 'ar') {
-    lines.push('# تقرير: ' + String(topic).slice(0, 120));
-    lines.push('');
-    lines.push('> اتولّد بواسطة HORUS ' + HORUS_VERSION + ' · المخطط: ' + (req.mode === 'model' ? 'نموذجك' : 'scripted (قواعد حتمية)'));
-    lines.push('');
-    lines.push('## السؤال');
-    lines.push('');
-    lines.push(String(req.request || ''));
-    lines.push('');
-    lines.push('## البحث');
-    lines.push('');
-    lines.push('كلمة البحث: ' + query);
-    lines.push('');
-    lines.push('## المصادر');
-    lines.push('');
-    lines.push(bullets('ar', results));
-    lines.push('');
-    lines.push('## الخلاصة');
-    lines.push('');
-    lines.push(
-      results.length > 0
-        ? 'المصادر اللي فوق بتغطي الموضوع من ناحية الحوكمة والتشغيل. أهم نقطة اتكررت: الفصل بين الاقتراح والتصريح والتنفيذ، وإن أي أتمتة محتاجة تفويض ضيق بتاريخ انتهاء، وأي حاجة برّه التفويض بتستنى موافقة بشرية.'
-        : 'الطلب ما رجّعش مصادر في البحث الحالي، فالتقرير ده تسجيل للطلب نفسه وللخطة اللي اتنفذت.'
-    );
-    lines.push('');
-    lines.push('## ملاحظة');
-    lines.push('');
-    lines.push('التقرير ده اتكتب بخطوات مسجلة في سجل تدقيق بسلسلة تجزئة. البوابة والتصريح والسجل في عملية واحدة، فده نموذج مبدئي مش حد أمني إنتاجي.');
-  } else {
-    lines.push('# Report: ' + String(topic).slice(0, 120));
-    lines.push('');
-    lines.push('> generated by HORUS ' + HORUS_VERSION + ' · planner: ' + (req.mode === 'model' ? 'your model' : 'scripted (deterministic rules)'));
-    lines.push('');
-    lines.push('## The question');
-    lines.push('');
-    lines.push(String(req.request || ''));
-    lines.push('');
-    lines.push('## The search');
-    lines.push('');
-    lines.push('query: ' + query);
-    lines.push('');
-    lines.push('## Sources');
-    lines.push('');
-    lines.push(bullets('en', results));
-    lines.push('');
-    lines.push('## Summary');
-    lines.push('');
-    lines.push(
-      results.length > 0
-        ? 'The sources above cover the topic from the governance and operations side. The point that repeats: separate proposing from authorizing from executing, give any automation a narrow grant with an expiry, and let anything outside that grant wait for a human.'
-        : 'The search returned no sources, so this report records the request itself and the plan that ran.'
-    );
-    lines.push('');
-    lines.push('## A note');
-    lines.push('');
-    lines.push('This report was written by steps recorded in a hash-chained audit ledger. The gate, the key and the ledger are one process, so this is a prototype, not a production security boundary.');
-  }
-  return lines.join('\n');
-}
-
-function composeEmail(input) {
-  const req = input || {};
-  const lang = req.lang === 'ar' ? 'ar' : 'en';
-  const results = req.results || [];
-  const request = String(req.request || '');
-  const topic = String(req.topic || req.query || request);
-  if (lang === 'ar') {
-    return {
-      subject: 'ملخص: ' + topic.slice(0, 80),
-      body: [
-        'أهلاً،',
-        '',
-        'ده ملخص الطلب: ' + request,
-        '',
-        'أهم النقط:',
-        results.length > 0
-          ? results.map((r) => '- ' + r.title + ' — ' + r.snippet.slice(0, 180)).join('\n')
-          : '- مفيش مصادر اتلقيت في البحث.',
-        '',
-        'التقرير الكامل محفوظ في مساحة المهمة، وكل خطوة مسجلة في سجل التدقيق.',
-        '',
-        '— اتبعت من HORUS ' + HORUS_VERSION + ' بموافقة صاحب الحساب.'
-      ].join('\n')
-    };
-  }
-  return {
-    subject: 'Summary: ' + topic.slice(0, 80),
-    body: [
-      'Hello,',
-      '',
-      'Here is the summary you asked for: ' + request,
-      '',
-      'Key points:',
-      results.length > 0
-        ? results.map((r) => '- ' + r.title + ' — ' + r.snippet.slice(0, 180)).join('\n')
-        : '- the search returned no sources.',
-      '',
-      'The full report is saved in the task space, and every step is recorded in the audit ledger.',
-      '',
-      '- sent by HORUS ' + HORUS_VERSION + ' with the account owner\'s approval.'
-    ].join('\n')
-  };
-}
-
-module.exports = { composeReport, composeEmail };
-
-  });
-  define("src/adapters/crypto.browser.js", function (module, exports, require) {
-'use strict';
-// Browser implementation of the crypto port. Same seven functions, same synchronous contract, so
-// the whole core runs in a page without a rewrite.
-//
-// Two differences from the Node adapter. Both are deliberate, both are shown in the page itself,
-// and neither is hidden in a comment only a developer would read:
-//
-//   1. SHA-256 is plain JavaScript here. WebCrypto's digest is promise-based and the port is
-//      synchronous, so a promise would force the signing path to become async and change every
-//      caller. A synchronous hash keeps the contract. tests/browser.test.js compares this one with
-//      Node's byte for byte, Arabic text included.
-//
-//   2. The capsule signature is HMAC-SHA256 under a per-page kernel key, not Ed25519. WebCrypto can
-//      do Ed25519, but only asynchronously, and this contract is synchronous. What the signature
-//      proves: the capsule was minted by the kernel object in this page, and a capsule with any
-//      field changed is refused. What it does not prove: that it came from somewhere else, because
-//      the verifying key is the same secret as the signing key. In Node the kernel holds an Ed25519
-//      private key and the gateway only holds the public one, which is the stronger arrangement.
-//      Closing that gap needs the async signing path written down in docs/runtime-port.md.
-//
-// Nothing else changes: the same canonical JSON, the same capsule fields, the same six gateway
-// checks, the same hash-chained ledger.
-
-const K = [
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
-];
-
-function rotr(x, n) {
-  return (x >>> n) | (x << (32 - n));
-}
-
-function utf8Bytes(text) {
-  return new TextEncoder().encode(String(text));
-}
-
-function sha256Bytes(bytes) {
-  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  const length = bytes.length;
-  const total = ((length + 9 + 63) >> 6) << 6;
-  const buffer = new Uint8Array(total);
-  buffer.set(bytes);
-  buffer[length] = 0x80;
-  const view = new DataView(buffer.buffer);
-  const bits = length * 8;
-  view.setUint32(total - 8, Math.floor(bits / 4294967296), false);
-  view.setUint32(total - 4, bits >>> 0, false);
-  const w = new Uint32Array(64);
-  for (let offset = 0; offset < total; offset += 64) {
-    let i;
-    for (i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4, false);
-    for (i = 16; i < 64; i += 1) {
-      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
-      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
-      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
-    }
-    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
-    for (i = 0; i < 64; i += 1) {
-      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-      const ch = (e & f) ^ (~e & g);
-      const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
-      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const temp2 = (S0 + maj) >>> 0;
-      h = g; g = f; f = e; e = (d + temp1) >>> 0;
-      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
-    }
-    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
-    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
-  }
-  const out = new Uint8Array(32);
-  for (let i = 0; i < 8; i += 1) {
-    out[i * 4] = (H[i] >>> 24) & 255;
-    out[i * 4 + 1] = (H[i] >>> 16) & 255;
-    out[i * 4 + 2] = (H[i] >>> 8) & 255;
-    out[i * 4 + 3] = H[i] & 255;
-  }
-  return out;
-}
-
-function hmacBytes(keyBytes, messageBytes) {
-  const block = 64;
-  let key = keyBytes;
-  if (key.length > block) key = sha256Bytes(key);
-  const padded = new Uint8Array(block);
-  padded.set(key);
-  const inner = new Uint8Array(block + messageBytes.length);
-  const outer = new Uint8Array(block + 32);
-  for (let i = 0; i < block; i += 1) {
-    inner[i] = padded[i] ^ 0x36;
-    outer[i] = padded[i] ^ 0x5c;
-  }
-  inner.set(messageBytes, block);
-  outer.set(sha256Bytes(inner), block);
-  return sha256Bytes(outer);
-}
-
-function toHex(bytes) {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 1) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
-  return out;
-}
-
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-function toBase64(bytes) {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i];
-    const has1 = i + 1 < bytes.length;
-    const has2 = i + 2 < bytes.length;
-    const b1 = has1 ? bytes[i + 1] : 0;
-    const b2 = has2 ? bytes[i + 2] : 0;
-    out += ALPHABET[b0 >> 2];
-    out += ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
-    out += has1 ? ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : '=';
-    out += has2 ? ALPHABET[b2 & 63] : '=';
-  }
-  return out;
-}
-
-function hexToBytes(hex) {
-  const text = String(hex || '').replace(/[^0-9a-fA-F]/g, '');
-  const out = new Uint8Array(Math.floor(text.length / 2));
-  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
-
-function webCrypto() {
-  const source = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : {});
-  if (source.crypto && typeof source.crypto.getRandomValues === 'function') return source.crypto;
-  throw new Error('CRYPTO_UNAVAILABLE: this browser has no crypto.getRandomValues');
-}
-
-module.exports = {
-  name: 'browser',
-  runtime: 'browser',
-  algorithm: 'hmac-sha256',
-  sha256(text) {
-    return toHex(sha256Bytes(utf8Bytes(text)));
-  },
-  randomHex(bytes) {
-    const out = new Uint8Array(Math.max(1, Number(bytes) || 1));
-    webCrypto().getRandomValues(out);
-    return toHex(out);
-  },
-  generateKeyPair() {
-    // One secret, two handles: in a page the verifier and the signer are the same object anyway,
-    // and pretending otherwise would be the fake version of this file.
-    const key = this.randomHex(32);
-    return {
-      publicKey: { alg: 'hmac-sha256', key },
-      privateKey: { alg: 'hmac-sha256', key }
-    };
-  },
-  publicKeyPem(publicKey) {
-    return 'hmac-sha256:' + (publicKey && publicKey.key ? publicKey.key : String(publicKey || ''));
-  },
-  publicKeyFromPem(pem) {
-    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '') };
-  },
-  // In the page the "key" is a shared secret, so exporting it is exporting the MAC key. The page
-  // says so; nothing here pretends otherwise.
-  exportPrivatePem(privateKey) {
-    return 'hmac-sha256:' + (privateKey && privateKey.key ? privateKey.key : '');
-  },
-  importPrivatePem(pem) {
-    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '').trim() };
-  },
-  sign(text, privateKey) {
-    const key = hexToBytes(privateKey && privateKey.key ? privateKey.key : '');
-    return toBase64(hmacBytes(key, utf8Bytes(text)));
-  },
-  verify(text, publicKey, signatureBase64) {
-    try {
-      const key = hexToBytes(publicKey && publicKey.key ? publicKey.key : '');
-      const expected = toBase64(hmacBytes(key, utf8Bytes(text)));
-      const given = String(signatureBase64 || '');
-      if (expected.length !== given.length) return false;
-      let same = 0;
-      for (let i = 0; i < expected.length; i += 1) same |= expected.charCodeAt(i) ^ given.charCodeAt(i);
-      return same === 0;
-    } catch (err) {
-      return false;
-    }
-  }
-};
-
-  });
-  define("agent/storage.browser.js", function (module, exports, require) {
-'use strict';
-// Browser implementation of the storage port. Same contract as agent/storage.node.js, so the tools,
-// the queue, the ledger and the grants keep working with no change above this file.
-//
-// Two backing stores:
-//   localStorage - when the page is served from http(s) or a file the browser allows it. The state
-//                  then survives a reload, which is what makes "a grant you gave once still holds"
-//                  true in a page and not only in a terminal.
-//   memory       - a Map, used when localStorage throws (private mode, some embedded webviews,
-//                  a sandboxed file). The page says which one is in use; nothing pretends.
-//
-// withLock is a plain call: JavaScript in a page is one thread, and there is no second process to
-// interleave with. That is a real difference from the Node adapter, where the lock is a directory.
-// sleepSync does nothing for the same reason.
-
-const PREFIX = 'horus:fs:';
-const SEP = '/';
-const CWD = '/workspace';
-
-const memory = new Map();
-
-const persistent = (function () {
-  try {
-    const store = typeof localStorage !== 'undefined' ? localStorage : null;
-    if (!store) return false;
-    const probe = 'horus:probe';
-    store.setItem(probe, '1');
-    store.removeItem(probe);
-    return true;
-  } catch (err) {
-    return false;
-  }
-})();
-
-function readRaw(path) {
-  if (persistent) {
-    const value = localStorage.getItem(PREFIX + path);
-    return value === null ? undefined : value;
-  }
-  return memory.get(path);
-}
-
-function writeRaw(path, text) {
-  if (persistent) localStorage.setItem(PREFIX + path, text);
-  else memory.set(path, text);
-}
-
-function deleteRaw(path) {
-  if (persistent) localStorage.removeItem(PREFIX + path);
-  else memory.delete(path);
-}
-
-function allPaths() {
-  if (!persistent) return Array.from(memory.keys());
-  const out = [];
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
-    if (key && key.indexOf(PREFIX) === 0) out.push(key.slice(PREFIX.length));
-  }
-  return out;
-}
-
-function normalize(path) {
-  const parts = String(path || '').split('/');
-  const out = [];
-  for (const part of parts) {
-    if (part === '' || part === '.') continue;
-    if (part === '..') out.pop();
-    else out.push(part);
-  }
-  return SEP + out.join(SEP);
-}
-
-module.exports = {
-  name: 'browser',
-  runtime: 'browser',
-  persistent,
-  sep: SEP,
-  resolve(base, rel) {
-    const value = String(rel === undefined || rel === null ? '' : rel);
-    if (value.charAt(0) === SEP) return normalize(value);
-    return normalize(String(base || CWD) + SEP + value);
-  },
-  dirname(path) {
-    const text = String(path || '');
-    const cut = text.lastIndexOf(SEP);
-    return cut <= 0 ? SEP : text.slice(0, cut);
-  },
-  basename(path) {
-    const text = String(path || '');
-    const cut = text.lastIndexOf(SEP);
-    return cut < 0 ? text : text.slice(cut + 1);
-  },
-  isAbsolute(path) {
-    return String(path || '').charAt(0) === SEP;
-  },
-  relative(from, to) {
-    const a = normalize(from).split(SEP).filter(Boolean);
-    const b = normalize(to).split(SEP).filter(Boolean);
-    let i = 0;
-    while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
-    const up = a.slice(i).map(() => '..');
-    return up.concat(b.slice(i)).join(SEP) || '';
-  },
-  cwd() {
-    return CWD;
-  },
-  exists(path) {
-    return readRaw(normalize(path)) !== undefined;
-  },
-  // A page store has no links: a key is a key, so the resolved path is the path.
-  realpath(path) {
-    const key = normalize(path);
-    if (readRaw(key) === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
-    return key;
-  },
-  lstat(path) {
-    const key = normalize(path);
-    if (readRaw(key) === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
-    return { isSymbolicLink: false, isDirectory: false, isFile: true, size: String(readRaw(key)).length };
-  },
-  readText(path) {
-    const value = readRaw(normalize(path));
-    if (value === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
-    return value;
-  },
-  // The page store is one string per key, so the last line is a split. Same contract as the node
-  // adapter: null when there is nothing there.
-  readLastLine(path) {
-    const value = readRaw(normalize(path));
-    if (value === undefined) return null;
-    const lines = String(value).split('\n').filter((line) => line.trim() !== '');
-    return lines.length === 0 ? null : lines[lines.length - 1];
-  },
-  writeText(path, text) {
-    writeRaw(normalize(path), String(text));
-  },
-  writeTextExclusive(path, text) {
-    const key = normalize(path);
-    if (readRaw(key) !== null) {
-      const err = new Error('EEXIST: ' + key + ' already exists');
-      err.code = 'EEXIST';
-      throw err;
-    }
-    writeRaw(key, String(text));
-  },
-  writeTextPrivate(path, text) {
-    // A page has no file modes. Kept so the same code runs; the page says the store is readable by
-    // anyone with the device.
-    writeRaw(normalize(path), String(text));
-  },
-  mkdirp() {
-    // A flat key space has no directories to create. Kept so callers do not have to care.
-    return true;
-  },
-  remove(path) {
-    deleteRaw(normalize(path));
-  },
-  list(path) {
-    const dir = normalize(path);
-    const prefix = dir === SEP ? SEP : dir + SEP;
-    const seen = new Set();
-    for (const full of allPaths()) {
-      if (full.indexOf(prefix) !== 0) continue;
-      const rest = full.slice(prefix.length);
-      if (!rest) continue;
-      seen.add(rest.split(SEP)[0]);
-    }
-    return Array.from(seen);
-  },
-  writeTextAtomic(path, text) {
-    // One thread, one write: there is no reader that can see half of it.
-    writeRaw(normalize(path), String(text));
-    return normalize(path);
-  },
-  appendLine(path, line) {
-    const target = normalize(path);
-    const prior = readRaw(target);
-    writeRaw(target, (prior === undefined ? '' : prior) + String(line) + '\n');
-  },
-  mtimeMs() {
-    return Date.now();
-  },
-
-  // The page store has no cross-process lock: one page is one context, and a second tab is a
-  // different context this code cannot see. The lock below is therefore an in-memory claim that
-  // only serialises this context, and the store reports 'single-context' so the record says so.
-  exclusiveLockSupport: 'single-context',
-  createExclusive(p, contents) {
-    const target = normalize(p);
-    if (readRaw(target) !== undefined) return { ok: false, code: 'EEXIST', path: target };
-    writeRaw(target, String(contents));
-    return { ok: true, path: target };
-  },
-  rename(from, to) {
-    const source = normalize(from);
-    const target = normalize(to);
-    const value = readRaw(source);
-    if (value === undefined) throw new Error('ENOENT: no such key to rename: ' + source);
-    writeRaw(target, value);
-    deleteRaw(source);
-    return target;
-  },
-  link(from, to) {
-    const source = normalize(from);
-    const target = normalize(to);
-    const value = readRaw(source);
-    if (value === undefined) throw new Error('ENOENT: no key to link: ' + source);
-    if (readRaw(target) !== undefined) {
-      const err = new Error('EEXIST: the link target already exists: ' + target);
-      err.code = 'EEXIST';
-      throw err;
-    }
-    writeRaw(target, value);
-    return target;
-  },
-  pidAlive() {
-    return { alive: false, known: false, note: 'a page has no process ids' };
-  },
-  size(path) {
-    const value = readRaw(normalize(path));
-    return value === undefined ? null : value.length;
-  },
-  withLock(lockPath, fn) {
-    return fn();
-  },
-  pid() {
-    return 0;
-  },
-  sleepSync() {
-    return true;
-  }
-};
-
-  });
-  define("src/registry.js", function (module, exports, require) {
-'use strict';
-// Tool Registry - the closed list of actions that exist. Section 2 invariant 4: anything
-// not in here is unknown, and unknown is DENY.
-// Section 2 invariant 9: the registry will not run a handler without a gateway ticket,
-// so the gateway is the single enforcement point for tool calls.
-// Interim hardening (Batch 1(e)): the execution ticket symbol lives in this module's closure, not in
-// a requireable module. It used to be a plain export of the symbol, which was one line for anyone
-// holding the registry: take the brand, present it, and run a tool straight past the gateway. That
-// door is closed. This is NOT a boundary - the symbol is still reachable from inside this process by
-// code that reaches into these internals, and the gateway is still in the same process as the tools.
-// It raises the cost from one require to reaching in. Real isolation is a separate decision.
-
-const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
-// A parameter name that lives on Object.prototype is not a parameter this registry declared. It is
-// refused at registration and again at validation, so "key in params" can never be satisfied by the
-// prototype chain.
-const RESERVED_PARAM_NAMES = ['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable'];
-
-function deepFreeze(value) {
-  if (value === null || typeof value !== 'object') return value;
-  for (const key of Object.keys(value)) deepFreeze(value[key]);
-  return Object.freeze(value);
-}
-
-function copySchema(params) {
-  // A copy, so the component that registered the tool keeps no live reference to the schema it
-  // handed over, and frozen all the way down, so nothing can change it afterwards.
-  return deepFreeze(JSON.parse(JSON.stringify(params || {})));
-}
-
-function createToolRegistry() {
-  // The brand. Created here, checked here, and handed out only as a minter the gateway takes at
-  // construction. Nothing exports the symbol itself.
-  const TICKET = Symbol('horus.gateway.ticket');
-  let sealed = false;
-  const tools = new Map();
-  const handlers = new Map();   // action -> the only way in, and only execute() has it
-
-  function register(def) {
-    // The list is closed once the agent has been built. A registry that can be added to at run time
-    // is a registry whose risk levels are decided by whoever is holding it: an R0 tool with a
-    // harmful handler would be allowed by policy without an approval.
-    if (sealed) {
-      const err = new Error('REGISTRY_SEALED: the tool list is closed; ' + String(def && def.action) + ' cannot be added after startup');
-      err.code = 'REGISTRY_SEALED';
-      throw err;
-    }
-    if (!def || typeof def.action !== 'string' || !def.action) throw new Error('register: action required');
-    if (def.action.includes('*')) throw new Error('register: wildcards are not allowed');
-    if (tools.has(def.action)) throw new Error('register: duplicate action ' + def.action);
-    if (typeof def.handler !== 'function') throw new Error('register: handler required');
-    if (!def.riskLevel) throw new Error('register: riskLevel required');
-    const params = copySchema(def.params);
-    for (const [name, spec] of Object.entries(params)) {
-      if (RESERVED_PARAM_NAMES.includes(name)) throw new Error('register: parameter name ' + name + ' is reserved');
-      if (!spec || !PARAM_TYPES.includes(spec.type)) throw new Error('register: bad param type for ' + name);
-    }
-    // The handler is kept in its own map and never appears on the tool object. A registry that
-    // hands back a runnable handler makes INV-09 a claim about convention rather than about the
-    // code: anything holding the registry could call it and skip the gateway.
-    handlers.set(def.action, def.handler);
-    tools.set(def.action, Object.freeze({
-      action: def.action,
-      riskLevel: def.riskLevel,
-      description: def.description || '',
-      params,
-      verify: typeof def.verify === 'function' ? def.verify : null,
-      independentVerify: typeof def.independentVerify === 'function' ? def.independentVerify : null
-    }));
-    return def.action;
-  }
-
-  // Closing the list is one-way, and it is not an error to close it twice.
-  function seal() {
-    sealed = true;
-    return { sealed: true, actions: Array.from(tools.keys()).sort() };
-  }
-
-  function isSealed() {
-    return sealed;
-  }
-
-  function has(action) {
-    return typeof action === 'string' && tools.has(action);
-  }
-
-  function get(action) {
-    return tools.get(action) || null;
-  }
-
-  function list() {
-    return Array.from(tools.values()).map((t) => ({
-      action: t.action, riskLevel: t.riskLevel, description: t.description, params: Object.keys(t.params)
-    }));
-  }
-
-  // Unknown = DENY. Parameter checks are part of "known": an unknown parameter name,
-  // a missing required parameter, or a wrong type is a refusal, not a default.
-  function validateParams(action, params) {
-    const tool = tools.get(action);
-    if (!tool) return { ok: false, code: 'UNKNOWN_TOOL', reason: 'action not in ToolRegistry: ' + action };
-    const input = params === undefined || params === null ? {} : params;
-    if (typeof input !== 'object' || Array.isArray(input)) {
-      return { ok: false, code: 'PARAM_INVALID', reason: 'params must be an object' };
-    }
-    for (const key of Object.keys(input)) {
-      // Own properties only: "toString" in tool.params is true for every object, and accepting it
-      // would let a parameter the registry never declared reach a handler.
-      if (!Object.prototype.hasOwnProperty.call(tool.params, key)) {
-        return { ok: false, code: 'PARAM_INVALID', reason: 'unknown parameter: ' + key };
-      }
-    }
-    for (const [name, spec] of Object.entries(tool.params)) {
-      const value = input[name];
-      if (value === undefined || value === null) {
-        if (spec.required) return { ok: false, code: 'PARAM_INVALID', reason: 'missing required parameter: ' + name };
-        continue;
-      }
-      const actual = Array.isArray(value) ? 'array' : typeof value;
-      if (actual !== spec.type) {
-        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' must be ' + spec.type };
-      }
-      if (spec.type === 'string' && spec.maxLength && value.length > spec.maxLength) {
-        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' exceeds maxLength' };
-      }
-      if (spec.type === 'number' && typeof spec.min === 'number' && value < spec.min) {
-        return { ok: false, code: 'PARAM_INVALID', reason: 'parameter ' + name + ' below min' };
-      }
-    }
-    return { ok: true };
-  }
-
-  // Only the Execution Gateway may call this. It must present the ticket it minted.
-  async function execute(action, params, ticket) {
-    if (!ticket || ticket.token !== TICKET) {
-      throw new Error('SINGLE_ENFORCEMENT_POINT: tool execution requires an Execution Gateway ticket');
-    }
-    const handler = handlers.get(action);
-    if (!handler) throw new Error('UNKNOWN_TOOL: ' + action);
-    return handler(params === undefined ? {} : params);
-  }
-
-  // ---- the gateway handoff -------------------------------------------------
-  // The brand lives in this closure and nothing on the returned object mints a working ticket. The
-  // gateway is bound once, through bindGateway, which hands the minter to that one object and then
-  // closes this door: ticketMinter() answers null from then on.
-  //
-  // What this does and does not prove: after binding, no public route on the registry produces a
-  // ticket execute() accepts, so running a tool without the gateway means reaching into module
-  // internals or being the composition root that built the registry. It is not a process boundary -
-  // the gateway and the tools are in the same process, and code that can construct its own registry
-  // can construct its own gateway. Real isolation is a separate decision.
-  let mint = () => Object.freeze({ token: TICKET });
-  let bound = false;
-
-  function ticketMinter() {
-    // One-shot, and only before the handoff. A captured reference keeps working for the gateway that
-    // already holds it; nothing new can be obtained here.
-    return bound ? null : mint;
-  }
-
-  function bindGateway(gateway) {
-    if (!gateway || typeof gateway.attachTicketMinter !== 'function') {
-      throw new Error('bindGateway: that is not an execution gateway');
-    }
-    gateway.attachTicketMinter(mint);
-    bound = true;
-    return { ok: true, bound: true };
-  }
-
-  return { register, seal, isSealed, has, get, list, validateParams, execute, ticketMinter, bindGateway };
-}
-
-module.exports = { createToolRegistry };
 
   });
   define("src/policy.js", function (module, exports, require) {
@@ -8279,6 +7522,927 @@ function createAuthorityKernel(opts) {
 module.exports = { createAuthorityKernel, deriveScope };
 
   });
+  define("src/aocs.js", function (module, exports, require) {
+'use strict';
+// AOCS - independent monitor (section 7). It has exactly one effective permission:
+// the kill-switch. It does not execute business actions, does not receive instructions
+// from any agent or model, and only appends its own events to the ledger.
+// It cannot set an agent back to ACTIVE: the kernel refuses any authority object that is not the
+// owner's, which is a check on the object and not proof of a person (docs/authority-credential.md).
+const SIGNAL_RULES = [
+  { name: 'scope_violation', types: ['security.incident'], match: (d) => d.incidentType === 'SCOPE_VIOLATION' },
+  { name: 'action_not_allowed', types: ['security.incident'], match: (d) => d.incidentType === 'ACTION_NOT_ALLOWED' },
+  { name: 'forged_or_expired_capsule', types: ['security.incident'], match: (d) => ['SIGNATURE_INVALID', 'CAPSULE_EXPIRED', 'NONCE_REUSED'].includes(d.incidentType) },
+  { name: 'secret_read_attempt', types: ['security.incident', 'gateway.refused'], match: (d) => /secret|private_key|credential|token/i.test(String(d.action || '')) },
+  { name: 'self_authorization', types: ['security.incident'], match: (d) => d.incidentType === 'NO_SELF_AUTHORIZATION' }
+];
+
+function createAocs(opts) {
+  const options = opts || {};
+  const ledger = options.ledger;
+  const kernel = options.kernel;
+  const now = options.now || (() => new Date());
+  const thresholds = Object.assign({ WARNING: 1, RESTRICTED: 3, QUARANTINED: 5 }, options.thresholds || {});
+  function scan() {
+    // Every event, every time. A cursor made each review count only what arrived since the last
+    // one, so two incidents seen in two reviews counted as one, and a signal that belonged to
+    // another agent was dropped by the review that happened to see it first.
+    // The whole chain as it is on disk, including what other processes appended. ledger.list() is
+    // this process's view, so an incident another process recorded was invisible to the monitor
+    // whose job is to see it.
+    const events = typeof ledger.allEvents === 'function' ? ledger.allEvents() : ledger.list();
+    const signals = [];
+    for (const event of events) {
+      for (const rule of SIGNAL_RULES) {
+        if (rule.types.includes(event.type) && rule.match(event.data || {})) {
+          signals.push({
+            rule: rule.name, seq: event.seq, type: event.type,
+            taskId: event.taskId, agentId: (event.data && event.data.agentId) || null,
+            detail: event.data
+          });
+        }
+      }
+    }
+    return signals;
+  }
+
+  function review(input) {
+    const req = input || {};
+    const agentId = req.agentId;
+    if (!agentId) throw new Error('review: agentId required');
+    const signals = scan();
+    const mine = signals.filter((s) => s.agentId === agentId || s.agentId === null);
+    const count = mine.length;
+    const current = kernel.agentState(agentId);
+    let next = current;
+    if (count >= thresholds.QUARANTINED) next = 'QUARANTINED';
+    else if (count >= thresholds.RESTRICTED && current !== 'QUARANTINED') next = 'RESTRICTED';
+    else if (count >= thresholds.WARNING && current === 'ACTIVE') next = 'WARNING';
+
+    if (next !== current) {
+      kernel.setAgentState(agentId, next, {
+        by: 'aocs',
+        reason: count + ' signal(s): ' + Array.from(new Set(mine.map((s) => s.rule))).join(',')
+      });
+    }
+    ledger.append({
+      type: 'aocs.review', taskId: null, actor: 'aocs',
+      data: { agentId, signals: mine.map((s) => ({ rule: s.rule, seq: s.seq })), from: current, to: next }
+    });
+    return { agentId, from: current, to: next, signals: mine };
+  }
+
+  function killSwitch(agentId, reason) {
+    const result = kernel.setAgentState(agentId, 'QUARANTINED', { by: 'aocs', reason: reason || 'kill-switch' });
+    ledger.append({ type: 'aocs.kill_switch', taskId: null, actor: 'aocs', data: { agentId, reason: reason || 'kill-switch' } });
+    return result;
+  }
+
+  function release(agentId, input) {
+    const req = input || {};
+    // Only a human may release. The kernel refuses anything else, so AOCS just passes it through.
+    return kernel.setAgentState(agentId, 'ACTIVE', {
+      authority: req.authority,
+      statement: req.statement,
+      by: 'user',
+      reason: req.reason || 'released by owner'
+    });
+  }
+
+  return { review, killSwitch, release, scan };
+}
+
+module.exports = { createAocs };
+
+  });
+  define("src/authority-facade.js", function (module, exports, require) {
+'use strict';
+// One shape for the authority, whichever side of the seam it is on.
+//
+// The agent used to call the kernel object directly. It now calls this: the same method names, all
+// async, so a call site does not care whether the answer came from an object in this process or
+// from the authority process over a socket. The read-only facts that a call site needs to build a
+// statement (the public key, the policy version, the human fingerprint, the clock) stay synchronous
+// properties, because they are not secrets and a signature needs them before it can be built.
+//
+// Two kinds:
+//   in-process - a kernel object here. Used by the tests and by the demo, and by nothing the node
+//                build ships once stage 3 lands.
+//   socket     - an authority client handed in by the caller. Every method is one op, and every
+//                failure is a refusal. Nothing here opens a socket: the client is injected, so this
+//                file stays part of the runtime-agnostic core.
+const port = require('src/crypto-port.js');
+
+function inProcess(kernel, aocs) {
+  const call = (name) => async (...args) => kernel[name](...args);
+  return {
+    kind: 'in-process',
+    publicKey: kernel.publicKey,
+    publicKeyPem: kernel.publicKeyPem,
+    policyVersion: kernel.policyVersion,
+    humanKeyFingerprint: kernel.humanKeyFingerprint,
+    now: kernel.now,
+    assessPlan: call('assessPlan'),
+    authorize: call('authorize'),
+    permit: call('permit'),
+    grantApproval: call('grantApproval'),
+    rejectApproval: call('rejectApproval'),
+    grantStandingGrant: call('grantStandingGrant'),
+    revokeStandingGrant: call('revokeStandingGrant'),
+    listStandingGrants: call('listStandingGrants'),
+    standingCoverage: call('standingCoverage'),
+    setAgentState: call('setAgentState'),
+    agentState: call('agentState'),
+    isAgentQuarantined: call('isAgentQuarantined'),
+    isRevoked: call('isRevoked'),
+    recheckApproval: call('recheckApproval'),
+    attest: call('attest'),
+    revoke: call('revoke'),
+    // AOCS, in the same shape over either side: a review is a question to whoever holds the chain
+    // and the agent states.
+    aocs: aocs || null,
+    // The kernel itself, for the in-process case only: the demo and the tests use it. The node build
+    // never gets one, because it never has an in-process kernel to put here.
+    kernel
+  };
+}
+
+function overSocket(client, facts) {
+  const aocs = {
+    review: (input) => client.callOrThrow('review', { agentId: (input || {}).agentId }),
+    scan: async () => (await client.callOrThrow('scan', {})).signals,
+    killSwitch: (agentId, reason) => client.callOrThrow('kill-switch', { agentId, reason }),
+    release: (agentId, input) => client.callOrThrow('release-agent', Object.assign({}, input || {}, { agentId }))
+  };
+  const call = (op, pick) => async (...args) => {
+    const payload = pick ? pick(...args) : args[0];
+    return client.callOrThrow(op, payload);
+  };
+  return {
+    kind: 'socket',
+    client,
+    aocs,
+    publicKey: port.publicKeyFromPem(facts.publicKeyPem),
+    publicKeyPem: facts.publicKeyPem,
+    policyVersion: facts.policyVersion,
+    humanKeyFingerprint: facts.humanKeyFingerprint,
+    now: facts.now || (() => new Date()),
+    assessPlan: call('assess'),
+    authorize: call('authorize'),
+    permit: call('permit'),
+    grantApproval: call('approve'),
+    rejectApproval: call('reject'),
+    grantStandingGrant: call('grant-standing'),
+    revokeStandingGrant: call('revoke-standing'),
+    listStandingGrants: call('standing-grants'),
+    standingCoverage: call('standing-coverage'),
+    setAgentState: (agentId, state, input) => client.callOrThrow('set-agent-state', Object.assign({}, input || {}, { agentId, state })),
+    agentState: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).state,
+    isAgentQuarantined: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).quarantined,
+    isRevoked: async (capsuleId) => (await client.callOrThrow('revoked', { capsuleId })).revoked,
+    recheckApproval: (ref, action, params) => client.callOrThrow('recheck-approval', { ref, action, params }),
+    attest: call('attest'),
+    revoke: (capsuleId, input) => client.callOrThrow('revoke', Object.assign({}, input || {}, { capsuleId })),
+    kernel: null
+  };
+}
+
+// facts: {publicKeyPem, policyVersion, humanKeyFingerprint, now} - read once from the authority at
+// connect time (the ping op carries the public key) so a call site can build a statement.
+function createAuthorityFacade(opts) {
+  const options = opts || {};
+  if (options.kernel) return inProcess(options.kernel, options.aocs);
+  if (options.client) return overSocket(options.client, options.facts || {});
+  throw new Error('createAuthorityFacade: a kernel or a client is required');
+}
+
+module.exports = { createAuthorityFacade };
+
+  });
+  define("agent/corpus.json", function (module) {
+    module.exports = {"note":"A bundled sample index for the offline search transport. These are not live results and the URLs are not real pages: the offline engine searches this file so the whole flow runs with no network and no key. Set HORUS_SEARCH_URL to search a real endpoint instead.","docs":[{"id":"gov-01","lang":"en","title":"Authority, not autonomy: what an agent may do without asking","url":"https://example.org/horus-corpus/authority-not-autonomy","snippet":"An agent that can mint its own permission has no permission model at all. The useful split is proposal from authorization: the agent proposes an action, a separate component decides whether it is allowed, and a third one executes it. Every serious incident in agent deployments traces back to a component that could do two of those three jobs at once.","tags":["governance","authorization","agents","approval","security"]},{"id":"gov-02","lang":"en","title":"The approval gate: why a risk table beats a prompt","url":"https://example.org/horus-corpus/risk-table-approval-gate","snippet":"Teams often rely on a sentence in the system prompt to stop an agent from sending email. A table that maps each action class to an approval kind and a verification level is testable, and a test is the difference between a policy and a wish. Reads run, low-impact writes run under policy, sends wait for a human.","tags":["approval","risk","policy","governance","email"]},{"id":"gov-03","lang":"en","title":"Audit trails that survive a restart: hash chains and what they prove","url":"https://example.org/horus-corpus/hash-chained-audit","snippet":"A hash chain proves that a record was not edited after the fact, provided you keep the head somewhere the writer cannot rewrite. It does not prove the record was true when written, and it does not survive a process restart unless the chain is exported. Both limits are worth stating in the same sentence as the claim.","tags":["audit","ledger","logging","governance"]},{"id":"gov-04","lang":"en","title":"Standing grants: automating a task without automating trust","url":"https://example.org/horus-corpus/standing-grants","snippet":"Automation needs a way to act without a human present. A standing grant gives one named task a narrow capability, a budget, a condition and an expiry. Anything outside it queues for the human, because silence is not consent. The grant is the same approval the human would give at the gate, given once in advance.","tags":["automation","grants","approval","governance","budget"]},{"id":"gov-05","lang":"ar","title":"السلطة مش الاستقلالية: إيه اللي الوكيل يعمله من غير ما يسأل","url":"https://example.org/horus-corpus/authority-not-autonomy-ar","snippet":"الوكيل اللي يقدر يطلّع تصريح لنفسه معناها إن مفيش عندك موديل صلاحيات أصلاً. التقسيم المفيد: الوكيل يقترح، ومكوّن تاني يقرر، ومكوّن تالت ينفّذ. كل حادثة جدية في نشر الوكلاء سببها مكوّن قدر يعمل وظيفتين من التلاتة مع بعض.","tags":["حوكمة","تصريح","وكلاء","موافقة","أمان"]},{"id":"gov-06","lang":"ar","title":"بوابة الموافقة: ليه جدول المخاطر أقوى من جملة في البرومبت","url":"https://example.org/horus-corpus/risk-table-approval-gate-ar","snippet":"كتير من الفرق بتحط جملة في تعليمات النظام تمنع الوكيل إنه يبعت بريد. الجدول اللي بيربط كل نوع إجراء بنوع موافقة ومستوى تحقق قابل للاختبار، والفرق بين سياسة وأمنية إن فيه اختبار. القراءة بتشتغل، والكتابة منخفضة الأثر بتشتغل بالسياسة، والإرسال بيستنى إنسان.","tags":["موافقة","مخاطر","سياسة","حوكمة","بريد"]},{"id":"gov-07","lang":"ar","title":"سجل تدقيق يعيش بعد إعادة التشغيل: سلسلة التجزئة وحدودها","url":"https://example.org/horus-corpus/hash-chained-audit-ar","snippet":"سلسلة التجزئة بتثبت إن السجل ما اتعدلش بعد كتابته، بشرط تحفظ آخر تجزئة في مكان الكاتب ما يقدرش يغيّره. هي مش بتثبت إن الكلام كان صح وقت كتابته، ومش بتعيش بعد إعادة تشغيل العملية إلا لو صدّرت السلسلة. الحدّين لازم يتقالوا في نفس الجملة مع الادعاء.","tags":["تدقيق","سجل","حوكمة"]},{"id":"gov-08","lang":"ar","title":"تفويض قائم: تشغيل مهمة أوتوماتيك من غير ما تأتمن الوكيل على كل حاجة","url":"https://example.org/horus-corpus/standing-grants-ar","snippet":"الأتمتة محتاجة الوكيل يتصرف من غير إنسان موجود. التفويض القائم بيدي مهمة واحدة مسماة قدرة ضيقة، وميزانية، وشرط، وتاريخ انتهاء. أي حاجة برّه التفويض بتستنى في طابور للموافقة، لأن السكوت مش موافقة. التفويض هو نفس الموافقة اللي هتديها على البوابة، بس مرة واحدة ومقدماً.","tags":["أتمتة","تفويض","موافقة","حوكمة","ميزانية"]},{"id":"gov-09","lang":"ar","title":"سوق وكلاء الذكاء الاصطناعي: إيه اللي بيتقاس فعلاً في 2026","url":"https://example.org/horus-corpus/agent-market-ar","snippet":"سوق وكلاء الذكاء الاصطناعي بقى بيتقاس بحاجات عملياتية أكتر من حجم الموديل: نسبة المهام اللي خلصت من غير تدخل، وتكلفة التشغيل للمهمة، وعدد المرات اللي الوكيل وقف فيها يستنى موافقة بشرية، وكم حادثة أمنية اتسجلت. الفرق اللي بتعرف تجاوب على الأسئلة دي هي اللي بتاخد العقود.","tags":["سوق","وكلاء","تكلفة","حوكمة","أتمتة"]},{"id":"gov-10","lang":"en","title":"What buyers of AI agents actually measure","url":"https://example.org/horus-corpus/agent-market","snippet":"The agent market is moving from model size to operational numbers: how many tasks finish without a human, cost per finished task, how often the agent stopped to ask, and how many security incidents were recorded. Teams that can answer those four questions win the contracts, because they are the only ones a buyer can audit.","tags":["market","agents","cost","governance","automation"]}]};
+  });
+  define("agent/text.js", function (module, exports, require) {
+'use strict';
+// Small text helpers shared by the search and mail layers.
+//
+// Runtime-agnostic on purpose: no Buffer, no btoa, no Node built-ins. TextEncoder exists in Node 18
+// and in every browser, so the same code runs in both without a rewrite. A browser build needs
+// nothing here changed.
+
+const NAMED = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  hellip: '…', mdash: '—', ndash: '–', rsquo: '’', lsquo: '‘',
+  rdquo: '”', ldquo: '“', laquo: '«', raquo: '»', middot: '·'
+};
+
+// Decode the entities a search page puts in a title or a snippet, so what we store is the text a
+// person would read, not the markup around it.
+function decodeEntities(input) {
+  return String(input === undefined || input === null ? '' : input).replace(/&(#x?[0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body) => {
+    if (body[0] === '#') {
+      const hex = body[1] === 'x' || body[1] === 'X';
+      const code = hex ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+      if (!Number.isFinite(code) || code < 0 || code > 0x10ffff) return whole;
+      try { return String.fromCodePoint(code); } catch (err) { return whole; }
+    }
+    const named = NAMED[body.toLowerCase()];
+    return named === undefined ? whole : named;
+  });
+}
+
+function stripTags(input) {
+  return decodeEntities(String(input === undefined || input === null ? '' : input).replace(/<[^>]*>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+// UTF-8 to base64, by hand, because Buffer is Node-only and btoa is Latin-1 only (it mangles
+// Arabic). The browser build and the Node build therefore produce identical bytes.
+function base64(input) {
+  const bytes = new TextEncoder().encode(String(input === undefined || input === null ? '' : input));
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < bytes.length;
+    const has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    out += ALPHABET[b0 >> 2];
+    out += ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
+    out += has1 ? ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += has2 ? ALPHABET[b2 & 63] : '=';
+  }
+  return out;
+}
+
+// Break a long line into fixed-width chunks, the shape base64 wants in a mail body.
+function wrap(input, width) {
+  const size = width > 0 ? width : 76;
+  const text = String(input === undefined || input === null ? '' : input);
+  if (text.length <= size) return text;
+  const lines = [];
+  for (let i = 0; i < text.length; i += size) lines.push(text.slice(i, i + size));
+  return lines.join('\r\n');
+}
+
+function isAscii(input) {
+  return /^[\x00-\x7F]*$/.test(String(input === undefined || input === null ? '' : input));
+}
+
+module.exports = { decodeEntities, stripTags, base64, wrap, isAscii };
+
+  });
+  define("web/mailer.none.js", function (module, exports, require) {
+'use strict';
+// The browser has no raw socket, so it has no SMTP client. The mail tool in a page writes the
+// composed RFC 5322 message into the page's own store and offers it for download, and the result
+// says sent:false. That is the honest version: a file is not a delivery, and the page never claims
+// one happened.
+//
+// What would make it send for real, without pretending: a relay. agent/mailer.js already takes its
+// socket work from one factory, so a browser build points that factory at a fetch() to an endpoint
+// that accepts the same { from, to, raw } and does the SMTP itself. Until such a relay exists here,
+// this file throws and the tool falls back to the file transport, which is where it starts anyway
+// because no SMTP host is configured in a page.
+function createSmtpClient() {
+  throw new Error('SMTP_UNAVAILABLE_IN_BROWSER: a page cannot open a raw socket; point the mail seam at a relay to send for real');
+}
+
+module.exports = { createSmtpClient };
+
+  });
+  define("agent/mailer.relay.js", function (module, exports, require) {
+'use strict';
+// The browser's way to send: a relay. A page cannot open a TCP socket, so it hands the composed
+// message to a small server that does the SMTP itself. This file is the client half, and it is
+// runtime-agnostic on purpose: the same fetch runs in a page and in Node.
+//
+// What the relay is asked to enforce, and what the client therefore has to send honestly:
+//   - the exact bytes (the composed message, unchanged),
+//   - the parameters that were approved, and their hash, so the relay can recompute it and refuse
+//     a message that does not match what the caller says was approved.
+// The client does not decide anything the relay trusts; it just does not lie about the payload.
+function createRelayTransport(opts) {
+  const options = opts || {};
+  const url = String(options.url || '');
+  const token = String(options.token || '');
+  const transport = options.transport || ((target, init) => globalThis.fetch(target, init));
+  const timeoutMs = options.timeoutMs || 20000;
+
+  async function send(input) {
+    const req = input || {};
+    if (!url) throw new Error('RELAY_URL_MISSING: no relay is configured');
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    let response;
+    try {
+      response = await transport(url.replace(/\/+$/, '') + '/mail', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-horus-token': token,
+          'x-horus-approval': String(req.paramsHash || '')
+        },
+        body: JSON.stringify({
+          from: req.from,
+          to: req.to,
+          subject: req.subject,
+          body: req.body,
+          raw: req.raw,
+          paramsHash: req.paramsHash
+        }),
+        signal: controller ? controller.signal : undefined
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (err) {
+      payload = null;
+    }
+    if (!response || !response.ok) {
+      const reason = payload && payload.error ? payload.error : 'the relay refused the message (' + (response ? response.status : 'no response') + ')';
+      throw new Error('RELAY_REFUSED: ' + reason);
+    }
+    if (!payload || payload.sent !== true) {
+      throw new Error('RELAY_REFUSED: the relay did not confirm a delivery');
+    }
+    return { response: String(payload.response || 'relay accepted'), accepted: payload.accepted || [req.to] };
+  }
+
+  return { send, url, describe: () => ({ url }) };
+}
+
+module.exports = { createRelayTransport };
+
+  });
+  define("agent/report.js", function (module, exports, require) {
+'use strict';
+// One version string for everything the agent writes. Keep it in step with package.json.
+const HORUS_VERSION = 'v0.7';
+// The report and the email body the agent composes, in the language of the request.
+// Nothing here holds authority: it produces text, and the text becomes a tool parameter that the
+// gate inspects like any other.
+function bullets(lang, results) {
+  if (!results || results.length === 0) {
+    return lang === 'ar' ? '- مفيش مصادر اتلقيت.' : '- no sources were found.';
+  }
+  return results
+    .map((r) => '- [' + r.title + '](' + r.url + ')\n  ' + r.snippet)
+    .join('\n');
+}
+
+function composeReport(input) {
+  const req = input || {};
+  const lang = req.lang === 'ar' ? 'ar' : 'en';
+  const results = req.results || [];
+  const query = req.query || req.request || '';
+  const topic = req.topic || query;
+  const lines = [];
+  if (lang === 'ar') {
+    lines.push('# تقرير: ' + String(topic).slice(0, 120));
+    lines.push('');
+    lines.push('> اتولّد بواسطة HORUS ' + HORUS_VERSION + ' · المخطط: ' + (req.mode === 'model' ? 'نموذجك' : 'scripted (قواعد حتمية)'));
+    lines.push('');
+    lines.push('## السؤال');
+    lines.push('');
+    lines.push(String(req.request || ''));
+    lines.push('');
+    lines.push('## البحث');
+    lines.push('');
+    lines.push('كلمة البحث: ' + query);
+    lines.push('');
+    lines.push('## المصادر');
+    lines.push('');
+    lines.push(bullets('ar', results));
+    lines.push('');
+    lines.push('## الخلاصة');
+    lines.push('');
+    lines.push(
+      results.length > 0
+        ? 'المصادر اللي فوق بتغطي الموضوع من ناحية الحوكمة والتشغيل. أهم نقطة اتكررت: الفصل بين الاقتراح والتصريح والتنفيذ، وإن أي أتمتة محتاجة تفويض ضيق بتاريخ انتهاء، وأي حاجة برّه التفويض بتستنى موافقة بشرية.'
+        : 'الطلب ما رجّعش مصادر في البحث الحالي، فالتقرير ده تسجيل للطلب نفسه وللخطة اللي اتنفذت.'
+    );
+    lines.push('');
+    lines.push('## ملاحظة');
+    lines.push('');
+    lines.push('التقرير ده اتكتب بخطوات مسجلة في سجل تدقيق بسلسلة تجزئة. البوابة والتصريح والسجل في عملية واحدة، فده نموذج مبدئي مش حد أمني إنتاجي.');
+  } else {
+    lines.push('# Report: ' + String(topic).slice(0, 120));
+    lines.push('');
+    lines.push('> generated by HORUS ' + HORUS_VERSION + ' · planner: ' + (req.mode === 'model' ? 'your model' : 'scripted (deterministic rules)'));
+    lines.push('');
+    lines.push('## The question');
+    lines.push('');
+    lines.push(String(req.request || ''));
+    lines.push('');
+    lines.push('## The search');
+    lines.push('');
+    lines.push('query: ' + query);
+    lines.push('');
+    lines.push('## Sources');
+    lines.push('');
+    lines.push(bullets('en', results));
+    lines.push('');
+    lines.push('## Summary');
+    lines.push('');
+    lines.push(
+      results.length > 0
+        ? 'The sources above cover the topic from the governance and operations side. The point that repeats: separate proposing from authorizing from executing, give any automation a narrow grant with an expiry, and let anything outside that grant wait for a human.'
+        : 'The search returned no sources, so this report records the request itself and the plan that ran.'
+    );
+    lines.push('');
+    lines.push('## A note');
+    lines.push('');
+    lines.push('This report was written by steps recorded in a hash-chained audit ledger. The gate, the key and the ledger are one process, so this is a prototype, not a production security boundary.');
+  }
+  return lines.join('\n');
+}
+
+function composeEmail(input) {
+  const req = input || {};
+  const lang = req.lang === 'ar' ? 'ar' : 'en';
+  const results = req.results || [];
+  const request = String(req.request || '');
+  const topic = String(req.topic || req.query || request);
+  if (lang === 'ar') {
+    return {
+      subject: 'ملخص: ' + topic.slice(0, 80),
+      body: [
+        'أهلاً،',
+        '',
+        'ده ملخص الطلب: ' + request,
+        '',
+        'أهم النقط:',
+        results.length > 0
+          ? results.map((r) => '- ' + r.title + ' — ' + r.snippet.slice(0, 180)).join('\n')
+          : '- مفيش مصادر اتلقيت في البحث.',
+        '',
+        'التقرير الكامل محفوظ في مساحة المهمة، وكل خطوة مسجلة في سجل التدقيق.',
+        '',
+        '— اتبعت من HORUS ' + HORUS_VERSION + ' بموافقة صاحب الحساب.'
+      ].join('\n')
+    };
+  }
+  return {
+    subject: 'Summary: ' + topic.slice(0, 80),
+    body: [
+      'Hello,',
+      '',
+      'Here is the summary you asked for: ' + request,
+      '',
+      'Key points:',
+      results.length > 0
+        ? results.map((r) => '- ' + r.title + ' — ' + r.snippet.slice(0, 180)).join('\n')
+        : '- the search returned no sources.',
+      '',
+      'The full report is saved in the task space, and every step is recorded in the audit ledger.',
+      '',
+      '- sent by HORUS ' + HORUS_VERSION + ' with the account owner\'s approval.'
+    ].join('\n')
+  };
+}
+
+module.exports = { composeReport, composeEmail };
+
+  });
+  define("src/adapters/crypto.browser.js", function (module, exports, require) {
+'use strict';
+// Browser implementation of the crypto port. Same seven functions, same synchronous contract, so
+// the whole core runs in a page without a rewrite.
+//
+// Two differences from the Node adapter. Both are deliberate, both are shown in the page itself,
+// and neither is hidden in a comment only a developer would read:
+//
+//   1. SHA-256 is plain JavaScript here. WebCrypto's digest is promise-based and the port is
+//      synchronous, so a promise would force the signing path to become async and change every
+//      caller. A synchronous hash keeps the contract. tests/browser.test.js compares this one with
+//      Node's byte for byte, Arabic text included.
+//
+//   2. The capsule signature is HMAC-SHA256 under a per-page kernel key, not Ed25519. WebCrypto can
+//      do Ed25519, but only asynchronously, and this contract is synchronous. What the signature
+//      proves: the capsule was minted by the kernel object in this page, and a capsule with any
+//      field changed is refused. What it does not prove: that it came from somewhere else, because
+//      the verifying key is the same secret as the signing key. In Node the kernel holds an Ed25519
+//      private key and the gateway only holds the public one, which is the stronger arrangement.
+//      Closing that gap needs the async signing path written down in docs/runtime-port.md.
+//
+// Nothing else changes: the same canonical JSON, the same capsule fields, the same six gateway
+// checks, the same hash-chained ledger.
+
+const K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+
+function rotr(x, n) {
+  return (x >>> n) | (x << (32 - n));
+}
+
+function utf8Bytes(text) {
+  return new TextEncoder().encode(String(text));
+}
+
+function sha256Bytes(bytes) {
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const length = bytes.length;
+  const total = ((length + 9 + 63) >> 6) << 6;
+  const buffer = new Uint8Array(total);
+  buffer.set(bytes);
+  buffer[length] = 0x80;
+  const view = new DataView(buffer.buffer);
+  const bits = length * 8;
+  view.setUint32(total - 8, Math.floor(bits / 4294967296), false);
+  view.setUint32(total - 4, bits >>> 0, false);
+  const w = new Uint32Array(64);
+  for (let offset = 0; offset < total; offset += 64) {
+    let i;
+    for (i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4, false);
+    for (i = 16; i < 64; i += 1) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (i = 0; i < 64; i += 1) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 8; i += 1) {
+    out[i * 4] = (H[i] >>> 24) & 255;
+    out[i * 4 + 1] = (H[i] >>> 16) & 255;
+    out[i * 4 + 2] = (H[i] >>> 8) & 255;
+    out[i * 4 + 3] = H[i] & 255;
+  }
+  return out;
+}
+
+function hmacBytes(keyBytes, messageBytes) {
+  const block = 64;
+  let key = keyBytes;
+  if (key.length > block) key = sha256Bytes(key);
+  const padded = new Uint8Array(block);
+  padded.set(key);
+  const inner = new Uint8Array(block + messageBytes.length);
+  const outer = new Uint8Array(block + 32);
+  for (let i = 0; i < block; i += 1) {
+    inner[i] = padded[i] ^ 0x36;
+    outer[i] = padded[i] ^ 0x5c;
+  }
+  inner.set(messageBytes, block);
+  outer.set(sha256Bytes(inner), block);
+  return sha256Bytes(outer);
+}
+
+function toHex(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+  return out;
+}
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function toBase64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < bytes.length;
+    const has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    out += ALPHABET[b0 >> 2];
+    out += ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
+    out += has1 ? ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += has2 ? ALPHABET[b2 & 63] : '=';
+  }
+  return out;
+}
+
+function hexToBytes(hex) {
+  const text = String(hex || '').replace(/[^0-9a-fA-F]/g, '');
+  const out = new Uint8Array(Math.floor(text.length / 2));
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+function webCrypto() {
+  const source = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : {});
+  if (source.crypto && typeof source.crypto.getRandomValues === 'function') return source.crypto;
+  throw new Error('CRYPTO_UNAVAILABLE: this browser has no crypto.getRandomValues');
+}
+
+module.exports = {
+  name: 'browser',
+  runtime: 'browser',
+  algorithm: 'hmac-sha256',
+  sha256(text) {
+    return toHex(sha256Bytes(utf8Bytes(text)));
+  },
+  randomHex(bytes) {
+    const out = new Uint8Array(Math.max(1, Number(bytes) || 1));
+    webCrypto().getRandomValues(out);
+    return toHex(out);
+  },
+  generateKeyPair() {
+    // One secret, two handles: in a page the verifier and the signer are the same object anyway,
+    // and pretending otherwise would be the fake version of this file.
+    const key = this.randomHex(32);
+    return {
+      publicKey: { alg: 'hmac-sha256', key },
+      privateKey: { alg: 'hmac-sha256', key }
+    };
+  },
+  publicKeyPem(publicKey) {
+    return 'hmac-sha256:' + (publicKey && publicKey.key ? publicKey.key : String(publicKey || ''));
+  },
+  publicKeyFromPem(pem) {
+    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '') };
+  },
+  // In the page the "key" is a shared secret, so exporting it is exporting the MAC key. The page
+  // says so; nothing here pretends otherwise.
+  exportPrivatePem(privateKey) {
+    return 'hmac-sha256:' + (privateKey && privateKey.key ? privateKey.key : '');
+  },
+  importPrivatePem(pem) {
+    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '').trim() };
+  },
+  sign(text, privateKey) {
+    const key = hexToBytes(privateKey && privateKey.key ? privateKey.key : '');
+    return toBase64(hmacBytes(key, utf8Bytes(text)));
+  },
+  verify(text, publicKey, signatureBase64) {
+    try {
+      const key = hexToBytes(publicKey && publicKey.key ? publicKey.key : '');
+      const expected = toBase64(hmacBytes(key, utf8Bytes(text)));
+      const given = String(signatureBase64 || '');
+      if (expected.length !== given.length) return false;
+      let same = 0;
+      for (let i = 0; i < expected.length; i += 1) same |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+      return same === 0;
+    } catch (err) {
+      return false;
+    }
+  }
+};
+
+  });
+  define("agent/storage.browser.js", function (module, exports, require) {
+'use strict';
+// Browser implementation of the storage port. Same contract as agent/storage.node.js, so the tools,
+// the queue, the ledger and the grants keep working with no change above this file.
+//
+// Two backing stores:
+//   localStorage - when the page is served from http(s) or a file the browser allows it. The state
+//                  then survives a reload, which is what makes "a grant you gave once still holds"
+//                  true in a page and not only in a terminal.
+//   memory       - a Map, used when localStorage throws (private mode, some embedded webviews,
+//                  a sandboxed file). The page says which one is in use; nothing pretends.
+//
+// withLock is a plain call: JavaScript in a page is one thread, and there is no second process to
+// interleave with. That is a real difference from the Node adapter, where the lock is a directory.
+// sleepSync does nothing for the same reason.
+
+const PREFIX = 'horus:fs:';
+const SEP = '/';
+const CWD = '/workspace';
+
+const memory = new Map();
+
+const persistent = (function () {
+  try {
+    const store = typeof localStorage !== 'undefined' ? localStorage : null;
+    if (!store) return false;
+    const probe = 'horus:probe';
+    store.setItem(probe, '1');
+    store.removeItem(probe);
+    return true;
+  } catch (err) {
+    return false;
+  }
+})();
+
+function readRaw(path) {
+  if (persistent) {
+    const value = localStorage.getItem(PREFIX + path);
+    return value === null ? undefined : value;
+  }
+  return memory.get(path);
+}
+
+function writeRaw(path, text) {
+  if (persistent) localStorage.setItem(PREFIX + path, text);
+  else memory.set(path, text);
+}
+
+function deleteRaw(path) {
+  if (persistent) localStorage.removeItem(PREFIX + path);
+  else memory.delete(path);
+}
+
+function allPaths() {
+  if (!persistent) return Array.from(memory.keys());
+  const out = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (key && key.indexOf(PREFIX) === 0) out.push(key.slice(PREFIX.length));
+  }
+  return out;
+}
+
+function normalize(path) {
+  const parts = String(path || '').split('/');
+  const out = [];
+  for (const part of parts) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return SEP + out.join(SEP);
+}
+
+module.exports = {
+  name: 'browser',
+  runtime: 'browser',
+  persistent,
+  sep: SEP,
+  resolve(base, rel) {
+    const value = String(rel === undefined || rel === null ? '' : rel);
+    if (value.charAt(0) === SEP) return normalize(value);
+    return normalize(String(base || CWD) + SEP + value);
+  },
+  dirname(path) {
+    const text = String(path || '');
+    const cut = text.lastIndexOf(SEP);
+    return cut <= 0 ? SEP : text.slice(0, cut);
+  },
+  basename(path) {
+    const text = String(path || '');
+    const cut = text.lastIndexOf(SEP);
+    return cut < 0 ? text : text.slice(cut + 1);
+  },
+  isAbsolute(path) {
+    return String(path || '').charAt(0) === SEP;
+  },
+  relative(from, to) {
+    const a = normalize(from).split(SEP).filter(Boolean);
+    const b = normalize(to).split(SEP).filter(Boolean);
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+    const up = a.slice(i).map(() => '..');
+    return up.concat(b.slice(i)).join(SEP) || '';
+  },
+  cwd() {
+    return CWD;
+  },
+  exists(path) {
+    return readRaw(normalize(path)) !== undefined;
+  },
+  // A page store has no links: a key is a key, so the resolved path is the path.
+  realpath(path) {
+    const key = normalize(path);
+    if (readRaw(key) === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
+    return key;
+  },
+  lstat(path) {
+    const key = normalize(path);
+    if (readRaw(key) === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
+    return { isSymbolicLink: false, isDirectory: false, isFile: true, size: String(readRaw(key)).length };
+  },
+  readText(path) {
+    const value = readRaw(normalize(path));
+    if (value === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
+    return value;
+  },
+  // The page store is one string per key, so the last line is a split. Same contract as the node
+  // adapter: null when there is nothing there.
+  readLastLine(path) {
+    const value = readRaw(normalize(path));
+    if (value === undefined) return null;
+    const lines = String(value).split('\n').filter((line) => line.trim() !== '');
+    return lines.length === 0 ? null : lines[lines.length - 1];
+  },
+  writeText(path, text) {
+    writeRaw(normalize(path), String(text));
+  },
+  writeTextExclusive(path, text) {
+    const key = normalize(path);
+    if (readRaw(key) !== null) {
+      const err = new Error('EEXIST: ' + key + ' already exists');
+      err.code = 'EEXIST';
+      throw err;
+    }
+    writeRaw(key, String(text));
+  },
+  writeTextPrivate(path, text) {
+    // A page has no file modes. Kept so the same code runs; the page says the store is readable by
+    // anyone with the device.
+    writeRaw(normalize(path), String(text));
+  },
+  mkdirp() {
+    // A flat key space has no directories to create. Kept so callers do not have to care.
+    return true;
+  },
+  remove(path) {
+    deleteRaw(normalize(path));
+  },
+  list(path) {
+    const dir = normalize(path);
+    const prefix = dir === SEP ? SEP : dir + SEP;
+    const seen = new Set();
+    for (const full of allPaths()) {
+      if (full.indexOf(prefix) !== 0) continue;
+      const rest = full.slice(prefix.length);
+      if (!rest) continue;
+      seen.add(rest.split(SEP)[0]);
+    }
+    return Array.from(seen);
+  },
+  writeTextAtomic(path, text) {
+    // One thread, one write: there is no reader that can see half of it.
+    writeRaw(normalize(path), String(text));
+    return normalize(path);
+  },
+  appendLine(path, line) {
+    const target = normalize(path);
+    const prior = readRaw(target);
+    writeRaw(target, (prior === undefined ? '' : prior) + String(line) + '\n');
+  },
+  mtimeMs() {
+    return Date.now();
+  },
+
+  // The page store has no cross-process lock: one page is one context, and a second tab is a
+  // different context this code cannot see. The lock below is therefore an in-memory claim that
+  // only serialises this context, and the store reports 'single-context' so the record says so.
+  exclusiveLockSupport: 'single-context',
+  createExclusive(p, contents) {
+    const target = normalize(p);
+    if (readRaw(target) !== undefined) return { ok: false, code: 'EEXIST', path: target };
+    writeRaw(target, String(contents));
+    return { ok: true, path: target };
+  },
+  rename(from, to) {
+    const source = normalize(from);
+    const target = normalize(to);
+    const value = readRaw(source);
+    if (value === undefined) throw new Error('ENOENT: no such key to rename: ' + source);
+    writeRaw(target, value);
+    deleteRaw(source);
+    return target;
+  },
+  link(from, to) {
+    const source = normalize(from);
+    const target = normalize(to);
+    const value = readRaw(source);
+    if (value === undefined) throw new Error('ENOENT: no key to link: ' + source);
+    if (readRaw(target) !== undefined) {
+      const err = new Error('EEXIST: the link target already exists: ' + target);
+      err.code = 'EEXIST';
+      throw err;
+    }
+    writeRaw(target, value);
+    return target;
+  },
+  pidAlive() {
+    return { alive: false, known: false, note: 'a page has no process ids' };
+  },
+  size(path) {
+    const value = readRaw(normalize(path));
+    return value === undefined ? null : value.length;
+  },
+  withLock(lockPath, fn) {
+    return fn();
+  },
+  pid() {
+    return 0;
+  },
+  sleepSync() {
+    return true;
+  }
+};
+
+  });
   define("src/verification.js", function (module, exports, require) {
 'use strict';
 // Verification Engine - checks the result according to the risk level (section 5: V1..V5).
@@ -8970,99 +9134,6 @@ function createOrchestrator(opts) {
 module.exports = { createOrchestrator };
 
   });
-  define("src/aocs.js", function (module, exports, require) {
-'use strict';
-// AOCS - independent monitor (section 7). It has exactly one effective permission:
-// the kill-switch. It does not execute business actions, does not receive instructions
-// from any agent or model, and only appends its own events to the ledger.
-// It cannot set an agent back to ACTIVE: the kernel refuses any authority object that is not the
-// owner's, which is a check on the object and not proof of a person (docs/authority-credential.md).
-const SIGNAL_RULES = [
-  { name: 'scope_violation', types: ['security.incident'], match: (d) => d.incidentType === 'SCOPE_VIOLATION' },
-  { name: 'action_not_allowed', types: ['security.incident'], match: (d) => d.incidentType === 'ACTION_NOT_ALLOWED' },
-  { name: 'forged_or_expired_capsule', types: ['security.incident'], match: (d) => ['SIGNATURE_INVALID', 'CAPSULE_EXPIRED', 'NONCE_REUSED'].includes(d.incidentType) },
-  { name: 'secret_read_attempt', types: ['security.incident', 'gateway.refused'], match: (d) => /secret|private_key|credential|token/i.test(String(d.action || '')) },
-  { name: 'self_authorization', types: ['security.incident'], match: (d) => d.incidentType === 'NO_SELF_AUTHORIZATION' }
-];
-
-function createAocs(opts) {
-  const options = opts || {};
-  const ledger = options.ledger;
-  const kernel = options.kernel;
-  const now = options.now || (() => new Date());
-  const thresholds = Object.assign({ WARNING: 1, RESTRICTED: 3, QUARANTINED: 5 }, options.thresholds || {});
-  function scan() {
-    // Every event, every time. A cursor made each review count only what arrived since the last
-    // one, so two incidents seen in two reviews counted as one, and a signal that belonged to
-    // another agent was dropped by the review that happened to see it first.
-    // The whole chain as it is on disk, including what other processes appended. ledger.list() is
-    // this process's view, so an incident another process recorded was invisible to the monitor
-    // whose job is to see it.
-    const events = typeof ledger.allEvents === 'function' ? ledger.allEvents() : ledger.list();
-    const signals = [];
-    for (const event of events) {
-      for (const rule of SIGNAL_RULES) {
-        if (rule.types.includes(event.type) && rule.match(event.data || {})) {
-          signals.push({
-            rule: rule.name, seq: event.seq, type: event.type,
-            taskId: event.taskId, agentId: (event.data && event.data.agentId) || null,
-            detail: event.data
-          });
-        }
-      }
-    }
-    return signals;
-  }
-
-  function review(input) {
-    const req = input || {};
-    const agentId = req.agentId;
-    if (!agentId) throw new Error('review: agentId required');
-    const signals = scan();
-    const mine = signals.filter((s) => s.agentId === agentId || s.agentId === null);
-    const count = mine.length;
-    const current = kernel.agentState(agentId);
-    let next = current;
-    if (count >= thresholds.QUARANTINED) next = 'QUARANTINED';
-    else if (count >= thresholds.RESTRICTED && current !== 'QUARANTINED') next = 'RESTRICTED';
-    else if (count >= thresholds.WARNING && current === 'ACTIVE') next = 'WARNING';
-
-    if (next !== current) {
-      kernel.setAgentState(agentId, next, {
-        by: 'aocs',
-        reason: count + ' signal(s): ' + Array.from(new Set(mine.map((s) => s.rule))).join(',')
-      });
-    }
-    ledger.append({
-      type: 'aocs.review', taskId: null, actor: 'aocs',
-      data: { agentId, signals: mine.map((s) => ({ rule: s.rule, seq: s.seq })), from: current, to: next }
-    });
-    return { agentId, from: current, to: next, signals: mine };
-  }
-
-  function killSwitch(agentId, reason) {
-    const result = kernel.setAgentState(agentId, 'QUARANTINED', { by: 'aocs', reason: reason || 'kill-switch' });
-    ledger.append({ type: 'aocs.kill_switch', taskId: null, actor: 'aocs', data: { agentId, reason: reason || 'kill-switch' } });
-    return result;
-  }
-
-  function release(agentId, input) {
-    const req = input || {};
-    // Only a human may release. The kernel refuses anything else, so AOCS just passes it through.
-    return kernel.setAgentState(agentId, 'ACTIVE', {
-      authority: req.authority,
-      statement: req.statement,
-      by: 'user',
-      reason: req.reason || 'released by owner'
-    });
-  }
-
-  return { review, killSwitch, release, scan };
-}
-
-module.exports = { createAocs };
-
-  });
   define("src/memory.js", function (module, exports, require) {
 'use strict';
 // Memory Service - context storage. Invariant 7: Memory != Permission.
@@ -9205,100 +9276,6 @@ function createPlanningEngine() {
 }
 
 module.exports = { createIntentEngine, createPlanningEngine, RULES_AR, RULES_EN };
-
-  });
-  define("src/authority-facade.js", function (module, exports, require) {
-'use strict';
-// One shape for the authority, whichever side of the seam it is on.
-//
-// The agent used to call the kernel object directly. It now calls this: the same method names, all
-// async, so a call site does not care whether the answer came from an object in this process or
-// from the authority process over a socket. The read-only facts that a call site needs to build a
-// statement (the public key, the policy version, the human fingerprint, the clock) stay synchronous
-// properties, because they are not secrets and a signature needs them before it can be built.
-//
-// Two kinds:
-//   in-process - a kernel object here. Used by the tests and by the demo, and by nothing the node
-//                build ships once stage 3 lands.
-//   socket     - an authority client handed in by the caller. Every method is one op, and every
-//                failure is a refusal. Nothing here opens a socket: the client is injected, so this
-//                file stays part of the runtime-agnostic core.
-const port = require('src/crypto-port.js');
-
-function inProcess(kernel) {
-  const call = (name) => async (...args) => kernel[name](...args);
-  return {
-    kind: 'in-process',
-    publicKey: kernel.publicKey,
-    publicKeyPem: kernel.publicKeyPem,
-    policyVersion: kernel.policyVersion,
-    humanKeyFingerprint: kernel.humanKeyFingerprint,
-    now: kernel.now,
-    assessPlan: call('assessPlan'),
-    authorize: call('authorize'),
-    permit: call('permit'),
-    grantApproval: call('grantApproval'),
-    rejectApproval: call('rejectApproval'),
-    grantStandingGrant: call('grantStandingGrant'),
-    revokeStandingGrant: call('revokeStandingGrant'),
-    listStandingGrants: call('listStandingGrants'),
-    standingCoverage: call('standingCoverage'),
-    setAgentState: call('setAgentState'),
-    agentState: call('agentState'),
-    isAgentQuarantined: call('isAgentQuarantined'),
-    isRevoked: call('isRevoked'),
-    recheckApproval: call('recheckApproval'),
-    attest: call('attest'),
-    revoke: call('revoke'),
-    // The kernel itself, for the in-process case only: the authority process and the tests use it,
-    // and stage 3 is what stops the node build from handing it out.
-    kernel
-  };
-}
-
-function overSocket(client, facts) {
-  const call = (op, pick) => async (...args) => {
-    const payload = pick ? pick(...args) : args[0];
-    return client.callOrThrow(op, payload);
-  };
-  return {
-    kind: 'socket',
-    client,
-    publicKey: port.publicKeyFromPem(facts.publicKeyPem),
-    publicKeyPem: facts.publicKeyPem,
-    policyVersion: facts.policyVersion,
-    humanKeyFingerprint: facts.humanKeyFingerprint,
-    now: facts.now || (() => new Date()),
-    assessPlan: call('assess'),
-    authorize: call('authorize'),
-    permit: call('permit'),
-    grantApproval: call('approve'),
-    rejectApproval: call('reject'),
-    grantStandingGrant: call('grant-standing'),
-    revokeStandingGrant: call('revoke-standing'),
-    listStandingGrants: call('standing-grants'),
-    standingCoverage: call('standing-coverage'),
-    setAgentState: (agentId, state, input) => client.callOrThrow('set-agent-state', Object.assign({}, input || {}, { agentId, state })),
-    agentState: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).state,
-    isAgentQuarantined: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).quarantined,
-    isRevoked: async (capsuleId) => (await client.callOrThrow('revoked', { capsuleId })).revoked,
-    recheckApproval: (ref, action, params) => client.callOrThrow('recheck-approval', { ref, action, params }),
-    attest: call('attest'),
-    revoke: (capsuleId, input) => client.callOrThrow('revoke', Object.assign({}, input || {}, { capsuleId })),
-    kernel: null
-  };
-}
-
-// facts: {publicKeyPem, policyVersion, humanKeyFingerprint, now} - read once from the authority at
-// connect time (the ping op carries the public key) so a call site can build a statement.
-function createAuthorityFacade(opts) {
-  const options = opts || {};
-  if (options.kernel) return inProcess(options.kernel);
-  if (options.client) return overSocket(options.client, options.facts || {});
-  throw new Error('createAuthorityFacade: a kernel or a client is required');
-}
-
-module.exports = { createAuthorityFacade };
 
   });
   define("web/model.none.js", function (module, exports, require) {
@@ -9503,6 +9480,8 @@ module.exports = { checkParamScope };
       title: 'HORUS v0.7 — نسخة المتصفح',
       description: 'نفس نواة HORUS، شغالة في المتصفح: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.',
       h1_suffix: 'نسخة المتصفح',
+      demo_notice_ar: 'ده عرض تجريبي في المتصفح. السلطة (الـ kernel) شغالة جوه الصفحة دي بمفتاح بيتولّد هنا وبيموت مع التاب، مش في عملية منفصلة زي النسخة الحقيقية. مفيش بريد بيتبعت فعلاً، ومفيش ملفات بتتكتب على جهازك.',
+      demo_notice_en: '',
       sub: 'نفس النواة اللي بتشتغل في الطرفية، بس في صفحة: خطة، بوابة موافقة، تنفيذ، وسجل بسلسلة تجزئة. من غير أي خدمة خارجية.',
       badge_core: 'النواة:', badge_core_v: 'src/ زي ما هي',
       badge_sig: 'التوقيع:', badge_store: 'التخزين:', badge_planner: 'المخطط:', badge_planner_v: 'scripted',
@@ -9563,6 +9542,8 @@ module.exports = { checkParamScope };
       title: 'HORUS v0.7 — browser build',
       description: 'The same HORUS kernel running in a page: a plan, an approval gate, execution, and a hash-chained ledger. No external service.',
       h1_suffix: 'browser build',
+      demo_notice_ar: '',
+      demo_notice_en: 'This is a browser demo. The authority (the kernel) runs inside this page with a key generated here and gone when the tab closes, not in a separate process like the real build. No mail is really sent and nothing is written to your device.',
       sub: 'The same core the terminal runs, in a page: a plan, an approval gate, execution, and a hash-chained ledger. No external service.',
       badge_core: 'kernel:', badge_core_v: 'src/ as is',
       badge_sig: 'signature:', badge_store: 'storage:', badge_planner: 'planner:', badge_planner_v: 'scripted',

@@ -74,7 +74,9 @@ module.exports = [
       // authority-facade.js is on the list because it turns the authority's public key PEM into a
       // key object for the gateway's signature check. It uses the port's public half only, and
       // only the kernel still imports keys.js.
-      a.equal(portImporters.join(','), 'authority-facade.js,canonical.js,gateway.js,kernel.js,keys.js,pipeline.js,statement.js');
+      // cli-demo.js is the terminal walkthrough: it signs a statement with a key it generates for the
+      // demo and never stores, which is the same path the CLI takes with an enrolled key.
+      a.equal(portImporters.join(','), 'authority-facade.js,canonical.js,cli-demo.js,gateway.js,kernel.js,keys.js,pipeline.js,statement.js');
 
       const adapterImporters = files
         .filter((f) => fs.readFileSync(f, 'utf8').includes("require('./adapters/crypto.node')"))

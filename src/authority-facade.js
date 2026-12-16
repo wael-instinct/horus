@@ -15,7 +15,7 @@
 //                file stays part of the runtime-agnostic core.
 const port = require('./crypto-port');
 
-function inProcess(kernel) {
+function inProcess(kernel, aocs) {
   const call = (name) => async (...args) => kernel[name](...args);
   return {
     kind: 'in-process',
@@ -40,13 +40,22 @@ function inProcess(kernel) {
     recheckApproval: call('recheckApproval'),
     attest: call('attest'),
     revoke: call('revoke'),
-    // The kernel itself, for the in-process case only: the authority process and the tests use it,
-    // and stage 3 is what stops the node build from handing it out.
+    // AOCS, in the same shape over either side: a review is a question to whoever holds the chain
+    // and the agent states.
+    aocs: aocs || null,
+    // The kernel itself, for the in-process case only: the demo and the tests use it. The node build
+    // never gets one, because it never has an in-process kernel to put here.
     kernel
   };
 }
 
 function overSocket(client, facts) {
+  const aocs = {
+    review: (input) => client.callOrThrow('review', { agentId: (input || {}).agentId }),
+    scan: async () => (await client.callOrThrow('scan', {})).signals,
+    killSwitch: (agentId, reason) => client.callOrThrow('kill-switch', { agentId, reason }),
+    release: (agentId, input) => client.callOrThrow('release-agent', Object.assign({}, input || {}, { agentId }))
+  };
   const call = (op, pick) => async (...args) => {
     const payload = pick ? pick(...args) : args[0];
     return client.callOrThrow(op, payload);
@@ -54,6 +63,7 @@ function overSocket(client, facts) {
   return {
     kind: 'socket',
     client,
+    aocs,
     publicKey: port.publicKeyFromPem(facts.publicKeyPem),
     publicKeyPem: facts.publicKeyPem,
     policyVersion: facts.policyVersion,
@@ -83,7 +93,7 @@ function overSocket(client, facts) {
 // connect time (the ping op carries the public key) so a call site can build a statement.
 function createAuthorityFacade(opts) {
   const options = opts || {};
-  if (options.kernel) return inProcess(options.kernel);
+  if (options.kernel) return inProcess(options.kernel, options.aocs);
   if (options.client) return overSocket(options.client, options.facts || {});
   throw new Error('createAuthorityFacade: a kernel or a client is required');
 }

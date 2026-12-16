@@ -22,7 +22,10 @@ const SWAPS = {
   'src/adapters/crypto.node.js': 'src/adapters/crypto.browser.js',
   'agent/storage.node.js': 'agent/storage.browser.js',
   'agent/mailer.smtp.js': 'web/mailer.none.js',
-  'agent/model.http.js': 'web/model.none.js'
+  'agent/model.http.js': 'web/model.none.js',
+  // A page cannot spawn the authority, and it does not need to: the demo builds one in the page and
+  // says so in both languages.
+  'authority/spawn.js': 'authority/spawn.browser.js'
 };
 
 // Node built-ins are not available in a page, and reaching one from the core would mean the port is

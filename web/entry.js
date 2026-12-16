@@ -3,6 +3,9 @@
 // exposes one small object to the page. Nothing here re-implements a rule: the risk table, the
 // kernel, the gateway, the ledger and the tools are the files the CLI runs.
 const { createAgent } = require('../agent/agent');
+const { createLocalAuthority } = require('../src/local-authority');
+const { buildTools } = require('../agent/tools');
+const { createToolRegistry } = require('../src/registry');
 const { createSearch } = require('../agent/search');
 const { createMailer } = require('../agent/mailer');
 const { createScriptedPlanner } = require('../agent/planner');
@@ -36,12 +39,39 @@ function demoSigner(human) {
   };
 }
 
+// The demo's authority: an in-page kernel with a key generated in the page, gone when the tab
+// closes. This is the one place a build keeps an in-process authority, and the page says so in both
+// languages. Everything else in the node build talks to the authority process.
+function createDemoAuthority(opts) {
+  const options = opts || {};
+  const registry = createToolRegistry();
+  for (const def of buildTools({
+    workspace: options.workspace || '/workspace',
+    search: options.search || { search: async () => ({ engine: 'offline', results: [] }) },
+    mailer: options.mailer || { send: async () => ({ response: 'demo', accepted: [] }) }
+  })) registry.register(def);
+  registry.seal();
+  const human = options.humanKey || demoHumanKey();
+  return createLocalAuthority({
+    registry,
+    userId: options.userId || 'user-browser',
+    humanPublicKeyPem: human.publicKeyPem,
+    humanKeyFingerprint: human.fingerprint
+  });
+}
+
 function createBrowserAgent(opts) {
   const options = opts || {};
   const env = options.env || {};
   const human = options.humanKey || demoHumanKey();
   const signStatement = options.signStatement || demoSigner(human);
+  const search = options.search || createSearch({ env, provider: options.searchProvider || 'offline' });
+  const mailer = options.mailer || createMailer({ env });
+  const authority = options.authority || createDemoAuthority({
+    workspace: options.workspace || '/workspace', human, userId: options.userId, search, mailer
+  });
   return createAgent({
+    authority,
     humanKey: { publicKeyPem: human.publicKeyPem, fingerprint: human.fingerprint },
     signStatement,
     userId: options.userId || 'user-browser',
@@ -53,8 +83,8 @@ function createBrowserAgent(opts) {
     verifyHint: false,
     approval: options.approval || null,
     persist: options.persist !== false,
-    search: options.search || createSearch({ env, provider: options.searchProvider || 'offline' }),
-    mailer: options.mailer || createMailer({ env })
+    search,
+    mailer
   });
 }
 

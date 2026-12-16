@@ -13,7 +13,7 @@
 const path = require('path');
 const fs = require('fs');
 const { createAuthorityServer } = require('../authority/server');
-const { loadOrCreateKernelKeys } = require('../agent/keys-store');
+
 const { createJournal, createGrantStore, createApprovalStore, createNonceStore, statePaths } = require('../agent/persistence');
 const { buildTools } = require('../agent/tools');
 const port = require('../src/crypto-port');
@@ -41,9 +41,23 @@ async function main(argv) {
   const paths = statePaths(workspace);
   const socketPath = String(flag(argv, 'socket', path.join(state, 'horusd.sock')));
 
-  // The keys are the workspace's kernel key for now: the design's 4(b), a key that lives only in
-  // this process, is the next stage and it changes what a restart means.
-  const keys = loadOrCreateKernelKeys({ dir: state });
+  // The design's 4(b): the signing key is generated here, lives in this process, and is gone when it
+  // exits. No file holds it, so no file permission matters and a same-uid attacker has nothing to
+  // read. The public half is written to state/kernel-public.pem so signatures made before this start
+  // stay verifiable, and `./horus key` keeps working.
+  const keys = port.generateKeyPair();
+  keys.publicKeyPem = port.publicKeyPem(keys.publicKey);
+  keys.fingerprint = port.sha256(keys.publicKeyPem).slice(0, 32);
+  fs.mkdirSync(state, { recursive: true });
+  const publicPath = path.join(state, 'kernel-public.pem');
+  fs.writeFileSync(publicPath, keys.publicKeyPem);
+  try { fs.chmodSync(publicPath, 0o644); } catch (err) { /* a public key needs no mode of its own */ }
+  // A private key file from an earlier version is removed: nothing reads it any more, and leaving it
+  // there would be a key on disk that the README says is not on disk.
+  const oldPrivate = path.join(state, 'kernel-key.pem');
+  if (fs.existsSync(oldPrivate)) {
+    try { fs.unlinkSync(oldPrivate); } catch (err) { /* leave it if it cannot go; nothing reads it */ }
+  }
   const humanPublicPath = path.join(state, 'human-public.pem');
   const humanPublicKeyPem = fs.existsSync(humanPublicPath) ? fs.readFileSync(humanPublicPath, 'utf8') : null;
   const humanKeyFingerprint = humanPublicKeyPem ? port.sha256(humanPublicKeyPem).slice(0, 32) : null;

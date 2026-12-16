@@ -9,16 +9,15 @@ const { createLedger } = require('./ledger');
 const { createToolRegistry } = require('./registry');
 const { createPolicyEngine } = require('./policy');
 const { createRiskEngine } = require('./risk');
-const { createAuthorityKernel } = require('./kernel');
+const { createAuthorityFacade } = require('./authority-facade');
 const { createVerificationEngine } = require('./verification');
 const { createExecutionGateway } = require('./gateway');
 const { createOrchestrator } = require('./orchestrator');
-const { createAocs } = require('./aocs');
+
 const { createMemoryService } = require('./memory');
 const { createIntentEngine, createPlanningEngine } = require('./intent');
 const { TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('./contracts');
 const { traceSteps } = require('./provenance');
-const { createAuthorityFacade } = require('./authority-facade');
 
 // One trace per step, and no invention. A step the caller did not trace gets null, and the kernel
 // refuses it when it names a destination: a trace that nobody computed is not a clean one, it is a
@@ -36,20 +35,15 @@ function createHorus(opts) {
   const ledger = createLedger({ now, journal: options.journal || null });
   const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
   const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
-  const kernel = createAuthorityKernel({
-    ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys,
-    grantsStore: options.grantsStore || null,
-    approvalsStore: options.approvalsStore || null,
-    stateTransaction: options.stateTransaction || null,
-    nonceStore: options.nonceStore || null,
-    humanPublicKeyPem: options.humanPublicKeyPem || null,
-    humanKeyFingerprint: options.humanKeyFingerprint || null
-  });
-  // The one shape the rest of the pipeline calls, whether the authority is this process's kernel or
-  // the authority process over a socket. Everything below uses `authority`, not `kernel`.
+  // The authority is not built here. Either the caller passes a facade, or it passes a client for
+  // the authority process, and that is the only path the node build has. A pipeline with neither is
+  // a pipeline that would have to decide its own steps, which is the thing the seam removed.
   const authority = options.authority || (options.authorityClient
     ? createAuthorityFacade({ client: options.authorityClient, facts: options.authorityFacts })
-    : createAuthorityFacade({ kernel }));
+    : null);
+  if (!authority) {
+    throw new Error('AUTHORITY_REQUIRED: the pipeline needs an authority - a facade, or a client for the daemon. It does not build one.');
+  }
   const verification = options.verification || createVerificationEngine({ now });
   // The human's signer, when the host has one. The kernel is synchronous; this is where an
   // asynchronous passphrase prompt becomes a statement the kernel can verify.
@@ -58,7 +52,9 @@ function createHorus(opts) {
   // The one handoff: after this the registry can no longer produce a ticket, and the gateway can.
   if (registry && typeof registry.bindGateway === 'function') registry.bindGateway(gateway);
   const orchestrator = createOrchestrator({ gateway, ledger });
-  const aocs = createAocs({ ledger, kernel, now });
+  // AOCS is the authority's: it reads the chain and writes agent states. Over the seam the agent
+  // asks for a review instead of running one.
+  const aocs = authority.aocs;
   const memory = createMemoryService({ now });
   const intentEngine = createIntentEngine();
   const planningEngine = createPlanningEngine();
@@ -288,7 +284,9 @@ function createHorus(opts) {
   }
 
   return {
-    userId, ledger, registry, policy, risk, kernel, verification, gateway,
+    // `kernel` is the in-process kernel when there is one (the demo and, until they are migrated,
+    // the tests), and null over the seam. Nothing in the pipeline's own path uses it.
+    userId, ledger, registry, policy, risk, kernel: authority.kernel, verification, gateway,
     orchestrator, aocs, memory, intentEngine, planningEngine,
     authority,
     runTask, resumeTask, rejectTask, viewTask, getTask, RISK_TABLE

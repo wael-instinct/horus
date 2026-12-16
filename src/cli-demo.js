@@ -3,6 +3,28 @@
 // Same core as the tests, with three demo tools. Nothing leaves the machine.
 const { createHorus } = require('./pipeline');
 const { createToolRegistry } = require('./registry');
+const { createLocalAuthority } = require('./local-authority');
+const port = require('./crypto-port');
+const { canonical } = require('./canonical');
+const { buildOperationStatement } = require('./statement');
+const { DEFAULT_CONSTITUTION } = require('./policy');
+
+// The demo's human key: made here, used here, never written anywhere. The demo signs the same
+// statement the CLI signs with an enrolled key, so it walks the real path.
+const demoHuman = (function () {
+  const pair = port.generateKeyPair();
+  const publicKeyPem = port.publicKeyPem(pair.publicKey);
+  return {
+    publicKeyPem,
+    fingerprint: port.sha256(publicKeyPem).slice(0, 32),
+    sign(fields) {
+      const body = buildOperationStatement(Object.assign({
+        operation: 'approve', userId: 'user-wael', policyVersion: DEFAULT_CONSTITUTION.version, now: new Date()
+      }, fields));
+      return Object.assign({}, body, { signature: port.sign(canonical(body), pair.privateKey) });
+    }
+  };
+})();
 
 const registry = createToolRegistry();
 registry.register({
@@ -21,7 +43,11 @@ registry.register({
   handler: (p) => ({ ok: true, data: { to: p.to, messageId: 'msg-demo' } })
 });
 
-const horus = createHorus({ userId: 'user-wael', registry });
+const demoAuthority = createLocalAuthority({
+  registry, userId: 'user-wael',
+  humanPublicKeyPem: demoHuman.publicKeyPem, humanKeyFingerprint: demoHuman.fingerprint
+});
+const horus = createHorus({ userId: 'user-wael', registry, authority: demoAuthority });
 const authority = { kind: 'human', userId: 'user-wael' };
 
 const request = {
@@ -50,10 +76,11 @@ function show(title) {
   if (run.status === 'PENDING_APPROVAL') {
     show('2) بوابة الموافقة: مطلوب قرار بشري');
     for (const g of run.gate) console.log('  -', g.action, g.riskLevel, g.approvalKind, '|', g.reason);
-    const approval = horus.kernel.grantApproval({
+    const gateParams = run.gate && run.gate[0] && run.gate[0].params;
+    const approval = await horus.authority.grantApproval({
       taskId: run.taskId, action: 'email.send', riskLevel: 'R3',
-      params: run.gate && run.gate[0] && run.gate[0].params,
-      authority, channel: 'cli'
+      params: gateParams, channel: 'cli',
+      statement: demoHuman.sign({ operation: 'approve', taskId: run.taskId, action: 'email.send', riskLevel: 'R3', params: gateParams })
     });
     console.log('  موافقة صادرة:', approval.id);
     show('3) بعد الموافقة: كبسولة موقعة ثم تنفيذ');
@@ -68,10 +95,14 @@ function show(title) {
 
   show('4) محاولة تجاوز: إجراء خارج الكبسولة');
   // كبسولة جديدة صالحة، والوكيل بيحاول يعمل حاجة مش مسموحة فيها
-  const fresh = horus.kernel.authorize({
+  const fresh = await horus.authority.authorize({
     taskId: run.taskId, agentId: 'agent-sales-01',
     steps: [{ action: 'web.search', params: { query: request.query } }],
-    authority, maxUses: 5
+    statement: demoHuman.sign({
+      operation: 'authorize', taskId: run.taskId, agentId: 'agent-sales-01',
+      steps: [{ action: 'web.search', params: { query: request.query } }]
+    }),
+    maxUses: 5
   });
   const out = await horus.gateway.execute({
     capsule: fresh, action: 'payments.transfer',

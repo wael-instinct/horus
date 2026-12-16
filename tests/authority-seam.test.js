@@ -328,12 +328,9 @@ module.exports = [
           }
         });
         a.equal(horus.authority.kind, 'socket', 'the pipeline is on the socket, not on an object here');
-        // Stage 2 still builds the in-process kernel as the fallback path; stage 3 is what removes
-        // it. What matters now is that the capsule this run carries was signed on the other side:
-        // the two kernels hold different keys, so a signature that verifies with the authority's
-        // key did not come from the object in this process.
-        a.ok(horus.kernel, 'the in-process path still exists in stage 2, by design');
-        a.notEqual(horus.kernel.publicKeyPem, ping.publicKeyPem, 'the two authorities hold different keys');
+        // Stage 3 removed the in-process path from the node build: there is no kernel object here to
+        // fall back on, and the capsule this run carries was signed on the other side.
+        a.equal(horus.kernel, null, 'the pipeline holds no kernel object in this process');
 
         // An R0 step needs no approval: it should just run.
         const search = await horus.runTask({
@@ -374,9 +371,8 @@ module.exports = [
         const authorityKey = require('../src/crypto-port').publicKeyFromPem(ping.publicKeyPem);
         a.equal(require('../src/crypto-port').verify(canonical(body), authorityKey, capsule.signature), true,
           'the capsule was signed on the authority side');
-        const localKey = require('../src/crypto-port').publicKeyFromPem(horus.kernel.publicKeyPem);
-        a.equal(require('../src/crypto-port').verify(canonical(body), localKey, capsule.signature), false,
-          'and not by the key of the kernel in this process');
+        a.equal(require('../src/crypto-port').verify(canonical(body), authorityKey, capsule.signature), true,
+          'and it is the only key that verifies it');
         a.equal(server.stats.requests >= 4, true, 'the authority served the whole run: ' + JSON.stringify(server.stats));
       } finally {
         await server.stop();

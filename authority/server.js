@@ -160,6 +160,12 @@ function createAuthorityServer(opts) {
     'set-agent-state': (req) => kernel.setAgentState(String(req.agentId || ''), String(req.state || ''), {
       by: req.by, reason: req.reason, statement: req.statement
     }),
+    // AOCS lives here with the chain it reads and the state it writes. The agent gets its verdicts,
+    // not its internals.
+    review: (req) => aocs.review({ agentId: req.agentId }),
+    scan: () => ({ signals: aocs.scan() }),
+    'kill-switch': (req) => aocs.killSwitch(String(req.agentId || ''), req.reason),
+    'release-agent': (req) => aocs.release(String(req.agentId || ''), { statement: req.statement, reason: req.reason }),
     attest: (req) => kernel.attest({
       what: req.what, head: req.head, length: req.length, at: req.at, block: req.block
     }),
