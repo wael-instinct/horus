@@ -30,7 +30,11 @@ const { t, detectLang } = require('./i18n');
 const VALUE_FLAGS = new Set([
   'lang', 'to', 'query', 'workspace', 'capability', 'mode', 'user',
   'grant-id', 'grant-actions', 'grant-to', 'grant-days', 'grant-max-uses', 'grant-per-day',
-  'schedule', 'approve', 'deny', 'verify-ledger', 'search-provider', 'mail'
+  'schedule', 'approve', 'deny', 'verify-ledger', 'search-provider', 'mail',
+  // A caller that records an approval before the run starts has to name the run it is for, because
+  // an approval is bound to a task id and the kernel will only spend it on that task. The UI server
+  // is that caller: it signs and records the approval, then starts this process to execute it.
+  'task-id'
 ]);
 const BOOLEAN_FLAGS = new Set(['help', 'queue', 'run-now', 'scripted', 'model', 'unattended', 'no-color', 'enrol-human', 'human-key-status']);
 
@@ -80,6 +84,9 @@ function helpText(lang) {
   lines.push('  --model             ' + (ar ? 'استخدم النموذج (محتاج HORUS_MODEL_KEY)' : 'use the model (needs HORUS_MODEL_KEY)'));
   lines.push('  --workspace <dir>   ' + (ar ? 'مجلد العمل (الافتراضي .horus-workspace)' : 'workspace directory (default .horus-workspace)'));
   lines.push('  --unattended --capability <name>   ' + (ar ? 'تشغيل تحت تفويض قائم باسم قدرة' : 'run under a standing grant for a named capability'));
+  lines.push('  --task-id <id>                     ' + (ar
+    ? 'اسم المهمة مقدمًا: اللي بيسجل موافقة قبل التشغيل لازم يعرف اسم المهمة اللي الموافقة هتتصرف عليها'
+    : 'name the task up front: a caller that records an approval before the run has to know which task the approval will be spent on'));
   lines.push('  --run-now           ' + (ar ? 'شغّل مرة واحدة دلوقتي' : 'run once, now'));
   lines.push('  --schedule HH:MM    ' + (ar ? 'حلقة يومية (الطرفية تفضل مفتوحة)' : 'a daily loop (keep the terminal open)'));
   lines.push('  --grant-*           ' + (ar ? 'إنشاء تفويض: --grant-id --grant-actions --grant-to --grant-days --grant-max-uses --grant-per-day' : 'create a standing grant: --grant-id --grant-actions --grant-to --grant-days --grant-max-uses --grant-per-day'));
@@ -848,7 +855,7 @@ async function main() {
   }
 
   if (flags.approve) {
-    await agent.approveQueued(flags.approve, { authority, lang });
+    await agent.approveQueued(flags.approve, { authority, lang, taskId: flags['task-id'] });
     return;
   }
   if (flags.deny) {
@@ -914,7 +921,7 @@ async function main() {
       out(t(lang, 'schedule_next', { at: next.toString() }));
       out(t(lang, 'schedule_stop'));
       await sleep(Math.max(1000, next.getTime() - Date.now()));
-      await agent.run({ request: flags.request, lang, authority, unattended: true, capability, mode, to: flags.to, query: flags.query });
+      await agent.run({ request: flags.request, lang, authority, unattended: true, capability, mode, to: flags.to, query: flags.query, taskId: flags['task-id'] });
     }
   }
 
@@ -925,13 +932,13 @@ async function main() {
       return;
     }
     for (const line of transportLines(lang, agent)) out(line);
-    await agent.run({ request: flags.request, lang, authority, unattended: true, capability, mode, to: flags.to, query: flags.query });
+    await agent.run({ request: flags.request, lang, authority, unattended: true, capability, mode, to: flags.to, query: flags.query, taskId: flags['task-id'] });
     return;
   }
 
   if (!flags.request) return;   // a standing grant on its own, recorded and printed above
   for (const line of transportLines(lang, agent)) out(line);
-  await agent.run({ request: flags.request, lang, authority, unattended: false, capability: null, mode, to: flags.to, query: flags.query });
+  await agent.run({ request: flags.request, lang, authority, unattended: false, capability: null, mode, to: flags.to, query: flags.query, taskId: flags['task-id'] });
 }
 
 main().then(() => {

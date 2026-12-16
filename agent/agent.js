@@ -452,7 +452,8 @@ function createAgent(opts) {
       steps: ctx.steps,
       text: ctx.request,
       capability: ctx.capability,
-      provenance: ctx.provenance
+      provenance: ctx.provenance,
+      taskId: ctx.taskId || undefined
     });
     const tainted = taintRefusal(run);
     if (tainted) return refuseTainted(ctx, run, tainted);
@@ -540,7 +541,8 @@ function createAgent(opts) {
         steps: runnable,
         text: ctx.request,
         capability: ctx.capability,
-        provenance: runnableIndex.map((index) => (ctx.provenance || [])[index]).filter(Boolean)
+        provenance: runnableIndex.map((index) => (ctx.provenance || [])[index]).filter(Boolean),
+        taskId: ctx.taskId || undefined
       });
       const tainted = taintRefusal(last);
       if (tainted) return refuseTainted(ctx, last, tainted);
@@ -603,6 +605,9 @@ function createAgent(opts) {
     const chosen = choosePlanner(req.mode);
     const planner = chosen.planner;
     const runId = req.runId || 'run-' + port.randomHex(4);
+    // An id handed in by the caller is used as-is: it is what an approval recorded before this run
+    // is bound to. Without one the pipeline makes its own, as it always did.
+    const taskId = req.taskId || null;
     // Fail closed before anything is planned: if the device clock went backwards, every expiry in
     // this workspace is untrustworthy, so the run refuses and says so.
     if (clockGuard) {
@@ -651,7 +656,7 @@ function createAgent(opts) {
         out(t(lang, 'stage_gather'));
         for (const line of planLines(lang, stage1.steps)) out(line);
         const ctx = {
-          lang, steps: stage1.steps, request, authority, capability, runId,
+          lang, steps: stage1.steps, request, authority, capability, runId, taskId,
           provenance: traceSteps(stage1.steps, { request, toolTexts: toolTextsFrom(gathered) })
         };
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
@@ -672,7 +677,7 @@ function createAgent(opts) {
         out(t(lang, 'stage_compose'));
         for (const line of planLines(lang, stage2.steps)) out(line);
         const ctx = {
-          lang, steps: stage2.steps, request, authority, capability, runId,
+          lang, steps: stage2.steps, request, authority, capability, runId, taskId,
           provenance: traceSteps(stage2.steps, { request, toolTexts: toolTextsFrom(gathered) })
         };
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
@@ -764,7 +769,8 @@ function createAgent(opts) {
         steps,
         text: item.request || '',
         capability: null,
-        provenance: item.provenance || undefined
+        provenance: item.provenance || undefined,
+        taskId: req.taskId || undefined
       });
       if (run.status !== 'PENDING_APPROVAL') {
         for (const line of resultLines(lang, run)) out(line);

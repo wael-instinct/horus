@@ -470,6 +470,28 @@ module.exports = [
     }
   },
   {
+    // A caller that records an approval before the run starts has to name the run: an approval is
+    // bound to a task id, and the kernel will only spend it on that task. Without a flag the id is
+    // made as it always was, so nothing that does not care sees a difference.
+    name: 'AGENT - a task id handed in by the caller is the one the run and the chain use',
+    fn: async () => {
+      const h = makeAgent();
+      const fixed = 'task-ui-fixed-0001';
+      const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY, taskId: fixed });
+      a.equal(result.taskId, fixed, 'the run reports the id it was given');
+      // A run can plan in two stages (gather, then compose), and both record under the id the caller
+      // named: the caller named the run, not one stage of it, and an approval recorded against that
+      // id has to be found by whichever stage reaches the gate.
+      const events = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'task.created');
+      a.ok(events.length >= 1, 'the run created its task');
+      a.equal(events.filter((e) => e.taskId !== fixed).length, 0, 'every task record carries the id the caller named');
+
+      const made = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
+      a.ok(/^task-[0-9a-f]{16}$/.test(String(made.taskId)), 'with no id given the pipeline still makes one: ' + made.taskId);
+      a.notEqual(made.taskId, fixed);
+    }
+  },
+  {
     name: 'AGENT - an edited ledger export fails its own check',
     fn: async () => {
       const h = makeAgent();

@@ -95,8 +95,11 @@ function createHorus(opts) {
 
   async function runTask(input) {
     const req = input || {};
+    // A caller that will record an approval before the run starts has to know the id it is
+    // recording it against, so an id can be handed in. Without one it is made here, as it always
+    // was: a caller that does not care never sees a difference.
     const task = {
-      id: 'task-' + port.randomHex(8),
+      id: req.taskId ? String(req.taskId) : 'task-' + port.randomHex(8),
       agentId: req.agentId || 'agent-main',
       request: req.text || '',
       capability: req.capability || null,
