@@ -21,6 +21,10 @@
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
   h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
   .chip { font-size: 13px; color: var(--dim); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }
+  /* Five tabs, and the width is spoken for: at 390 with 6px gaps and 4px of padding a tab is about
+     62px, which is what "Ledger" and "السجل" need at 14px. A sixth tab does not fit on one row, so it
+     has to be a different control - a menu, or a second row that is designed as one - not a sixth
+     column squeezed in here. */
   nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 12px 0 16px; }
   nav button {
     min-height: 48px; font-size: 14px; padding: 0 4px; border-radius: var(--radius); border: 1px solid var(--line);
@@ -199,7 +203,10 @@
       needRequest: 'Type the request first.',
       stage: 'Stage',
       planTitle: 'The plan for this stage, exactly as it will run',
-      stepGate: 'This step needs your approval',
+      stepGate: 'this step needs your approval',
+      stageRan: 'this stage has run',
+      planRan: 'The plan this stage ran, as it ran',
+      logNote: "The agent's own output, as it printed it",
       approveStage: 'Approve this stage',
       approveStep: 'Approve this step',
       waitingPerson: 'This stage is waiting for your passphrase',
@@ -244,6 +251,9 @@
       stage: 'مرحلة',
       planTitle: 'خطة المرحلة دي، بالظبط زي ما هتتنفّذ',
       stepGate: 'الخطوة دي محتاجة موافقتك',
+      stageRan: 'المرحلة دي خلصت',
+      planRan: 'الخطة اللي المرحلة دي نفّذتها، زي ما اتنفّذت',
+      logNote: 'كلام الوكيل زي ما طبعه',
       approveStage: 'وافق على المرحلة',
       approveStep: 'وافق على الخطوة',
       waitingPerson: 'المرحلة دي مستنية كلمة السر',
@@ -580,23 +590,44 @@
     var host = el('run-panel');
     host.innerHTML = '';
     if (!data) return;
-    // A gated step is asked about first, with its own parameters: the terminal asks about it before it
-    // asks for the stage's signature, and the page follows the same order. It belongs to the stage the
-    // run is moving to, which has no plan shown yet, so the plan below stays labelled with its own
-    // stage number.
+
     var pendingGate = (data.gates || []).filter(function (g) { return g.status === 'AWAITING_PERSON'; })[0];
+    // The gate belongs to the stage the run is moving to. While a plan is on screen that plan is the
+    // stage that has already run, so the gate is one stage further on; with no plan shown yet the gate
+    // is the current stage's own first question.
+    var gateStage = data.shown ? data.stage + 1 : data.stage;
+    var planIsHistory = Boolean(pendingGate);
+
+    // The order is the run's order, and the topmost card is always the thing being approved: a step
+    // gate if one is pending, otherwise the stage's passphrase. The plan of a stage that has already
+    // run comes below both, labelled as history with its own stage number, so nothing on screen reads
+    // as though the step above it were part of it.
     if (pendingGate) {
-      host.appendChild(passphraseCard(t.stepGate, pendingGate.step, t.approveStep, function (pass) {
-        return api('POST', '/api/run/approve-step', { taskId: runId, step: pendingGate.step, passphrase: pass });
-      }));
+      host.appendChild(passphraseCard(
+        t.stage + ' ' + gateStage + ' · ' + t.stepGate,
+        pendingGate.step,
+        t.approveStep,
+        function (pass) {
+          return api('POST', '/api/run/approve-step', { taskId: runId, step: pendingGate.step, passphrase: pass });
+        }
+      ));
+    } else if (data.status === 'AWAITING_PERSON' && data.shown) {
+      host.appendChild(passphraseCard(
+        t.stage + ' ' + data.stage + ' · ' + t.waitingPerson,
+        null,
+        t.approveStage,
+        function (pass) {
+          return api('POST', '/api/run/approve', { taskId: runId, stage: data.stage, passphrase: pass });
+        }
+      ));
     }
+
     var card = make('div', 'card');
     var head = make('div', 'row');
-    head.appendChild(make('h2', '', t.stage + ' ' + data.stage));
-    head.appendChild(make('span', 'badge', data.running ? t.running : t.finished));
+    head.appendChild(make('h2', '', t.stage + ' ' + data.stage + ' · ' + (planIsHistory ? t.stageRan : (data.running ? t.running : t.finished))));
     card.appendChild(head);
     if (data.shown && data.shown.steps && data.shown.steps.length > 0) {
-      card.appendChild(make('div', 'dim', t.planTitle));
+      card.appendChild(make('div', 'dim', planIsHistory ? t.planRan : t.planTitle));
       var list = make('ul', 'steps');
       data.shown.steps.forEach(function (step, i) {
         var li = make('li', '');
@@ -615,15 +646,13 @@
     }
     host.appendChild(card);
 
-    if (!pendingGate && data.status === 'AWAITING_PERSON' && data.shown) {
-      host.appendChild(passphraseCard(t.waitingPerson, null, t.approveStage, function (pass) {
-        return api('POST', '/api/run/approve', { taskId: runId, stage: data.stage, passphrase: pass });
-      }));
-    }
-
     if (data.log) {
       var logCard = make('div', 'card');
       logCard.appendChild(make('h2', '', t.logTitle));
+      // The child's raw output is in the language it printed, which is not necessarily the page's.
+      // Saying so is the difference between "this is the agent's own words" and "the translation
+      // failed".
+      logCard.appendChild(make('div', 'dim', t.logNote));
       var lines = String(data.log).split('\n').filter(function (line) { return line.trim() !== ''; });
       logCard.appendChild(make('pre', 'log', lines.slice(-40).join('\n')));
       host.appendChild(logCard);
@@ -634,7 +663,6 @@
       rhead.appendChild(make('h2', '', t.resultTitle));
       rhead.appendChild(make('span', 'badge', String(data.note.result.status || '')));
       resultCard.appendChild(rhead);
-      resultCard.appendChild(make('div', 'dim', data.note.source === 'agent' ? t.logTitle : ''));
       host.appendChild(resultCard);
     }
   }
