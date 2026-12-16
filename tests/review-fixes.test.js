@@ -361,6 +361,19 @@ module.exports = [
       a.ok(outside && /APPROVAL_REQUIRED/.test(String(outside.message)),
         'a second step to an address the grant does not cover needs the human: ' + String(outside && outside.message));
       a.equal(h.horus.kernel.listStandingGrants()[0].uses, 1, 'and it spent nothing');
+
+      // Two covered steps with the same action and different params are two spends, not one cached
+      // approval: the cache key is the params, so a second address costs a second use.
+      const h2 = createHarness({ horus: { grantsStore: failingStore('ok') } });
+      h2.horus.kernel.grantStandingGrant(grantSpec({
+        id: 'g-two', budget: { maxUses: 3 },
+        params: { 'email.send': { to: { allow: ['demo@example.com', 'second@example.com'] }, subject: { any: true }, body: { any: true } } }
+      }));
+      issueCapsule(h2, [
+        { action: 'email.send', params: { to: 'demo@example.com', subject: 's', body: 'b' } },
+        { action: 'email.send', params: { to: 'second@example.com', subject: 's', body: 'b' } }
+      ], { options: { capability: 'cap-y' } });
+      a.equal(h2.horus.kernel.listStandingGrants()[0].uses, 2, 'each address spent its own use');
     }
   },
   {
