@@ -326,6 +326,20 @@ function createAuthorityKernel(opts) {
 
   // Spend one approval. With a store this is one critical section on the approvals file, so two
   // processes cannot both spend the same single-use approval.
+  // The gateway's check, at consumption: an approval that rests on a policy grant is only as good
+  // as that grant right now. Issue-time checking alone let a capsule signed under a live grant run
+  // after the owner revoked it.
+  function recheckApproval(ref, action, params) {
+    if (!ref) return { ok: false, code: 'APPROVAL_REF_MISSING' };
+    if (!ref.policyGrantId) return { ok: true };
+    const checked = checkPolicyGrant(ref.policyGrantId, action, ref.taskId, params);
+    if (!checked.ok) {
+      incident('POLICY_GRANT_RECHECK_REFUSED', { action, policyGrantId: ref.policyGrantId, code: checked.code || null, reason: checked.reason || null });
+      return { ok: false, code: checked.code || 'POLICY_GRANT_REFUSED', reason: checked.reason || 'the policy grant no longer covers this step' };
+    }
+    return { ok: true };
+  }
+
   function consumeApproval(id) {
     if (approvalsStore) {
       const spent = approvalsStore.consume({ id, now: now() });
@@ -984,7 +998,11 @@ function createAuthorityKernel(opts) {
         }
         approvalRefs.push({
           id: spent.approval.id, action: spent.approval.action, riskLevel: spent.approval.riskLevel,
-          kind: spent.approval.kind, approvedBy: spent.approval.approvedBy
+          kind: spent.approval.kind, approvedBy: spent.approval.approvedBy,
+          // Carried so the gateway can re-check the grant at the moment of the effect. An R4
+          // approval rests on a policy grant, and a grant revoked or exhausted after the capsule
+          // was signed used to leave the capsule runnable.
+          taskId: spent.approval.taskId, policyGrantId: spent.approval.policyGrantId || null
         });
         continue;
       }
@@ -1137,6 +1155,7 @@ function createAuthorityKernel(opts) {
     authorize,
     revoke,
     isRevoked,
+    recheckApproval,
     setAgentState,
     agentState,
     isAgentQuarantined,

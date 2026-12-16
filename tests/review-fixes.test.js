@@ -1378,4 +1378,30 @@ module.exports = [
       a.ok(refused && /APPROVAL_REQUIRED/.test(String(refused.message)), 'other params are not covered: ' + String(refused && refused.message));
     }
   }
+,
+  {
+    // Batch 1(b): the policy grant was only looked at when the approval was issued, so a capsule
+    // signed under a live grant still ran after the owner revoked it. The gateway re-checks now.
+    name: 'GATEWAY - a policy grant revoked after the capsule was signed stops the step at execution',
+    fn: async () => {
+      const h = createHarness();
+      h.horus.kernel.registerPolicyGrant({
+        id: 'pg-exec', authority: h.authority,
+        scope: { actions: ['email.send'], params: { 'email.send': { to: { allow: ['a@b.c'] } } } }
+      });
+      const params = { to: 'a@b.c', subject: 's', body: 'b' };
+      approve(h, 't1', 'email.send', 'R3', { params, policyGrantId: 'pg-exec' });
+      const capsule = h.horus.kernel.authorize({
+        taskId: 't1', agentId: 'agent-1', steps: [{ action: 'email.send', params }],
+        authority: h.authority, provenance: traceOf([{ action: 'email.send' }])
+      });
+      a.equal(capsule.approvals[0].policyGrantId, 'pg-exec', 'the capsule carries the grant its approval rests on');
+
+      h.horus.kernel.revokePolicyGrant({ id: 'pg-exec', authority: h.authority, reason: 'the owner changed their mind' });
+      const res = await h.horus.gateway.execute({ capsule, action: 'email.send', params, idempotencyKey: 'k1' });
+      a.equal(res.ok, false, 'the step does not run under a revoked grant');
+      a.equal(res.code, 'POLICY_GRANT_REVOKED', 'and the refusal names the grant: ' + res.code);
+      a.equal(h.calls.send, 0, 'nothing was sent');
+    }
+  }
 ];

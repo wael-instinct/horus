@@ -223,6 +223,19 @@ function createExecutionGateway(opts) {
     const quarantined = typeof kernel.isAgentQuarantined === 'function' ? kernel.isAgentQuarantined(capsule.agentId) : true;
     if (quarantined) return refuse('AGENT_QUARANTINED', 'agent state is ' + kernel.agentState(capsule.agentId), ctx);
 
+    // 3b. the approvals behind the capsule, checked again now. A policy grant revoked, expired or
+    // exhausted after the capsule was signed used to leave the capsule fully runnable: the grant was
+    // only ever looked at when the approval was issued.
+    if (typeof kernel.recheckApproval === 'function') {
+      for (const ref of capsule.approvals || []) {
+        if (ref.action !== action) continue;
+        const grantCheck = kernel.recheckApproval(ref, action, params);
+        if (grantCheck.ok !== true) {
+          return refuse(grantCheck.code || 'POLICY_GRANT_REFUSED', grantCheck.reason || 'the policy grant behind the approval no longer covers this step', ctx);
+        }
+      }
+    }
+
     // the same nonce must never appear on a second capsule id
     const seenNonce = nonces.get(capsule.nonce);
     if (seenNonce && seenNonce !== capsule.id) return refuse('NONCE_REUSED', 'nonce was already used by capsule ' + seenNonce, ctx);
