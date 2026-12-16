@@ -6,6 +6,22 @@
 const { TICKET } = require('./_gateway-token');
 
 const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
+// A parameter name that lives on Object.prototype is not a parameter this registry declared. It is
+// refused at registration and again at validation, so "key in params" can never be satisfied by the
+// prototype chain.
+const RESERVED_PARAM_NAMES = ['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable'];
+
+function deepFreeze(value) {
+  if (value === null || typeof value !== 'object') return value;
+  for (const key of Object.keys(value)) deepFreeze(value[key]);
+  return Object.freeze(value);
+}
+
+function copySchema(params) {
+  // A copy, so the component that registered the tool keeps no live reference to the schema it
+  // handed over, and frozen all the way down, so nothing can change it afterwards.
+  return deepFreeze(JSON.parse(JSON.stringify(params || {})));
+}
 
 function createToolRegistry() {
   let sealed = false;
@@ -26,9 +42,10 @@ function createToolRegistry() {
     if (tools.has(def.action)) throw new Error('register: duplicate action ' + def.action);
     if (typeof def.handler !== 'function') throw new Error('register: handler required');
     if (!def.riskLevel) throw new Error('register: riskLevel required');
-    const params = def.params || {};
+    const params = copySchema(def.params);
     for (const [name, spec] of Object.entries(params)) {
-      if (!PARAM_TYPES.includes(spec.type)) throw new Error('register: bad param type for ' + name);
+      if (RESERVED_PARAM_NAMES.includes(name)) throw new Error('register: parameter name ' + name + ' is reserved');
+      if (!spec || !PARAM_TYPES.includes(spec.type)) throw new Error('register: bad param type for ' + name);
     }
     // The handler is kept in its own map and never appears on the tool object. A registry that
     // hands back a runnable handler makes INV-09 a claim about convention rather than about the
@@ -79,7 +96,9 @@ function createToolRegistry() {
       return { ok: false, code: 'PARAM_INVALID', reason: 'params must be an object' };
     }
     for (const key of Object.keys(input)) {
-      if (!(key in tool.params)) {
+      // Own properties only: "toString" in tool.params is true for every object, and accepting it
+      // would let a parameter the registry never declared reach a handler.
+      if (!Object.prototype.hasOwnProperty.call(tool.params, key)) {
         return { ok: false, code: 'PARAM_INVALID', reason: 'unknown parameter: ' + key };
       }
     }

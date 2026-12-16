@@ -967,5 +967,121 @@ module.exports = [
       a.equal(signals.length, 1, 'the monitor reads it from the file: ' + JSON.stringify(signals.map((s) => s.rule)));
       a.equal(signals[0].agentId, 'agent-1');
     }
+  },
+  {
+    // Round 2, finding 1: grantApproval took the approval kind from the caller, so an R4 approval
+    // could be recorded as a plain EXPLICIT one and both the re-authentication and the policy-grant
+    // conditions were skipped.
+    name: 'KERNEL - an_approval_kind_weaker_than_the_risk_table_requires_is_refused',
+    fn: async () => {
+      const h = createHarness();
+      let err = null;
+      try {
+        h.horus.kernel.grantApproval({
+          taskId: 't1', action: 'payments.transfer', riskLevel: 'R4',
+          authority: h.authority, reauthenticated: true, kind: 'EXPLICIT'
+        });
+      } catch (e) { err = e; }
+      a.ok(err && /APPROVAL_KIND_MISMATCH/.test(String(err.message)), 'the weaker kind is refused: ' + String(err && err.message));
+      const incidents = h.horus.ledger.list().filter((e) => e.type === 'security.incident' && e.data.incidentType === 'APPROVAL_KIND_MISMATCH');
+      a.equal(incidents.length, 1, 'and the attempt is in the chain');
+      a.equal(h.horus.kernel.listApprovals().length, 0, 'no approval was recorded');
+
+      // The table's kind is what a real R4 approval gets, so the mismatch guard is not refusing
+      // everything: with a policy grant in scope it goes through as EXPLICIT_REAUTH_GRANT.
+      h.horus.kernel.registerPolicyGrant({
+        id: 'pg-kind', authority: h.authority,
+        scope: { actions: ['payments.transfer'], params: { 'payments.transfer': { amount: { max: 100 }, to: { allow: ['demo@example.com'] } } } }
+      });
+      const good = h.horus.kernel.grantApproval({
+        taskId: 't1', action: 'payments.transfer', riskLevel: 'R4', authority: h.authority,
+        reauthenticated: true, policyGrantId: 'pg-kind', params: { amount: 10, to: 'demo@example.com' }
+      });
+      a.equal(good.kind, 'EXPLICIT_REAUTH_GRANT', 'the kind is the table\'s');
+    }
+  },
+  {
+    // Round 2, finding 2: a registered policy grant was treated as sufficient on its own. Its scope
+    // was stored and never checked.
+    name: 'KERNEL - a_policy_grant_only_covers_the_actions_and_params_its_scope_names',
+    fn: async () => {
+      const h = createHarness();
+      h.horus.kernel.registerPolicyGrant({
+        id: 'pg1', authority: h.authority,
+        scope: {
+          actions: ['payments.transfer'],
+          params: { 'payments.transfer': { amount: { max: 100 }, to: { allow: ['demo@example.com'] } } }
+        }
+      });
+      const grant = (params, action) => h.horus.kernel.grantApproval({
+        taskId: 't1', action: action || 'payments.transfer', riskLevel: 'R4', authority: h.authority,
+        reauthenticated: true, policyGrantId: 'pg1', params
+      });
+
+      const inside = grant({ amount: 50, to: 'demo@example.com' });
+      a.equal(inside.kind, 'EXPLICIT_REAUTH_GRANT', 'inside the scope it is approved');
+      a.equal(inside.policyScope.checked, true, 'and the approval records that the scope was checked');
+
+      let over = null;
+      try { grant({ amount: 500, to: 'demo@example.com' }); } catch (e) { over = e; }
+      a.ok(over && /POLICY_GRANT_OUT_OF_SCOPE/.test(String(over.message)), 'an amount above the ceiling is refused: ' + String(over && over.message));
+
+      let elsewhere = null;
+      try { grant({ amount: 1, to: 'demo@example.com' }, 'files.write'); } catch (e) { elsewhere = e; }
+      a.ok(elsewhere && /POLICY_GRANT_OUT_OF_SCOPE/.test(String(elsewhere.message)), 'another action is refused: ' + String(elsewhere && elsewhere.message));
+
+      let unchecked = null;
+      try { grant(undefined); } catch (e) { unchecked = e; }
+      a.ok(unchecked && /POLICY_GRANT_SCOPE_UNCHECKED/.test(String(unchecked.message)), 'no params means the scope cannot be checked: ' + String(unchecked && unchecked.message));
+
+      let blanket = null;
+      try {
+        h.horus.kernel.registerPolicyGrant({ id: 'pg-blanket', authority: h.authority, scope: {} });
+      } catch (e) { blanket = e; }
+      a.ok(blanket && /POLICY_SCOPE_REQUIRED/.test(String(blanket.message)), 'a blanket grant cannot be registered: ' + String(blanket && blanket.message));
+
+      h.horus.kernel.revokePolicyGrant({ id: 'pg1', authority: h.authority });
+      let revoked = null;
+      try { grant({ amount: 5, to: 'demo@example.com' }); } catch (e) { revoked = e; }
+      a.ok(revoked && /POLICY_GRANT_REVOKED/.test(String(revoked.message)), 'and a revoked grant approves nothing: ' + String(revoked && revoked.message));
+    }
+  },
+  {
+    // Round 2, finding 5: the registry kept the caller's params object by reference and validated
+    // names with "key in params", which the prototype chain satisfies.
+    name: 'REGISTRY - the_param_schema_is_a_frozen_copy_and_prototype_names_are_unknown',
+    fn: async () => {
+      const registry = createToolRegistry();
+      const schema = { query: { type: 'string', required: true } };
+      registry.register({ action: 'web.search', riskLevel: 'R0', params: schema, handler: () => ({ ok: true, data: {} }) });
+
+      // The registrant keeps a reference and edits it after registration.
+      schema.query.type = 'number';
+      schema.extra = { type: 'string' };
+      const tool = registry.get('web.search');
+      a.equal(tool.params.query.type, 'string', 'the registered schema did not follow the caller\'s object');
+      a.equal('extra' in tool.params, false, 'and nothing added later appears in it');
+
+      let threw = null;
+      try { tool.params.query.required = false; } catch (e) { threw = e; }
+      a.equal(tool.params.query.required, true, 'the schema cannot be edited through the tool object');
+      a.ok(threw, 'in strict mode that edit throws');
+
+      for (const name of ['toString', 'constructor', 'hasOwnProperty']) {
+        const check = registry.validateParams('web.search', { [name]: 'x' });
+        a.equal(check.ok, false, name + ' is not a declared parameter');
+        a.equal(check.code, 'PARAM_INVALID');
+        a.ok(/unknown parameter/.test(check.reason), name + ' is refused as unknown, not as a missing one: ' + check.reason);
+      }
+      let reserved = null;
+      try {
+        registry.register({
+          action: 'odd.tool', riskLevel: 'R0',
+          params: JSON.parse('{"__proto__": {"type": "string"}}'),
+          handler: () => ({ ok: true, data: {} })
+        });
+      } catch (e) { reserved = e; }
+      a.ok(reserved && /reserved/.test(String(reserved.message)), 'a reserved name cannot be registered: ' + String(reserved && reserved.message));
+    }
   }
 ];

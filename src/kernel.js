@@ -109,7 +109,15 @@ function createAuthorityKernel(opts) {
     if (!req.action) throw new Error('grantApproval: action required');
     const level = req.riskLevel;
     if (!RISK_TABLE[level]) throw new Error('grantApproval: riskLevel must be R0..R4');
-    const kind = req.kind || RISK_TABLE[level].approval;
+    // The kind is the risk table's, not the caller's. Taking it from the caller let an R4 approval be
+    // recorded as a plain EXPLICIT one, which set needsReauth to false and skipped both the
+    // re-authentication and the policy-grant conditions that R4 exists for.
+    const tableKind = RISK_TABLE[level].approval;
+    if (req.kind && req.kind !== tableKind) {
+      incident('APPROVAL_KIND_MISMATCH', { taskId: req.taskId, action: req.action, requested: String(req.kind), required: tableKind });
+      throw new Error('APPROVAL_KIND_MISMATCH: ' + level + ' requires ' + tableKind + ', not ' + String(req.kind));
+    }
+    const kind = tableKind;
     const needsReauth = kind === 'EXPLICIT_REAUTH_GRANT';
     if (needsReauth && req.reauthenticated !== true) {
       incident('R4_REAUTH_MISSING', { taskId: req.taskId, action: req.action });
@@ -119,9 +127,18 @@ function createAuthorityKernel(opts) {
       incident('R4_POLICY_GRANT_MISSING', { taskId: req.taskId, action: req.action });
       throw new Error('R4 approval requires an explicit policy grant');
     }
-    if (needsReauth && !policyGrants.has(req.policyGrantId)) {
-      incident('R4_POLICY_GRANT_UNKNOWN', { taskId: req.taskId, policyGrantId: req.policyGrantId });
-      throw new Error('policy grant is not registered by a human');
+    let policyScope = null;
+    if (needsReauth) {
+      const checked = checkPolicyGrant(req.policyGrantId, req.action, req.taskId, req.params);
+      if (!checked.ok) {
+        incident('R4_POLICY_GRANT_REFUSED', {
+          taskId: req.taskId, action: req.action, policyGrantId: req.policyGrantId,
+          code: checked.code, reason: checked.reason || null
+        });
+        throw new Error(checked.code + ': ' + (checked.reason || 'the policy grant does not cover this operation'));
+      }
+      checked.grant.uses = (checked.grant.uses || 0) + 1;
+      policyScope = { grantId: checked.grant.id, actions: checked.grant.scope.actions, checked: true };
     }
     // An approval is for the thing the person was shown, once. The hash of those params is what
     // makes "what I approved" and "what runs" comparable, and a limit the kernel does not enforce
@@ -145,6 +162,7 @@ function createAuthorityKernel(opts) {
       channel: req.channel || 'app',
       reauthenticated: req.reauthenticated === true,
       policyGrantId: req.policyGrantId || null,
+      policyScope,
       limits,
       // Null means the caller did not say which params it is approving. The kernel then cannot
       // compare, and the approval is only bound to task, action and level.
@@ -173,16 +191,86 @@ function createAuthorityKernel(opts) {
     return { taskId: req.taskId, action: req.action, rejected: true };
   }
 
+  // A policy grant is a scope, not a permission slip. The shape is fixed and every field is checked
+  // when it is used, so "there is a grant with this id" is never on its own a reason to approve.
+  function normalisePolicyScope(scope) {
+    if (!scope || typeof scope !== 'object' || Array.isArray(scope)) {
+      throw new Error('POLICY_SCOPE_REQUIRED: a policy grant needs a scope object with an actions list');
+    }
+    const actions = Array.isArray(scope.actions) ? scope.actions.filter((a) => typeof a === 'string' && a) : [];
+    if (actions.length === 0) {
+      throw new Error('POLICY_SCOPE_REQUIRED: a policy grant must name the actions it covers; a blanket grant is not one');
+    }
+    const params = scope.params && typeof scope.params === 'object' && !Array.isArray(scope.params) ? scope.params : {};
+    for (const action of actions) {
+      const rules = params[action];
+      if (!rules || typeof rules !== 'object' || Array.isArray(rules) || Object.keys(rules).length === 0) {
+        throw new Error('POLICY_SCOPE_REQUIRED: the policy grant covers ' + action + ' and gives no parameter rules for it');
+      }
+    }
+    if (scope.expiresAt && !Number.isFinite(new Date(scope.expiresAt).getTime())) {
+      throw new Error('POLICY_SCOPE_INVALID: expiresAt must be a date');
+    }
+    if (scope.maxUses !== undefined && scope.maxUses !== null && !(Number.isInteger(scope.maxUses) && scope.maxUses > 0)) {
+      throw new Error('POLICY_SCOPE_INVALID: maxUses must be a positive integer when given');
+    }
+    return {
+      actions,
+      params,
+      taskId: scope.taskId || null,
+      expiresAt: scope.expiresAt || null,
+      maxUses: scope.maxUses === undefined ? null : scope.maxUses
+    };
+  }
+
   function registerPolicyGrant(input) {
     const req = input || {};
     requireHuman(req.authority, 'register policy grant', req);
     if (!req.id) throw new Error('registerPolicyGrant: id required');
+    const scope = normalisePolicyScope(req.scope);
     policyGrants.set(req.id, {
-      id: req.id, scope: req.scope || null, createdBy: 'user:' + userId,
-      createdAt: new Date(now()).toISOString()
+      id: req.id, scope, createdBy: 'user:' + userId,
+      createdAt: new Date(now()).toISOString(), uses: 0, revokedAt: null
     });
-    ledger.append({ type: 'policy.grant_registered', taskId: null, actor: 'user:' + userId, data: { id: req.id } });
+    ledger.append({
+      type: 'policy.grant_registered', taskId: null, actor: 'user:' + userId,
+      data: { id: req.id, scope: { actions: scope.actions, taskId: scope.taskId, expiresAt: scope.expiresAt, maxUses: scope.maxUses } }
+    });
     return policyGrants.get(req.id);
+  }
+
+  function revokePolicyGrant(input) {
+    const req = input || {};
+    requireHuman(req.authority, 'revoke a policy grant', req);
+    const grant = policyGrants.get(req.id);
+    if (!grant) throw new Error('revokePolicyGrant: unknown grant ' + req.id);
+    grant.revokedAt = new Date(now()).toISOString();
+    ledger.append({
+      type: 'policy.grant_revoked', taskId: null, actor: 'user:' + userId,
+      data: { id: grant.id, reason: req.reason || 'revoked by the owner' }
+    });
+    return { id: grant.id, revokedAt: grant.revokedAt };
+  }
+
+  // Does this grant cover this operation, right now? Owner, action, task, duration, uses and params.
+  // Every answer is recorded by the caller in the approval event, so the chain says what was checked.
+  function checkPolicyGrant(grantId, action, taskId, params) {
+    const grant = policyGrants.get(grantId);
+    if (!grant) return { ok: false, code: 'POLICY_GRANT_UNKNOWN', reason: 'the policy grant is not registered by a human' };
+    if (grant.revokedAt) return { ok: false, code: 'POLICY_GRANT_REVOKED' };
+    const scope = grant.scope;
+    if (!scope.actions.includes(action)) return { ok: false, code: 'POLICY_GRANT_OUT_OF_SCOPE', reason: 'action ' + action + ' is not in the grant' };
+    if (scope.taskId && scope.taskId !== taskId) return { ok: false, code: 'POLICY_GRANT_OUT_OF_SCOPE', reason: 'the grant is bound to task ' + scope.taskId };
+    if (scope.expiresAt && new Date(now()).getTime() >= new Date(scope.expiresAt).getTime()) {
+      return { ok: false, code: 'POLICY_GRANT_EXPIRED' };
+    }
+    if (scope.maxUses && (grant.uses || 0) >= scope.maxUses) return { ok: false, code: 'POLICY_GRANT_EXHAUSTED' };
+    if (params === undefined || params === null) {
+      return { ok: false, code: 'POLICY_GRANT_SCOPE_UNCHECKED', reason: 'the params were not supplied, so the grant scope cannot be checked' };
+    }
+    const scopeCheck = checkParamScope(scope.params[action], params);
+    if (!scopeCheck.ok) return { ok: false, code: 'POLICY_GRANT_OUT_OF_SCOPE', reason: scopeCheck.reason };
+    return { ok: true, grant };
   }
 
   function findApproval(taskId, action, riskLevel, capability, params) {
@@ -190,6 +278,9 @@ function createAuthorityKernel(opts) {
     const nowMs = new Date(now()).getTime();
     for (const approval of approvals.values()) {
       if (approval.taskId !== taskId || approval.action !== action || approval.riskLevel !== riskLevel) continue;
+      // The recorded kind has to be the kind this level requires. A weaker one is not an approval
+      // for this step, however it got into the map.
+      if (RISK_TABLE[riskLevel] && approval.kind !== RISK_TABLE[riskLevel].approval) continue;
       // Spent, expired, or for a different set of params: not an approval for this step.
       if (approval.usedAt) continue;
       if (approval.expiresAt && nowMs >= new Date(approval.expiresAt).getTime()) continue;
@@ -946,6 +1037,7 @@ function createAuthorityKernel(opts) {
     grantApproval,
     rejectApproval,
     registerPolicyGrant,
+    revokePolicyGrant,
     grantStandingGrant,
     revokeStandingGrant,
     listStandingGrants,
