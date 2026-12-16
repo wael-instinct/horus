@@ -7687,6 +7687,8 @@ function inProcess(kernel, aocs, ledger) {
     isRevoked: call('isRevoked'),
     recheckApproval: call('recheckApproval'),
     attest: call('attest'),
+    listApprovals: call('listApprovals'),
+    getCapsule: call('getCapsule'),
     revoke: call('revoke'),
     // AOCS, in the same shape over either side: a review is a question to whoever holds the chain
     // and the agent states.
@@ -7740,6 +7742,8 @@ function overSocket(client, facts) {
     isRevoked: async (capsuleId) => (await client.callOrThrow('revoked', { capsuleId })).revoked,
     recheckApproval: (ref, action, params) => client.callOrThrow('recheck-approval', { ref, action, params }),
     attest: call('attest'),
+    listApprovals: async () => (await client.callOrThrow('approvals', {})).approvals,
+    getCapsule: async (capsuleId) => (await client.callOrThrow('capsule', { capsuleId })).capsule,
     revoke: (capsuleId, input) => client.callOrThrow('revoke', Object.assign({}, input || {}, { capsuleId })),
     kernel: null
   };

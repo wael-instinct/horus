@@ -148,6 +148,7 @@ function createAuthorityServer(opts) {
       return { agentId, state: kernel.agentState(agentId), quarantined: kernel.isAgentQuarantined(agentId) };
     },
     revoked: (req) => ({ revoked: kernel.isRevoked(String(req.capsuleId || '')) }),
+    capsule: (req) => ({ capsule: kernel.getCapsule(String(req.capsuleId || '')) }),
     'agent-state': (req) => {
       const agentId = String(req.agentId || '');
       if (!agentId) throw new Error('STATE_NO_AGENT: state names an agent');

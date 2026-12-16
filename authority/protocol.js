@@ -44,6 +44,7 @@ const OPS = Object.freeze({
   'standing-coverage': { deadlineMs: 2000 },
   'set-agent-state': { deadlineMs: 5000 },
   attest: { deadlineMs: 2000 },
+  capsule: { deadlineMs: 2000 },
   review: { deadlineMs: 5000 },
   scan: { deadlineMs: 5000 },
   'kill-switch': { deadlineMs: 5000 },
