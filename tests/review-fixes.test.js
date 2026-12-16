@@ -1404,4 +1404,39 @@ module.exports = [
       a.equal(h.calls.send, 0, 'nothing was sent');
     }
   }
+,
+  {
+    // Batch 1(d): the ledger said what happened but not which rules decided it or where the evidence
+    // for the decision sits. The permit and its events now carry the policy version, the permit id
+    // and the chain rows behind it.
+    name: 'KERNEL - the permit and its ledger events name the policy version, the permit and their evidence',
+    fn: async () => {
+      const h = createHarness();
+      const steps = [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } }];
+      let gate = null;
+      try {
+        h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
+      } catch (err) { gate = err; }
+      a.ok(gate && /APPROVAL_REQUIRED/.test(String(gate.message)), 'the plan waits for the human');
+      const approval = approve(h, 't1', 'email.send', 'R3', { params: steps[0].params });
+      a.equal(approval.policyVersion, '1.0.0', 'the approval records the constitution version');
+      a.equal(approval.permitId, approval.id, 'and names itself as the permit');
+      a.ok(approval.evidence.length >= 1, 'with the assessment row behind it');
+      const assessed = h.horus.ledger.list().find((e) => e.seq === approval.evidence[0].seq);
+      a.ok(assessed, 'the evidence points at a row that exists');
+      a.equal(assessed.hash, approval.evidence[0].hash, 'and the hash matches the chain row');
+      a.equal(assessed.type, 'kernel.assessed', 'which is the assessment that classified the plan');
+
+      const capsule = h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
+      a.equal(capsule.policyVersion, '1.0.0', 'the permit carries the constitution version');
+      a.equal(capsule.permitId, capsule.id, 'and names itself');
+      a.ok(capsule.evidence.includes(approval.id), 'and points at the approval it rests on');
+      a.ok(capsule.evidence.some((ref) => /^ledger#\d+$/.test(ref)), 'and at the chain row behind it: ' + capsule.evidence.join(','));
+
+      const issued = h.horus.ledger.list().filter((e) => e.type === 'capsule.issued').pop();
+      a.equal(issued.data.permitId, capsule.id, 'the issue event names the permit');
+      a.equal(issued.data.policyVersion, '1.0.0', 'and the version');
+      a.deepStrictEqual(issued.data.evidence, capsule.evidence, 'and the same evidence the permit carries');
+    }
+  }
 ];

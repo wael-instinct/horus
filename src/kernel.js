@@ -17,6 +17,7 @@ const { canonical, sha256 } = require('./canonical');
 const { RISK_TABLE, maxRisk, validateCapsuleShape, AGENT_TRANSITIONS } = require('./contracts');
 const { checkParamScope } = require('./scope');
 const { DESTINATION_FIELDS } = require('./provenance');
+const { DEFAULT_CONSTITUTION } = require('./policy');
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
@@ -62,6 +63,10 @@ function createAuthorityKernel(opts) {
 
   const approvals = new Map();   // approvalId -> record (kernel-created only)
   const revocations = new Map(); // capsuleId -> { at, by, reason }
+  // The constitution the kernel judged under, recorded on every approval and permit so a reader of
+  // the chain can tell which rules produced the decision.
+  const POLICY_VERSION = (options && options.policyVersion) || DEFAULT_CONSTITUTION.version;
+  const assessmentRefs = new Map();
   const policyGrants = new Map();
   const agentStates = new Map();
   const issuedCapsules = new Map();
@@ -174,6 +179,10 @@ function createAuthorityKernel(opts) {
       reauthenticated: req.reauthenticated === true,
       policyGrantId: req.policyGrantId || null,
       policyScope,
+      // Batch 1(d): what a reader needs to find the rules and the evidence behind this approval.
+      policyVersion: POLICY_VERSION,
+      permitId: null, // set below, once the id exists
+      evidence: evidenceFor(req.taskId),
       limits,
       // Null means the caller did not say which params it is approving. The kernel then cannot
       // compare, and the approval is only bound to task, action and level.
@@ -186,6 +195,7 @@ function createAuthorityKernel(opts) {
       expiresAt: req.expiresAt || (limits && limits.expiresAt) || null
     };
     approvals.set(approval.id, approval);
+    approval.permitId = approval.id;
     if (approvalsStore) {
       const saved = approvalsStore.save(Object.assign({}, approval));
       if (!saved || saved.ok !== true) {
@@ -326,6 +336,13 @@ function createAuthorityKernel(opts) {
 
   // Spend one approval. With a store this is one critical section on the approvals file, so two
   // processes cannot both spend the same single-use approval.
+  // The chain rows a decision rests on: the assessment that classified the plan, when there is one.
+  // A reader can pull the row by seq and check its hash against the chain.
+  function evidenceFor(taskId) {
+    const ref = assessmentRefs.get(taskId);
+    return ref ? [ref] : [];
+  }
+
   // The gateway's check, at consumption: an approval that rests on a policy grant is only as good
   // as that grant right now. Issue-time checking alone let a capsule signed under a live grant run
   // after the owner revoked it.
@@ -915,7 +932,7 @@ function createAuthorityKernel(opts) {
       if (a.decision === 'DENY') decision = 'DENY';
       else if (a.decision === 'NEEDS_APPROVAL' && decision !== 'DENY') decision = 'NEEDS_APPROVAL';
     }
-    ledger.append({
+    const assessedEvent = ledger.append({
       type: 'kernel.assessed', taskId: req.taskId, actor: 'authority-kernel',
       data: {
         decision, riskLevel,
@@ -930,6 +947,7 @@ function createAuthorityKernel(opts) {
         }))
       }
     });
+    assessmentRefs.set(req.taskId, { seq: assessedEvent.seq, hash: assessedEvent.hash, type: 'kernel.assessed' });
     return { taskId: req.taskId, assessments, decision, riskLevel };
   }
 
@@ -1040,15 +1058,23 @@ function createAuthorityKernel(opts) {
       issuedAt,
       expiresAt,
       maxUses: Number.isInteger(req.maxUses) ? req.maxUses : req.steps.length,
-      nonce: port.randomHex(16)
+      nonce: port.randomHex(16),
+      // Batch 1(d): the permit names itself, the constitution it was issued under, and the rows that
+      // support it, so a ledger entry can point at a permit and a permit can point at its evidence.
+      policyVersion: POLICY_VERSION,
+      evidence: approvalRefs.map((ref) => ref.id).concat(evidenceFor(taskId).map((row) => 'ledger#' + row.seq))
     };
+    body.permitId = body.id;
     const capsule = Object.assign({}, body, { signature: sign(body) });
     const shapeErrors = validateCapsuleShape(capsule);
     if (shapeErrors.length > 0) throw new Error('capsule shape invalid: ' + shapeErrors.join('; '));
     issuedCapsules.set(capsule.id, capsule);
     ledger.append({
       type: 'capsule.issued', taskId, actor: 'authority-kernel',
-      data: { capsule: body, signatureHash: sha256(capsule.signature) }
+      data: {
+        capsule: body, signatureHash: sha256(capsule.signature),
+        permitId: capsule.permitId, policyVersion: capsule.policyVersion, evidence: capsule.evidence
+      }
     });
     return capsule;
   }
