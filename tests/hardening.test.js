@@ -102,7 +102,7 @@ module.exports = [
       // kernel over its own real head: the point is the key, not a made-up number.
       let mismatched = null;
       try {
-        other.agent.horus.kernel.attest({
+        other.agent.horus.authority.attest({
           what: 'run-export', head: 'deadbeef', length: 1, at: new Date().toISOString(), authority: AUTHORITY
         });
       } catch (err) { mismatched = err; }
@@ -110,13 +110,13 @@ module.exports = [
 
       // The kernel signs what it read, not what it was told: no head in, the ledger's head out.
       const otherLedger = (await other.agent.horus.ledger.verify());
-      const own = other.agent.horus.kernel.attest({ what: 'ledger-head', at: new Date().toISOString(), authority: AUTHORITY });
+      const own = other.agent.horus.authority.attest({ what: 'ledger-head', at: new Date().toISOString(), authority: AUTHORITY });
       const ownBody = JSON.parse(own.body);
       a.equal(ownBody.head, otherLedger.head, 'the signed head is the ledger head');
       a.equal(ownBody.length, otherLedger.length, 'and the signed length is the ledger length');
 
       const otherHead = (await other.agent.horus.ledger.verify());
-      const forged = other.agent.horus.kernel.attest({
+      const forged = other.agent.horus.authority.attest({
         what: 'run-export',
         head: otherHead.head,
         length: otherHead.length,
@@ -247,7 +247,7 @@ module.exports = [
       await h.agent.run({ request: REQUEST, lang: 'en', authority: AUTHORITY });
       const chain = h.agent.horus.ledger.verifyChain();
       const clock = h.agent.clockGuard.check();
-      const attestation = h.agent.horus.kernel.attest({
+      const attestation = h.agent.horus.authority.attest({
         what: 'ledger-anchor',
         head: chain.head,
         length: chain.length,

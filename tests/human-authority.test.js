@@ -93,7 +93,7 @@ module.exports = [
         userId: 'user-wael', taskId: 'task-1', action: 'email.send', riskLevel: 'R3',
         params: SEND, policyVersion: agent.horus.kernel.policyVersion
       });
-      const record = agent.horus.kernel.grantApproval({
+      const record = agent.horus.authority.grantApproval({
         taskId: 'task-1', action: 'email.send', riskLevel: 'R3', params: SEND,
         statement: Object.assign({}, first.statement, { signature: first.signature })
       });
@@ -203,7 +203,7 @@ authorityFactory: (registry, keys) => require('../src/local-authority').createLo
       a.equal(run.status, 'COMPLETED', 'the task completed: ' + run.status);
       const granted = (await agent.horus.ledger.list()).filter((e) => e.type === 'approval.granted');
       a.equal(granted.length, 1, 'one approval');
-      const record = agent.horus.kernel.listApprovals()[0];
+      const record = agent.horus.authority.listApprovals()[0];
       a.equal(record.signedBy.kind, 'human-key', 'signed by the human key');
       a.equal(record.signedBy.fingerprint, humanKey.fingerprintOf(humanKey.readHumanPublicPem(path.join(dir, 'state'))), 'and it names the enrolled key');
       a.ok(record.statement.statementHash, 'the statement hash is on record');

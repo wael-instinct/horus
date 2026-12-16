@@ -146,7 +146,7 @@ module.exports = [
       const capsuleIds = new Set(executed.map((e) => e.data.capsuleId));
       a.ok(capsuleIds.size >= 1, 'each call names the capsule that allowed it');
       for (const id of capsuleIds) {
-        a.ok(h.agent.horus.kernel.getCapsule(id), 'the capsule was issued by the kernel, not invented: ' + id);
+        a.ok(h.agent.horus.authority.getCapsule(id), 'the capsule was issued by the kernel, not invented: ' + id);
       }
     }
   },
