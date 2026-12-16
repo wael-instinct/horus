@@ -68,13 +68,12 @@ function ensureAuthority(opts) {
     try { recorded = JSON.parse(fs.readFileSync(pidPath, 'utf8')); } catch (err) { recorded = null; }
     const alive = recorded && pidAlive(recorded.pid);
     if (!alive || !fs.existsSync(socketPath)) {
-      // Dead process, or a live pid with no socket: either way nothing is serving this path, and the
-      // pid file is only a hint. The socket file is NOT removed here. Two processes starting at once
-      // both read this pid file, and one of them reading it a moment before the winner rewrites it
-      // would delete a socket that is already serving - which leaves a live authority nobody can
-      // reach, the worst of the three outcomes. The daemon binds a private path and renames it onto
-      // this one, so a leftover file is replaced atomically and never has to be cleared first.
+      // Dead process, or a live pid with no socket: either way nothing is serving this path.
       try { fs.unlinkSync(pidPath); } catch (err) { /* already gone */ }
+      // The socket goes only when the pid file names a process that is gone. That check is what keeps
+      // this to the corpse case: a starter that deleted the socket of a live authority would leave it
+      // serving a path nobody can reach, which is worse than either failure it is meant to fix.
+      if (!alive) { try { fs.unlinkSync(socketPath); } catch (err) { /* already gone */ } }
     }
   }
   let child = null;
