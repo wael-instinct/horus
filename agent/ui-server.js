@@ -156,8 +156,9 @@ function createUiServer(opts) {
       const data = row && row.outcome && row.outcome.result && row.outcome.result.data;
       if (!data || typeof data !== 'object') continue;
       const parts = [];
+      // The tool's own words for what it did, then where the artifact went. A flag like sent:false is
+      // already said in the note, and a person reading this does not need it twice in machine syntax.
       if (typeof data.note === 'string' && data.note) parts.push(data.note);
-      if (data.sent === false) parts.push('sent: false');
       if (data.path) parts.push(String(data.path));
       if (parts.length > 0) detail.set(row.action, parts.join(' · '));
     }
