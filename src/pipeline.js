@@ -35,7 +35,8 @@ function createHorus(opts) {
   const kernel = createAuthorityKernel({
     ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys,
     grantsStore: options.grantsStore || null,
-    approvalsStore: options.approvalsStore || null
+    approvalsStore: options.approvalsStore || null,
+    stateTransaction: options.stateTransaction || null
   });
   const verification = options.verification || createVerificationEngine({ now });
   const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });

@@ -263,7 +263,7 @@ const { createMailer } = require('agent/mailer.js');
 const { createModelClient } = require('agent/model.js');
 const { createQueue } = require('agent/queue.js');
 const { createScriptedPlanner, createModelPlanner } = require('agent/planner.js');
-const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, rotateLedger } = require('agent/persistence.js');
+const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createStateTransaction, rotateLedger } = require('agent/persistence.js');
 const { createClockGuard } = require('agent/clock.js');
 const { loadOrCreateKernelKeys } = require('agent/keys-store.js');
 const { createAnchor, checkAnchor } = require('agent/anchor.js');
@@ -318,8 +318,15 @@ function createAgent(opts) {
   const approvalsStore = options.approvalsStore || (state
     ? createApprovalStore({ file: state.approvals, lock: state.stateLock, now: options.now })
     : null);
+  // One transaction for the two files a plan spends from: the approvals and the grants. It takes the
+  // grants lock, which is the stricter of the two and already carries the stale-lock rules, so a plan
+  // that spends an approval and a grant does both inside one critical section, and an ordinary grant
+  // write cannot interleave with it.
+  const stateTransaction = options.stateTransaction || (state
+    ? createStateTransaction({ lockFile: state.grants + '.lock' })
+    : null);
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
-  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore, keys: kernelKeys });
+  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore, stateTransaction, keys: kernelKeys });
   const queue = options.queue || createQueue({
     file: storage.resolve(workspace, 'queue.json'),
     lock: storage.resolve(workspace, 'queue.lock'),
@@ -1903,10 +1910,13 @@ function createHorus(opts) {
   const kernel = createAuthorityKernel({
     ledger, registry, policy, risk, userId, now, ttlMs: options.capsuleTtlMs, keys: options.keys,
     grantsStore: options.grantsStore || null,
-    approvalsStore: options.approvalsStore || null
+    approvalsStore: options.approvalsStore || null,
+    stateTransaction: options.stateTransaction || null
   });
   const verification = options.verification || createVerificationEngine({ now });
   const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });
+  // The one handoff: after this the registry can no longer produce a ticket, and the gateway can.
+  if (registry && typeof registry.bindGateway === 'function') registry.bindGateway(gateway);
   const orchestrator = createOrchestrator({ gateway, ledger });
   const aocs = createAocs({ ledger, kernel, now });
   const memory = createMemoryService({ now });
@@ -3716,11 +3726,29 @@ function createApprovalStore(opts) {
   }
 
   function consume(requirement) {
+    // lockHeld: the caller already holds the state lock and is spending the approvals and the grants
+    // in one critical section. Taking it again here would deadlock against itself.
+    if (requirement && requirement.lockHeld === true) {
+      try {
+        return consumeBody(load(), requirement, null);
+      } catch (err) {
+        return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+      }
+    }
     if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
     let result;
     try {
       result = lock.withExclusive((guard) => {
         const current = load();
+        return consumeBody(current, requirement, guard);
+      });
+    } catch (err) {
+      return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  function consumeBody(current, requirement, guard) {
         const nowMs = new Date(requirement.now).getTime();
         const approval = current.find((row) => row && row.id === requirement.id);
         if (!approval) return { ok: false, code: 'APPROVAL_UNKNOWN' };
@@ -3734,14 +3762,16 @@ function createApprovalStore(opts) {
         }
         state.write({ version: 1, approvals: current });
         return { ok: true, approval };
-      });
-    } catch (err) {
-      return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
-    }
-    return result;
   }
 
-  return { file: state.file, load, save, peek, consume, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
+  // Used by the state transaction to put the file back the way it was, under the lock it already
+  // holds. Nothing else may call this: an ordinary write goes through save() or consume().
+  function writeUnderLock(rows) {
+    state.write({ version: 1, approvals: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, save, peek, consume, writeUnderLock, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
 }
 
 function createGrantStore(opts) {
@@ -3816,7 +3846,20 @@ function createGrantStore(opts) {
 
   // The one place capacity is spent. The mutator gets the grants as they are on disk right now and
   // returns { ok: true, grants, grant } to write, or { ok: false, code } to leave the file alone.
-  function spend(mutator) {
+  function spend(mutator, opts) {
+    const spendOptions = opts || {};
+    // lockHeld: the caller holds the state lock for a transaction that also spends an approval.
+    if (spendOptions.lockHeld === true) {
+      try {
+        const onFile = load();
+        const decision = mutator(onFile);
+        if (!decision || decision.ok !== true) return decision || { ok: false, code: 'SPEND_FAILED' };
+        state.write({ version: 1, savedAt: new Date().toISOString(), grants: decision.grants });
+        return Object.assign({ lockMode: 'held', lockFile: lockFile }, decision);
+      } catch (err) {
+        return { ok: false, code: 'GRANTS_UNREADABLE', reason: String(err && err.message ? err.message : err), lockMode: 'held', lockFile: lockFile };
+      }
+    }
     if (lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock', lockMode: 'none' };
     let result;
     try {
@@ -3836,11 +3879,42 @@ function createGrantStore(opts) {
     return Object.assign({ lockMode: lockSupport, lockFile: lockFile }, result);
   }
 
-  return { file: state.file, load, saveAll, spend, lockFile, lockSupport };
+  // Used by the state transaction to put the file back the way it was, under the lock it holds.
+  function writeUnderLock(rows) {
+    state.write({ version: 1, savedAt: new Date().toISOString(), grants: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, saveAll, spend, writeUnderLock, lockFile, lockSupport };
+}
+
+// One lock, two files. The approvals and the grants are separate files with separate locks, so a plan
+// that spends an approval and then fails to spend a grant used to leave the approval spent. This
+// holds one lock across both, and the caller rolls both files back if a step fails.
+function createStateTransaction(opts) {
+  const options = opts || {};
+  const lock = createExclusiveLock({
+    lockFile: options.lockFile,
+    what: options.what || 'the state transaction',
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs,
+    onBeforeBreak: options.onBeforeBreak
+  });
+  function run(fn) {
+    if (lock.lockSupport === 'none') {
+      const err = new Error('TRANSACTION_LOCK_UNAVAILABLE: this runtime has no exclusive lock, so two files cannot be spent as one');
+      err.code = 'TRANSACTION_LOCK_UNAVAILABLE';
+      throw err;
+    }
+    return lock.withExclusive(() => fn());
+  }
+  return { run, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
 }
 
 module.exports = {
-  rotateLedger, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };
+  rotateLedger,
+  createStateTransaction, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };
 
   });
   define("agent/clock.js", function (module, exports, require) {
@@ -5906,13 +5980,35 @@ function createToolRegistry() {
     return handler(params === undefined ? {} : params);
   }
 
-  // The gateway's half, taken at construction. It mints the token it presents; the symbol stays in
-  // this closure, so holding a minter does not let a caller read or forge the brand.
+  // ---- the gateway handoff -------------------------------------------------
+  // The brand lives in this closure and nothing on the returned object mints a working ticket. The
+  // gateway is bound once, through bindGateway, which hands the minter to that one object and then
+  // closes this door: ticketMinter() answers null from then on.
+  //
+  // What this does and does not prove: after binding, no public route on the registry produces a
+  // ticket execute() accepts, so running a tool without the gateway means reaching into module
+  // internals or being the composition root that built the registry. It is not a process boundary -
+  // the gateway and the tools are in the same process, and code that can construct its own registry
+  // can construct its own gateway. Real isolation is a separate decision.
+  let mint = () => Object.freeze({ token: TICKET });
+  let bound = false;
+
   function ticketMinter() {
-    return () => Object.freeze({ token: TICKET });
+    // One-shot, and only before the handoff. A captured reference keeps working for the gateway that
+    // already holds it; nothing new can be obtained here.
+    return bound ? null : mint;
   }
 
-  return { register, seal, isSealed, has, get, list, validateParams, execute, ticketMinter };
+  function bindGateway(gateway) {
+    if (!gateway || typeof gateway.attachTicketMinter !== 'function') {
+      throw new Error('bindGateway: that is not an execution gateway');
+    }
+    gateway.attachTicketMinter(mint);
+    bound = true;
+    return { ok: true, bound: true };
+  }
+
+  return { register, seal, isSealed, has, get, list, validateParams, execute, ticketMinter, bindGateway };
 }
 
 module.exports = { createToolRegistry };
@@ -6178,6 +6274,9 @@ function createAuthorityKernel(opts) {
   const POLICY_VERSION = (options && options.policyVersion) || DEFAULT_CONSTITUTION.version;
   const assessmentRefs = new Map();
   const policyGrants = new Map();
+  // When the host has a state transaction, the commit phase spends the approvals file and the grants
+  // file under one lock and rolls both back on failure. Without one, the old behaviour stands.
+  const stateTransaction = (options && options.stateTransaction) || null;
   const agentStates = new Map();
   const issuedCapsules = new Map();
   // v0.2 - standing grants: a narrow pre-authorization for one named task, with conditions,
@@ -6467,9 +6566,43 @@ function createAuthorityKernel(opts) {
     return { ok: true };
   }
 
-  function consumeApproval(id) {
+  // The two files as they were, so a failed commit can put both back. Only meaningful under the
+  // transaction lock: outside it another process could have spent in between.
+  function snapshotSpendState() {
+    const before = { approvals: null, grants: null };
+    try { if (approvalsStore) before.approvals = approvalsStore.load(); } catch (err) { before.approvals = null; }
+    try { if (grantsStore) before.grants = grantsStore.load(); } catch (err) { before.grants = null; }
+    return before;
+  }
+
+  function restoreSpendState(before, cause) {
+    if (!before) return;
+    let restored = false;
+    if (before.approvals && approvalsStore && typeof approvalsStore.writeUnderLock === 'function') {
+      approvalsStore.writeUnderLock(before.approvals);
+      approvals.clear();
+      for (const row of before.approvals) if (row && row.id) approvals.set(row.id, row);
+      restored = true;
+    }
+    if (before.grants && grantsStore && typeof grantsStore.writeUnderLock === 'function') {
+      grantsStore.writeUnderLock(before.grants);
+      standingGrants.clear();
+      for (const row of before.grants) if (row && row.id) standingGrants.set(row.id, row);
+      standingUses.clear();
+      restored = true;
+    }
+    if (restored) {
+      ledger.append({
+        type: 'kernel.spend_rolled_back', taskId: null, actor: 'authority-kernel',
+        data: { reason: String(cause && cause.message ? cause.message : cause).slice(0, 300) }
+      });
+    }
+  }
+
+  function consumeApproval(id, opts) {
+    const held = opts && opts.lockHeld === true;
     if (approvalsStore) {
-      const spent = approvalsStore.consume({ id, now: now() });
+      const spent = approvalsStore.consume({ id, now: now(), lockHeld: held });
       if (spent.ok !== true) return { ok: false, code: spent.code || 'APPROVAL_SPENT' };
       const local = approvals.get(id);
       if (local) {
@@ -6488,7 +6621,7 @@ function createAuthorityKernel(opts) {
   }
 
   // The standing-grant path: it spends capacity, so it is only reached in the commit phase.
-  function findStandingApproval(taskId, action, riskLevel, capability, params) {
+  function findStandingApproval(taskId, action, riskLevel, capability, params, opts) {
     const paramsHash = params === undefined ? null : sha256(canonical(params));
     if (!capability) return null;
     // The cached standing approval is per task, action and params. A second step with the same
@@ -6498,7 +6631,7 @@ function createAuthorityKernel(opts) {
     const usedAt = new Date(now()).toISOString();
     // Check, spend and write are one critical section. The check runs on the grants file as it is
     // right now, inside the lock, so two processes cannot both find the same use free.
-    const spent = spendOne(capability, action, riskLevel, params, usedAt, taskId);
+    const spent = spendOne(capability, action, riskLevel, params, usedAt, taskId, opts);
     if (!spent.ok) {
       // Not covering the step is the ordinary answer: it needs the human. Anything else means the
       // capacity could not be spent safely, so it was not spent, and that is recorded.
@@ -6565,7 +6698,8 @@ function createAuthorityKernel(opts) {
 
   // One spend. With a grants file this is the store's critical section; without one the grant set
   // belongs to this process alone and the check below is the whole story.
-  function spendOne(capability, action, riskLevel, params, usedAt, taskId) {
+  function spendOne(capability, action, riskLevel, params, usedAt, taskId, opts) {
+    const held = opts && opts.lockHeld === true;
     const nowMs = new Date(now()).getTime();
     const today = dayKey(now());
     const covers = (grant) => grantCovers(grant, capability, action, riskLevel, params, nowMs, today);
@@ -6586,7 +6720,7 @@ function createAuthorityKernel(opts) {
       fresh.uses = Array.isArray(fresh.uses) ? fresh.uses : [];
       fresh.uses.push(usedAt);
       return { ok: true, grants: onFile, grant: fresh };
-    });
+    }, { lockHeld: held });
     if (!outcome || outcome.ok !== true) return outcome || { ok: false, code: 'SPEND_FAILED' };
     // Keep this process's view in step with the file, so the read-only views do not lag behind.
     const memory = standingGrants.get(outcome.grant.id);
@@ -7110,83 +7244,99 @@ function createAuthorityKernel(opts) {
       err.assessments = plan.assessments;
       throw err;
     }
-    for (const item of ready) {
-      const a = item.assessment;
-      if (item.approval) {
-        const spent = consumeApproval(item.approval.id);
-        if (spent.ok !== true) {
-          // Another process spent it between the precheck and here, or it expired in between.
-          incident('APPROVAL_CONSUME_REFUSED', { taskId, action: a.action, approvalId: item.approval.id, code: spent.code });
-          ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
-          const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
+    // Batch 1(c): the approvals file and the grants file are spent inside one lock, and if a step
+    // fails after an earlier step already spent, both files are put back as they were. Without this a
+    // plan that spends an approval and then cannot spend its grant leaves the approval spent.
+    const commitAndIssue = () => {
+      for (const item of ready) {
+        const a = item.assessment;
+        if (item.approval) {
+          const spent = consumeApproval(item.approval.id, { lockHeld: Boolean(stateTransaction) });
+          if (spent.ok !== true) {
+            // Another process spent it between the precheck and here, or it expired in between.
+            incident('APPROVAL_CONSUME_REFUSED', { taskId, action: a.action, approvalId: item.approval.id, code: spent.code });
+            ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
+            const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
+            err.code = 'APPROVAL_REQUIRED';
+            err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
+            err.assessments = plan.assessments;
+            throw err;
+          }
+          approvalRefs.push({
+            id: spent.approval.id, action: spent.approval.action, riskLevel: spent.approval.riskLevel,
+            kind: spent.approval.kind, approvedBy: spent.approval.approvedBy,
+            // Carried so the gateway can re-check the grant at the moment of the effect. An R4
+            // approval rests on a policy grant, and a grant revoked or exhausted after the capsule
+            // was signed used to leave the capsule runnable.
+            taskId: spent.approval.taskId, policyGrantId: spent.approval.policyGrantId || null
+          });
+          continue;
+        }
+        const standing = findStandingApproval(taskId, a.action, a.riskLevel, req.capability, a.params, { lockHeld: Boolean(stateTransaction) });
+        if (!standing) {
+          const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
           err.code = 'APPROVAL_REQUIRED';
-          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
+          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
           err.assessments = plan.assessments;
           throw err;
         }
-        approvalRefs.push({
-          id: spent.approval.id, action: spent.approval.action, riskLevel: spent.approval.riskLevel,
-          kind: spent.approval.kind, approvedBy: spent.approval.approvedBy,
-          // Carried so the gateway can re-check the grant at the moment of the effect. An R4
-          // approval rests on a policy grant, and a grant revoked or exhausted after the capsule
-          // was signed used to leave the capsule runnable.
-          taskId: spent.approval.taskId, policyGrantId: spent.approval.policyGrantId || null
-        });
-        continue;
+        approvalRefs.push({ id: standing.id, action: standing.action, riskLevel: standing.riskLevel, kind: standing.kind, approvedBy: standing.approvedBy });
       }
-      const standing = findStandingApproval(taskId, a.action, a.riskLevel, req.capability, a.params);
-      if (!standing) {
-        const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
-        err.code = 'APPROVAL_REQUIRED';
-        err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
-        err.assessments = plan.assessments;
+
+      const allowedActions = Array.from(new Set(req.steps.map((s) => s.action)));
+      const issuedAt = new Date(now()).toISOString();
+      const expiresAt = new Date(new Date(now()).getTime() + (req.ttlMs || ttlMs)).toISOString();
+      // The capsule's riskLevel is the highest step in the plan, which is what the gate needs. The
+      // verification level is per step, from that step's own table row, so an R1 write next to an R3
+      // send is verified as a write (V2) instead of inheriting the send's security review (V4).
+      const actionLevels = {};
+      for (const row of plan.assessments) {
+        if (row && row.action) actionLevels[row.action] = row.riskLevel;
+      }
+      const body = {
+        id: 'cap-' + port.randomHex(9),
+        taskId,
+        agentId: req.agentId,
+        userId,
+        allowedActions,
+        scope: req.scope || deriveScope(req.steps),
+        riskLevel: plan.riskLevel,
+        actionLevels,
+        approvals: approvalRefs,
+        issuedAt,
+        expiresAt,
+        maxUses: Number.isInteger(req.maxUses) ? req.maxUses : req.steps.length,
+        nonce: port.randomHex(16),
+        // Batch 1(d): the permit names itself, the constitution it was issued under, and the rows that
+        // support it, so a ledger entry can point at a permit and a permit can point at its evidence.
+        policyVersion: POLICY_VERSION,
+        evidence: approvalRefs.map((ref) => ref.id).concat(evidenceFor(taskId).map((row) => 'ledger#' + row.seq))
+      };
+      body.permitId = body.id;
+      const capsule = Object.assign({}, body, { signature: sign(body) });
+      const shapeErrors = validateCapsuleShape(capsule);
+      if (shapeErrors.length > 0) throw new Error('capsule shape invalid: ' + shapeErrors.join('; '));
+      issuedCapsules.set(capsule.id, capsule);
+      ledger.append({
+        type: 'capsule.issued', taskId, actor: 'authority-kernel',
+        data: {
+          capsule: body, signatureHash: sha256(capsule.signature),
+          permitId: capsule.permitId, policyVersion: capsule.policyVersion, evidence: capsule.evidence
+        }
+      });
+      return capsule;
+    };
+
+    if (!stateTransaction) return commitAndIssue();
+    return stateTransaction.run(() => {
+      const before = snapshotSpendState();
+      try {
+        return commitAndIssue();
+      } catch (err) {
+        restoreSpendState(before, err);
         throw err;
       }
-      approvalRefs.push({ id: standing.id, action: standing.action, riskLevel: standing.riskLevel, kind: standing.kind, approvedBy: standing.approvedBy });
-    }
-
-    const allowedActions = Array.from(new Set(req.steps.map((s) => s.action)));
-    const issuedAt = new Date(now()).toISOString();
-    const expiresAt = new Date(new Date(now()).getTime() + (req.ttlMs || ttlMs)).toISOString();
-    // The capsule's riskLevel is the highest step in the plan, which is what the gate needs. The
-    // verification level is per step, from that step's own table row, so an R1 write next to an R3
-    // send is verified as a write (V2) instead of inheriting the send's security review (V4).
-    const actionLevels = {};
-    for (const row of plan.assessments) {
-      if (row && row.action) actionLevels[row.action] = row.riskLevel;
-    }
-    const body = {
-      id: 'cap-' + port.randomHex(9),
-      taskId,
-      agentId: req.agentId,
-      userId,
-      allowedActions,
-      scope: req.scope || deriveScope(req.steps),
-      riskLevel: plan.riskLevel,
-      actionLevels,
-      approvals: approvalRefs,
-      issuedAt,
-      expiresAt,
-      maxUses: Number.isInteger(req.maxUses) ? req.maxUses : req.steps.length,
-      nonce: port.randomHex(16),
-      // Batch 1(d): the permit names itself, the constitution it was issued under, and the rows that
-      // support it, so a ledger entry can point at a permit and a permit can point at its evidence.
-      policyVersion: POLICY_VERSION,
-      evidence: approvalRefs.map((ref) => ref.id).concat(evidenceFor(taskId).map((row) => 'ledger#' + row.seq))
-    };
-    body.permitId = body.id;
-    const capsule = Object.assign({}, body, { signature: sign(body) });
-    const shapeErrors = validateCapsuleShape(capsule);
-    if (shapeErrors.length > 0) throw new Error('capsule shape invalid: ' + shapeErrors.join('; '));
-    issuedCapsules.set(capsule.id, capsule);
-    ledger.append({
-      type: 'capsule.issued', taskId, actor: 'authority-kernel',
-      data: {
-        capsule: body, signatureHash: sha256(capsule.signature),
-        permitId: capsule.permitId, policyVersion: capsule.policyVersion, evidence: capsule.evidence
-      }
     });
-    return capsule;
   }
 
   function revoke(capsuleId, input) {
@@ -7477,7 +7627,9 @@ function createExecutionGateway(opts) {
   const registry = options.registry;
   // Fail closed: no minter means the gateway cannot present a valid ticket, and every execute is
   // refused at the registry rather than running without one.
-  const mintTicket = registry && typeof registry.ticketMinter === 'function' ? registry.ticketMinter() : null;
+  // The registry hands the minter over with bindGateway, once, at construction. Until that happens
+  // this gateway cannot present a ticket, so every execute is refused rather than running unguarded.
+  let mintTicket = null;
   const kernel = options.kernel;                 // used ONLY for publicKey + live isRevoked / isAgentQuarantined
   const kernelPublicKey = options.kernelPublicKey || (kernel && kernel.publicKey);
   const ledger = options.ledger;
@@ -7902,8 +8054,17 @@ function createExecutionGateway(opts) {
     return outcome;
   }
 
+  // Called by the registry's bindGateway. Not a public way to get a ticket: it only stores what it is
+  // given, and what it is given comes from the registry's closure.
+  function attachTicketMinter(fn) {
+    if (typeof fn !== 'function') throw new Error('attachTicketMinter: a mint function is required');
+    mintTicket = fn;
+    return { ok: true };
+  }
+
   return {
     execute,
+    attachTicketMinter,
     recoveredFromLedger: recovered,
     idempotencyKeys: () => Array.from(idempotency.keys()),
     // Read-only view, for tests and for the UI: how many capsule nonces this gateway remembers.

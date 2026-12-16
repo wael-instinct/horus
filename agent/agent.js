@@ -18,7 +18,7 @@ const { createMailer } = require('./mailer');
 const { createModelClient } = require('./model');
 const { createQueue } = require('./queue');
 const { createScriptedPlanner, createModelPlanner } = require('./planner');
-const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, rotateLedger } = require('./persistence');
+const { statePaths, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createStateTransaction, rotateLedger } = require('./persistence');
 const { createClockGuard } = require('./clock');
 const { loadOrCreateKernelKeys } = require('./keys-store');
 const { createAnchor, checkAnchor } = require('./anchor');
@@ -73,8 +73,15 @@ function createAgent(opts) {
   const approvalsStore = options.approvalsStore || (state
     ? createApprovalStore({ file: state.approvals, lock: state.stateLock, now: options.now })
     : null);
+  // One transaction for the two files a plan spends from: the approvals and the grants. It takes the
+  // grants lock, which is the stricter of the two and already carries the stale-lock rules, so a plan
+  // that spends an approval and a grant does both inside one critical section, and an ordinary grant
+  // write cannot interleave with it.
+  const stateTransaction = options.stateTransaction || (state
+    ? createStateTransaction({ lockFile: state.grants + '.lock' })
+    : null);
   const kernelKeys = options.keys || (state ? loadOrCreateKernelKeys({ dir: state.dir }) : undefined);
-  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore, keys: kernelKeys });
+  const horus = options.horus || createHorus({ userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore, stateTransaction, keys: kernelKeys });
   const queue = options.queue || createQueue({
     file: storage.resolve(workspace, 'queue.json'),
     lock: storage.resolve(workspace, 'queue.lock'),

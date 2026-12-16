@@ -1506,4 +1506,87 @@ module.exports = [
       a.ok(second && /not an execution gateway/.test(String(second.message)), 'binding something that is not a gateway is refused');
     }
   }
+,
+  {
+    // Batch 1(c): the approvals file and the grants file each had their own lock, so a plan that spent
+    // an approval on its first step and then could not spend its grant on the second left the approval
+    // spent and the work undone. The commit phase now runs inside one transaction over both files and
+    // puts both back if a step fails.
+    name: 'KERNEL - a plan that cannot spend its grant leaves the approval it already spent unspent',
+    fn: async () => {
+      const { createAgent } = require('../agent/agent');
+      const { createApprovalStore } = require('../agent/persistence');
+      const dir = tempWorkspace('c-tx');
+      const grantsFile = path.join(dir, 'state', 'grants.json');
+      // A grants store that saves normally and refuses every spend, the way a lock it cannot get does.
+      const rows = [];
+      const grantsStore = {
+        file: grantsFile,
+        lockFile: grantsFile + '.lock',
+        lockSupport: 'process',
+        load: () => rows.map((row) => JSON.parse(JSON.stringify(row))),
+        saveAll: (next) => { rows.length = 0; (next || []).forEach((row) => rows.push(JSON.parse(JSON.stringify(row)))); return { ok: true, grants: rows.slice() }; },
+        spend: () => ({ ok: false, code: 'LOCK_TIMEOUT', reason: 'another process holds the grants lock' }),
+        writeUnderLock: (next) => { rows.length = 0; (next || []).forEach((row) => rows.push(JSON.parse(JSON.stringify(row)))); return { ok: true }; }
+      };
+      const agent = createAgent({
+        userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
+        approval: { ask: async () => true }, grantsStore
+      });
+      const kernel = agent.horus.kernel;
+      const sendParams = { to: 'a@b.c', subject: 's', body: 'b' };
+      const grantParams = { to: 'c@d.e', subject: 's2', body: 'b2' };
+      kernel.grantStandingGrant({
+        id: 'g-send', capability: 'cap-tx', actions: ['email.send'],
+        params: { 'email.send': { to: { allow: ['c@d.e'] }, subject: { any: true }, body: { any: true } } },
+        budget: { maxUses: 5 }, expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
+        authority: { kind: 'human', userId: 'user-wael' }
+      });
+      const approval = kernel.grantApproval({
+        taskId: 'task-tx', action: 'email.send', riskLevel: 'R3', params: sendParams,
+        authority: { kind: 'human', userId: 'user-wael' }
+      });
+      a.equal(approval.uses || 0, 0, 'the approval starts unspent');
+
+      let refused = null;
+      try {
+        kernel.authorize({
+          taskId: 'task-tx', agentId: 'agent-1',
+          capability: 'cap-tx',
+          steps: [
+            { action: 'email.send', params: sendParams },
+            { action: 'email.send', params: grantParams }
+          ],
+          authority: { kind: 'human', userId: 'user-wael' },
+          provenance: traceOf([{ action: 'email.send' }, { action: 'email.send' }])
+        });
+      } catch (err) { refused = err; }
+      a.ok(refused && /APPROVAL_REQUIRED/.test(String(refused.message)), 'the plan is refused: ' + String(refused && refused.message));
+
+      const onRecord = kernel.listApprovals().find((row) => row.id === approval.id);
+      a.equal(onRecord.uses || 0, 0, 'the approval is not left spent');
+      a.equal(onRecord.usedAt || null, null, 'nor marked used');
+      const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'state', 'approvals.json'), 'utf8')).approvals.find((row) => row.id === approval.id);
+      a.equal(onDisk.uses || 0, 0, 'and the file says the same');
+      a.ok(agent.horus.ledger.list().some((e) => e.type === 'kernel.spend_rolled_back'), 'the rollback is in the chain');
+
+      // And the approval is still usable afterwards: the failed plan cost it nothing.
+      grantsStore.spend = (mutator) => {
+        const decision = mutator(rows.slice());
+        if (!decision || decision.ok !== true) return decision || { ok: false, code: 'SPEND_FAILED' };
+        rows.length = 0; decision.grants.forEach((row) => rows.push(row));
+        return Object.assign({ ok: true }, decision);
+      };
+      const capsule = kernel.authorize({
+        taskId: 'task-tx', agentId: 'agent-1', capability: 'cap-tx',
+        steps: [
+          { action: 'email.send', params: sendParams },
+          { action: 'email.send', params: grantParams }
+        ],
+        authority: { kind: 'human', userId: 'user-wael' },
+        provenance: traceOf([{ action: 'email.send' }, { action: 'email.send' }])
+      });
+      a.ok(capsule && capsule.id, 'the same approval authorizes the plan once the grant can be spent');
+    }
+  }
 ];
