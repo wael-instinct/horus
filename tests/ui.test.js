@@ -268,6 +268,48 @@ module.exports = [
     }
   },
   {
+    // The page exists to show a person exactly what they are approving. A JSON dump inside a
+    // mixed-direction page is scrambled by the bidi algorithm - a key name and an Arabic value end
+    // up in one run - so the parameters are a list, one value per line, each with its own direction.
+    name: 'UI - the parameters are a list with their own direction, never a JSON dump',
+    fn: async () => {
+      const ws = rig();
+      const ui = createUiServer({ workspace: ws });
+      const listening = await ui.listen('127.0.0.1');
+      const base = 'http://127.0.0.1:' + listening.port;
+      try {
+        const page = await request(base + '/?t=' + ui.token);
+        a.ok(/renderParams/.test(page.body), 'the page has a parameter renderer');
+        a.ok(!/JSON\.stringify\(step\.params/.test(page.body), 'it no longer dumps the parameters as JSON');
+        a.ok(/unicode-bidi:\s*plaintext/.test(page.body), 'each value keeps its own direction');
+        a.ok(/setAttribute\('dir', 'auto'\)/.test(page.body), 'and each value carries dir="auto"');
+        a.ok(/-webkit-line-clamp/.test(page.body), 'a long value is clamped');
+        a.ok(/paramsHash/.test(page.body), 'the hash the approval is bound to is shown under the list');
+        a.ok(/status: \{ pending:/.test(page.body), 'the status is a word, not a raw code');
+        a.ok(/مستنية قرارك/.test(page.body), 'and it is in Arabic on the Arabic page too');
+
+        // The queue route computes the hash the kernel signs over, so the page can show it.
+        const queueFile = path.join(ws, 'queue.json');
+        const params = { to: 'demo@example.com', subject: 'ملخص', body: 'نص عربي طويل' };
+        fs.writeFileSync(queueFile, JSON.stringify({
+          items: [{
+            id: 'q-test1', capability: 'morning-summary', status: 'pending', request: 'r',
+            createdAt: '2026-12-16T19:05:00.000Z',
+            steps: [{ action: 'email.send', riskLevel: 'R3', approvalKind: 'EXPLICIT', params }]
+          }]
+        }));
+        const out = await request(base + '/api/queue', { headers: { 'x-horus-token': ui.token } });
+        a.equal(out.json.items.length, 1, 'the item is read back');
+        const expected = require('../src/canonical');
+        a.equal(out.json.items[0].steps[0].paramsHash,
+          expected.sha256(expected.canonical(params)),
+          'the hash is the one the kernel will compare, computed with the same canonical form');
+      } finally {
+        await ui.close();
+      }
+    }
+  },
+  {
     name: 'UI - the server holds no tool handler and no route that clears the chain',
     fn: async () => {
       const source = fs.readFileSync(path.join(ROOT, 'agent', 'ui-server.js'), 'utf8');

@@ -35,6 +35,28 @@
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
   .dim { color: var(--dim); }
   .params { background: rgba(127,127,127,.10); border-radius: 10px; padding: 10px; margin: 10px 0; overflow-wrap: anywhere; }
+  /* One row per parameter: a label, then the value on its own line. A JSON dump inside a mixed
+     direction page scrambles under the bidi algorithm - a key name and an Arabic value end up in
+     the same run - so nothing here is ever a dump. */
+  .plist { margin: 10px 0 0; padding: 0; }
+  .prow { padding: 8px 0; border-top: 1px solid var(--line); }
+  .prow dt { font-size: 12px; color: var(--dim); unicode-bidi: plaintext; }
+  /* The value block keeps the page's direction, so it starts where the label starts - right on the
+     Arabic page - and the value inside it carries its own direction as an inline run. A block with
+     dir="auto" would align the line to the value's direction instead of the page's. */
+  .prow dd { margin: 3px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+  .pval { unicode-bidi: plaintext; }
+  .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .clamp.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+  .more { background: none; border: 0; color: var(--accent); font: inherit; padding: 8px 0 0; min-height: 44px; }
+  /* A hex digest is a left-to-right run of characters and nothing else. Without its own direction
+     the bidi algorithm reorders it inside an Arabic page and it stops being checkable. */
+  .hash {
+    direction: ltr; text-align: left; unicode-bidi: isolate;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px; color: var(--dim); margin-top: 10px; word-break: break-all;
+  }
+  .hash-label { font-size: 12px; color: var(--dim); margin-top: 12px; }
   label { display: block; font-size: 14px; color: var(--dim); margin: 12px 0 6px; }
   input[type="password"] {
     width: 100%; min-height: 48px; font-size: 16px; padding: 12px; border-radius: var(--radius);
@@ -122,6 +144,9 @@
       emptyTasks: 'No task is registered.',
       approve: 'Approve', reject: 'Reject', passphrase: 'Your passphrase',
       params: 'Exactly what will run',
+      paramsHash: 'What the approval is bound to',
+      showMore: 'Show the whole value', showLess: 'Show less',
+      status: { pending: 'waiting for you', approving: 'being approved', done: 'done', refused: 'refused', failed: 'failed' },
       risk: 'Risk', approval: 'Approval', why: 'Why',
       refused: 'Refused', approved: 'Approved and recorded on the chain.',
       rejected: 'Refused, and the refusal is on the chain.',
@@ -146,6 +171,9 @@
       emptyTasks: 'مفيش مهام مسجلة.',
       approve: 'موافق', reject: 'رفض', passphrase: 'كلمة السر',
       params: 'بالظبط اللي هيتنفّذ',
+      paramsHash: 'اللي الموافقة بتتربط بيه',
+      showMore: 'اعرض القيمة كلها', showLess: 'اعرض أقل',
+      status: { pending: 'مستنية قرارك', approving: 'بتتوافق', done: 'خلصت', refused: 'مرفوضة', failed: 'فشلت' },
       risk: 'الخطورة', approval: 'الموافقة', why: 'السبب',
       refused: 'مرفوض', approved: 'اتسجلت الموافقة على السلسلة.',
       rejected: 'اترفض، والرفض على السلسلة.',
@@ -232,6 +260,48 @@
     return s.length > (n || 12) ? s.slice(0, n || 12) + '…' : s;
   }
 
+  // One row per parameter. The value sits on its own line with dir="auto" and unicode-bidi:
+  // plaintext, so an Arabic value reads right to left inside an English page and an English value
+  // reads left to right inside the Arabic one, and neither drags the label next to it.
+  function valueText(value) {
+    if (value === null) return 'null';
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    return JSON.stringify(value);
+  }
+
+  function renderParams(params) {
+    var list = make('dl', 'plist');
+    var keys = Object.keys(params || {});
+    if (keys.length === 0) {
+      list.appendChild(make('div', 'dim', '—'));
+      return list;
+    }
+    keys.forEach(function (key) {
+      var row = make('div', 'prow');
+      var label = make('dt', '', key);
+      label.setAttribute('dir', 'auto');
+      row.appendChild(label);
+      var text = valueText(params[key]);
+      var value = make('dd', text.length > 160 ? 'clamp' : '');
+      var inner = make('span', 'pval', text);
+      inner.setAttribute('dir', 'auto');
+      value.appendChild(inner);
+      row.appendChild(value);
+      if (text.length > 160) {
+        var more = make('button', 'more', t.showMore);
+        more.type = 'button';
+        more.addEventListener('click', function () {
+          var open = value.classList.toggle('open');
+          more.textContent = open ? t.showLess : t.showMore;
+        });
+        row.appendChild(more);
+      }
+      list.appendChild(row);
+    });
+    return list;
+  }
+
   // ---- the gate: what is waiting for a person, with the exact parameters it will run with.
   function renderQueue(items) {
     var host = el('queue-list');
@@ -244,7 +314,8 @@
       var card = make('div', 'card');
       var head = make('div', 'row');
       head.appendChild(make('h2', '', (item.capability || 'request') + ' · ' + short(item.id, 14)));
-      head.appendChild(make('span', 'badge', String(item.status || 'pending')));
+      var statusWord = (t.status && t.status[String(item.status || 'pending')]) || String(item.status || '');
+      head.appendChild(make('span', 'badge', statusWord));
       card.appendChild(head);
       if (item.request) card.appendChild(make('div', 'dim', item.request));
       (item.steps || []).forEach(function (step) {
@@ -254,7 +325,14 @@
         row.appendChild(make('span', 'badge ' + String(step.riskLevel || '').toLowerCase(), (step.riskLevel || '?') + ' · ' + (step.approvalKind || '?')));
         block.appendChild(row);
         if (step.why) block.appendChild(make('div', 'dim', step.why));
-        block.appendChild(make('div', 'mono', t.params + ': ' + JSON.stringify(step.params || {})));
+        block.appendChild(make('div', 'dim', t.params));
+        block.appendChild(renderParams(step.params || {}));
+        if (step.paramsHash) {
+          block.appendChild(make('div', 'hash-label', t.paramsHash));
+          var hashNode = make('div', 'hash', String(step.paramsHash));
+          hashNode.setAttribute('dir', 'ltr');
+          block.appendChild(hashNode);
+        }
         card.appendChild(block);
       });
 

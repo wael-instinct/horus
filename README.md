@@ -4,7 +4,7 @@
 
 [العربية](README.ar.md) · [Browser build](https://wael-instinct.github.io/horus/horus-browser.html) · [Live demo](https://wael-instinct.github.io/horus/demo.html) · [AGPL-3.0](LICENSE)
 
-Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 268 tests, all green.
+Zero dependencies. Plain Node 18 or newer, no build step. No key needed to watch the whole thing work. 269 tests, all green.
 
 ## Run it in one command
 
@@ -61,7 +61,7 @@ The first two lines say where the search goes and whether the mail really leaves
 The same task in Arabic is in [docs/run-ar.txt](docs/run-ar.txt), the automation walkthrough is in [docs/run-automation.txt](docs/run-automation.txt), the daemon firing a real task a minute out is in [docs/run-daemon.txt](docs/run-daemon.txt). The same task with a real SMTP server behind it, and the delivered message opened from the server's own id, is in [docs/run-smtp.txt](docs/run-smtp.txt). Each is reproducible: `bash docs/run-live-search.sh`, `bash docs/run-smtp.sh`, `bash docs/run-automation.sh`, `bash docs/run-daemon.sh`.
 
 ```bash
-node tests/run.js            # 268 passed, 0 failed
+node tests/run.js            # 269 passed, 0 failed
 node tools/preflight.js      # the three pre-publish checks: key scan, no email sent, clear is owner-only
 node tools/bundle.js         # rebuild the browser page from the same sources
 node src/cli-demo.js         # the core alone, no agent
@@ -578,7 +578,7 @@ R4 is refused in this version by decision: `R4_DISABLED`, and a standing grant c
 | A6 | The same call sent twice executes once. |
 | A7 | Editing an old ledger record breaks the chain. |
 
-## The other tests (268 in total)
+## The other tests (269 in total)
 
 - **GRANTS (11)**: two real processes on one grants file: a grant with capacity 1 is spent once, five processes racing for one use produce one spend, capacity 3 and five processes produce three, a lock left by a dead process is broken, a lock held by a live process fails closed and the refusal is in the ledger, a throw inside the critical section still releases the lock, a lock whose pid was reused is broken at the absolute bound, two processes breaking the same stale lock at once still produce one spend, a pid owned by another user counts as alive, the browser port says its lock is single-context, and a failed rename leaves the grants file as it was.
 - **QUEUE-SCHEDULE (6)**: two processes cannot both approve and run the same queued item; five adds at once keep five entries; an entry is taken once and the second take gets nothing; five daemons cannot both claim the same due task; a holder whose lock was replaced sees it and does not release the new lock; five registrations at once keep all five.

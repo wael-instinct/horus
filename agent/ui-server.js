@@ -35,6 +35,7 @@ const { ensureAuthority } = require('../authority/spawn');
 const { createQueue } = require('./queue');
 const { createSchedule } = require('./schedule');
 const { signApproval } = require('./human-key');
+const { canonical, sha256 } = require('../src/canonical');
 const { statePaths } = require('./persistence');
 
 const PAGE_ASSET = 'web/ui.page.html';
@@ -157,7 +158,18 @@ function createUiServer(opts) {
     'GET /api/tasks': async () => ({ ok: true, tasks: schedule.list ? schedule.list() : [] }),
     'GET /api/queue': async () => {
       const loaded = queue.list();
-      return { ok: true, items: Array.isArray(loaded) ? loaded : (loaded && loaded.items) || [] };
+      const items = Array.isArray(loaded) ? loaded : (loaded && loaded.items) || [];
+      // The hash is what an approval is bound to, and it is the one thing that lets a person trust
+      // the list they are reading instead of parsing the JSON. It is computed here with the same
+      // canonical form the kernel signs over, so it is the same number the kernel will compare.
+      return {
+        ok: true,
+        items: items.map((item) => Object.assign({}, item, {
+          steps: (item.steps || []).map((step) => Object.assign({}, step, {
+            paramsHash: sha256(canonical(step.params === undefined ? {} : step.params))
+          }))
+        }))
+      };
     },
     'POST /api/approve': async (req, url, body) => {
       // The page asks the person for the passphrase; it arrives here and goes no further than this
