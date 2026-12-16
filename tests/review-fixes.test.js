@@ -1167,5 +1167,164 @@ module.exports = [
       a.equal(stored[0].uses, 1, 'spent once');
       a.ok(stored[0].usedAt, 'and marked used');
     }
+  },
+  {
+    // Round 2, finding 9: the properties a policy grant has to have, as their own test. Owner,
+    // scope, operations, duration, revocable, not expandable by an agent, never a blanket grant.
+    name: 'KERNEL - a_policy_grant_is_owned_scoped_timed_revocable_and_never_blanket',
+    fn: async () => {
+      const h = createHarness();
+      const scope = {
+        actions: ['payments.transfer'],
+        params: { 'payments.transfer': { amount: { max: 100 }, to: { allow: ['demo@example.com'] } } },
+        expiresAt: '2030-01-01T00:00:00.000Z',
+        maxUses: 1
+      };
+      // Not expandable by an agent: only the owner may register one.
+      let byAgent = null;
+      try {
+        h.horus.kernel.registerPolicyGrant({ id: 'pg-agent', scope, authority: h.agentAuthority });
+      } catch (e) { byAgent = e; }
+      a.ok(byAgent && /NO_SELF_AUTHORIZATION/.test(String(byAgent.message)), 'an agent cannot register a grant: ' + String(byAgent && byAgent.message));
+
+      h.horus.kernel.registerPolicyGrant({ id: 'pg9', scope, authority: HUMAN });
+      const use = () => h.horus.kernel.grantApproval({
+        taskId: 't9', action: 'payments.transfer', riskLevel: 'R4', authority: HUMAN,
+        reauthenticated: true, policyGrantId: 'pg9', params: { amount: 10, to: 'demo@example.com' }
+      });
+      a.equal(use().kind, 'EXPLICIT_REAUTH_GRANT', 'in scope, it approves');
+      let exhausted = null;
+      try { use(); } catch (e) { exhausted = e; }
+      a.ok(exhausted && /POLICY_GRANT_EXHAUSTED/.test(String(exhausted.message)), 'the use ceiling holds: ' + String(exhausted && exhausted.message));
+
+      // Duration: an expired grant approves nothing.
+      h.horus.kernel.registerPolicyGrant({
+        id: 'pg-expired', authority: HUMAN,
+        scope: Object.assign({}, scope, { expiresAt: '2020-01-01T00:00:00.000Z' })
+      });
+      let expired = null;
+      try {
+        h.horus.kernel.grantApproval({
+          taskId: 't9', action: 'payments.transfer', riskLevel: 'R4', authority: HUMAN,
+          reauthenticated: true, policyGrantId: 'pg-expired', params: { amount: 10, to: 'demo@example.com' }
+        });
+      } catch (e) { expired = e; }
+      a.ok(expired && /POLICY_GRANT_EXPIRED/.test(String(expired.message)), 'an expired grant approves nothing: ' + String(expired && expired.message));
+
+      // Bound to its task when it names one.
+      h.horus.kernel.registerPolicyGrant({
+        id: 'pg-task', authority: HUMAN,
+        scope: Object.assign({}, scope, { taskId: 'task-other', maxUses: 5 })
+      });
+      let wrongTask = null;
+      try {
+        h.horus.kernel.grantApproval({
+          taskId: 't9', action: 'payments.transfer', riskLevel: 'R4', authority: HUMAN,
+          reauthenticated: true, policyGrantId: 'pg-task', params: { amount: 10, to: 'demo@example.com' }
+        });
+      } catch (e) { wrongTask = e; }
+      a.ok(wrongTask && /POLICY_GRANT_OUT_OF_SCOPE/.test(String(wrongTask.message)), 'a task-bound grant does not cover another task: ' + String(wrongTask && wrongTask.message));
+
+      // Never a blanket grant: no actions, or an action with no parameter rules.
+      for (const bad of [{ actions: [] }, { actions: ['payments.transfer'], params: {} }]) {
+        let refused = null;
+        try { h.horus.kernel.registerPolicyGrant({ id: 'pg-bad', authority: HUMAN, scope: bad }); } catch (e) { refused = e; }
+        a.ok(refused && /POLICY_SCOPE_REQUIRED/.test(String(refused.message)), 'a blanket shape is refused: ' + JSON.stringify(bad));
+      }
+
+      // Revocable, and only by the owner.
+      h.horus.kernel.revokePolicyGrant({ id: 'pg9', authority: HUMAN });
+      const revokedEvent = h.horus.ledger.list().filter((e) => e.type === 'policy.grant_revoked').pop();
+      a.ok(revokedEvent && revokedEvent.data.id === 'pg9', 'the revocation is in the chain');
+      let afterRevoke = null;
+      try { use(); } catch (e) { afterRevoke = e; }
+      a.ok(afterRevoke && /POLICY_GRANT_REVOKED/.test(String(afterRevoke.message)),
+        'a revoked grant approves nothing, whatever its use count says: ' + String(afterRevoke && afterRevoke.message));
+      let byAgentRevoke = null;
+      try { h.horus.kernel.revokePolicyGrant({ id: 'pg-task', authority: h.agentAuthority }); } catch (e) { byAgentRevoke = e; }
+      a.ok(byAgentRevoke && /NO_SELF_AUTHORIZATION/.test(String(byAgentRevoke.message)), 'an agent cannot revoke one either');
+    }
+  },
+  {
+    // Round 2, finding 8: crash injection at each critical point around the tool call. After the
+    // restart the state is one of executed / not executed / unknown, and an effect that may have
+    // landed is never re-run just because its result is missing from memory.
+    name: 'GATEWAY - a_crash_at_each_critical_point_leaves_a_known_state_and_never_re_runs_an_effect',
+    fn: async () => {
+      const points = [
+        { failAt: 'tool.started', ranBeforeRestart: 0, expected: 'not_executed' },
+        { failAt: 'tool.executed', ranBeforeRestart: 1, expected: 'unknown' },
+        { failAt: 'verification.result', ranBeforeRestart: 1, expected: 'unknown' }
+      ];
+      for (const point of points) {
+        const ws = tempWorkspace('crash-' + point.failAt);
+        const journal = journalFor(ws);
+        const h = createHarness({ horus: { journal } });
+        const capsule = issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }], { options: { maxUses: 5 } });
+        const real = h.horus.ledger.append;
+        h.horus.ledger.append = (input) => {
+          if (input && input.type === point.failAt) {
+            const err = new Error('SIMULATED_CRASH at ' + point.failAt);
+            err.code = 'CRASH';
+            throw err;
+          }
+          return real(input);
+        };
+        let outcome = null;
+        try {
+          outcome = await h.horus.gateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k-' + point.failAt });
+        } catch (err) { outcome = { threw: String(err.message) }; }
+        h.horus.ledger.append = real;
+        a.equal(h.calls.search, point.ranBeforeRestart, point.failAt + ': the tool ran ' + h.calls.search + ' time(s)');
+
+        // The restart: a fresh gateway over the same chain and the same keys.
+        const rebuilt = createExecutionGateway({
+          registry: h.registry, kernel: h.horus.kernel, ledger: h.horus.ledger,
+          verification: h.horus.verification, now: h.clock
+        });
+        const retry = await rebuilt.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k-' + point.failAt });
+        if (point.expected === 'not_executed') {
+          a.equal(retry.ok, true, point.failAt + ': nothing had run, so the retry runs it: ' + JSON.stringify(retry).slice(0, 160));
+          a.equal(h.calls.search, 1, point.failAt + ': and the tool ran once in total');
+        } else {
+          a.equal(retry.ok, false, point.failAt + ': the outcome is unknown, so the retry is not a success');
+          a.equal(retry.code, 'ALREADY_EXECUTED', point.failAt + ': it is refused as already started');
+          a.equal(retry.status, 'unknown', point.failAt + ': and says the outcome is unknown');
+          a.equal(h.calls.search, 1, point.failAt + ': the tool was not run again');
+        }
+      }
+
+      // The money case: an email whose result was lost is never re-sent, because the effect may have
+      // happened. The send count is the proof.
+      const ws = tempWorkspace('crash-money');
+      const journal = journalFor(ws);
+      const h = createHarness({ horus: { journal } });
+      approve(h, 't-money', 'email.send', 'R3');
+      const capsule = h.horus.kernel.authorize({
+        taskId: 't-money', agentId: 'agent-1',
+        steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } }],
+        authority: h.authority, provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
+      });
+      const real = h.horus.ledger.append;
+      h.horus.ledger.append = (input) => {
+        if (input && input.type === 'tool.executed') {
+          const err = new Error('SIMULATED_CRASH after the send');
+          err.code = 'CRASH';
+          throw err;
+        }
+        return real(input);
+      };
+      const sent = await h.horus.gateway.execute({ capsule, action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' }, idempotencyKey: 'k-money' });
+      h.horus.ledger.append = real;
+      a.equal(h.calls.send, 1, 'the mail went out');
+      a.equal(sent.ok, false, 'and the call is not reported as a success');
+      const rebuilt = createExecutionGateway({
+        registry: h.registry, kernel: h.horus.kernel, ledger: h.horus.ledger,
+        verification: h.horus.verification, now: h.clock
+      });
+      const again = await rebuilt.execute({ capsule, action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' }, idempotencyKey: 'k-money' });
+      a.equal(again.ok, false, 'the retry is refused');
+      a.equal(h.calls.send, 1, 'and the message was not sent a second time');
+    }
   }
 ];
