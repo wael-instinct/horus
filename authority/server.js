@@ -9,7 +9,7 @@
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
-const { createExclusiveLock } = require('../agent/persistence');
+
 const protocol = require('./protocol');
 const { createLedger } = require('../src/ledger');
 const { createToolRegistry } = require('../src/registry');
@@ -228,38 +228,62 @@ function createAuthorityServer(opts) {
     });
   }
 
+  // A startup lock that is held across an await. The workspace's sync lock primitive cannot be:
+  // withExclusive(fn) takes and releases around a synchronous call, so an async fn returns a promise
+  // and the lock is already gone. This one is a directory (mkdir is atomic on every filesystem this
+  // runs on), created before the bind and removed in a finally after the rename, and it fails closed
+  // when it cannot be taken: start() refuses with a name rather than proceeding unlocked.
+  const START_LOCK_STALE_MS = 10000;
+
+  async function acquireStartLock(lockPath, deadlineMs) {
+    const started = Date.now();
+    for (;;) {
+      try {
+        fs.mkdirSync(lockPath);
+        return {
+          ok: true,
+          release() { try { fs.rmdirSync(lockPath); } catch (err) { /* already gone */ } }
+        };
+      } catch (err) {
+        if (!err || err.code !== 'EEXIST') throw err;
+        let age = 0;
+        try { age = Date.now() - fs.statSync(lockPath).mtimeMs; } catch (statErr) { age = 0; }
+        if (age > START_LOCK_STALE_MS) {
+          // A starter that died holding it. Removing the directory is the only way forward, and the
+          // age is what makes that safe rather than a guess.
+          try { fs.rmdirSync(lockPath); } catch (rmErr) { /* someone else took it */ }
+          continue;
+        }
+        if (Date.now() - started > deadlineMs) return { ok: false, code: 'AUTHORITY_START_BUSY' };
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+  }
+
   async function start() {
     // No window between "bound" and "visible". The listener binds a path of its own in the same
     // directory and is renamed onto the real one once it is listening; rename is atomic inside one
     // filesystem, so a client that opens the final path opens a socket that is already listening,
     // and a client that opens it before the rename finds nothing rather than a half-open one.
-    // One starter at a time. Without this, two daemons can both find no live socket, both bind a
-    // private path, and the second rename replaces the first one's socket: the loser then serves a
-    // path nobody can reach, which is worse than refusing. The lock is the same cross-process lock
-    // the rest of the workspace uses, so a daemon that died holding it does not block the next one.
-    const startupLock = createExclusiveLock({
-      lockFile: socketPath + '.lock', what: 'the authority socket', staleMs: 10000, maxWaitMs: 5000
-    });
-    if (startupLock.lockSupport === 'none') {
-      const err = new Error('AUTHORITY_START_UNLOCKED: this runtime has no exclusive lock, so two starts could race');
-      err.code = 'AUTHORITY_START_UNLOCKED';
+    // One starter at a time, held across the bind and the rename. Without it two daemons can both
+    // find no live socket, both bind a private path, and the second rename replaces the first one's
+    // socket: the loser then serves a path nobody can reach, which is worse than refusing.
+    const lock = await acquireStartLock(socketPath + '.lock', Number(options.startLockWaitMs) || 5000);
+    if (!lock.ok) {
+      const err = new Error('AUTHORITY_START_BUSY: another authority is starting at ' + socketPath);
+      err.code = 'AUTHORITY_START_BUSY';
       throw err;
     }
-    // The whole bind-and-rename runs inside the lock. A second daemon either waits here and then
-    // finds a live socket, or gives up with AUTHORITY_START_BUSY - it never binds while another one
-    // is between its own bind and its rename.
-    const staged = startupLock.withExclusive(async () => {
+    try {
       if (fs.existsSync(socketPath) && await isLive(socketPath)) {
-        return { ok: false, code: 'AUTHORITY_ALREADY_RUNNING' };
+        const err = new Error('AUTHORITY_ALREADY_RUNNING: another authority is listening at ' + socketPath);
+        err.code = 'AUTHORITY_ALREADY_RUNNING';
+        throw err;
       }
-      return bindAndRename();
-    });
-    if (!staged || staged.ok === false) {
-      const err = new Error(String((staged && staged.code) || 'AUTHORITY_START_BUSY') + ': another authority is at ' + socketPath);
-      err.code = (staged && staged.code) || 'AUTHORITY_START_BUSY';
-      throw err;
+      return await bindAndRename();
+    } finally {
+      lock.release();
     }
-    return { socketPath, publicKeyPem: kernel.publicKeyPem };
   }
 
   // Bind a private path, then rename it onto the real one. Both happen inside the startup lock.

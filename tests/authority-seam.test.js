@@ -455,6 +455,40 @@ module.exports = [
     }
   },
   {
+    // The startup lock, asserted a hundred times. Two authorities started at once on one workspace
+    // must produce exactly one listener, a socket that exists, and no client that ever sees ENOENT
+    // on the final path. One run of a hundred is the evidence; it fails here if the lock is not
+    // held across the bind and the rename.
+    name: 'SEAM - a hundred starts in pairs leave one listener and a socket every time',
+    fn: async () => {
+      let oneWinner = 0;
+      const problems = [];
+      for (let i = 0; i < 100; i++) {
+        const ws = tempWorkspace('lock');
+        const first = createAuthorityServer({ workspace: ws, catalogue: catalogue() });
+        const second = createAuthorityServer({ workspace: ws, catalogue: catalogue() });
+        const settled = await Promise.allSettled([first.start(), second.start()]);
+        const winners = settled.filter((row) => row.status === 'fulfilled');
+        if (winners.length !== 1) problems.push('run ' + i + ': ' + winners.length + ' listeners');
+        if (!fs.existsSync(first.socketPath)) {
+          problems.push('run ' + i + ': no socket at ' + first.socketPath);
+        } else {
+          const client = createAuthorityClient({ socketPath: first.socketPath, deadlineMs: 2000 });
+          try {
+            const reply = await client.call('ping');
+            if (reply.ok !== true) problems.push('run ' + i + ': ping refused');
+            else oneWinner += 1;
+          } catch (err) {
+            problems.push('run ' + i + ': ' + String(err && err.message).slice(0, 80));
+          }
+        }
+        await Promise.allSettled([first.stop(), second.stop()]);
+      }
+      a.equal(problems.length, 0, 'a hundred starts in pairs: ' + problems.slice(0, 4).join(' | '));
+      a.equal(oneWinner, 100, 'every run had exactly one authority that answered');
+    }
+  },
+  {
     name: 'SEAM - bin/horusd starts, says where it listens, and stops on a signal',
     fn: async () => {
       const ws = tempWorkspace('daemon');
