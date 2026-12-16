@@ -138,7 +138,7 @@ module.exports = [
       for (const file of files) {
         const text = fs.readFileSync(path.join(dir, file), 'utf8');
         a.ok(!text.includes('registry.execute('), file + ' must not call registry.execute');
-        a.ok(!text.includes('_gateway-token'), file + ' must not mint a gateway ticket');
+        a.ok(!text.includes('_gateway-token') && !/ticketMinter/.test(text), file + ' must not mint a gateway ticket');
         a.ok(!text.includes(".handler("), file + ' must not call a tool handler directly');
       }
       const h = makeAgent();

@@ -3,7 +3,12 @@
 // not in here is unknown, and unknown is DENY.
 // Section 2 invariant 9: the registry will not run a handler without a gateway ticket,
 // so the gateway is the single enforcement point for tool calls.
-const { TICKET } = require('./_gateway-token');
+// Interim hardening (Batch 1(e)): the execution ticket symbol lives in this module's closure, not in
+// a requireable module. It used to be a plain export of the symbol, which was one line for anyone
+// holding the registry: take the brand, present it, and run a tool straight past the gateway. That
+// door is closed. This is NOT a boundary - the symbol is still reachable from inside this process by
+// code that reaches into these internals, and the gateway is still in the same process as the tools.
+// It raises the cost from one require to reaching in. Real isolation is a separate decision.
 
 const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
 // A parameter name that lives on Object.prototype is not a parameter this registry declared. It is
@@ -24,6 +29,9 @@ function copySchema(params) {
 }
 
 function createToolRegistry() {
+  // The brand. Created here, checked here, and handed out only as a minter the gateway takes at
+  // construction. Nothing exports the symbol itself.
+  const TICKET = Symbol('horus.gateway.ticket');
   let sealed = false;
   const tools = new Map();
   const handlers = new Map();   // action -> the only way in, and only execute() has it
@@ -132,7 +140,13 @@ function createToolRegistry() {
     return handler(params === undefined ? {} : params);
   }
 
-  return { register, seal, isSealed, has, get, list, validateParams, execute };
+  // The gateway's half, taken at construction. It mints the token it presents; the symbol stays in
+  // this closure, so holding a minter does not let a caller read or forge the brand.
+  function ticketMinter() {
+    return () => Object.freeze({ token: TICKET });
+  }
+
+  return { register, seal, isSealed, has, get, list, validateParams, execute, ticketMinter };
 }
 
 module.exports = { createToolRegistry };

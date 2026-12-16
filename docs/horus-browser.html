@@ -604,6 +604,8 @@ function createAgent(opts) {
         taskId: run.taskId,
         action: gate.action,
         riskLevel: gate.riskLevel,
+        // The approval names the step it covers, from the plan the human just saw printed above.
+        params: gate.params || (step ? step.params : undefined),
         authority: ctx.authority,
         channel: approvalChannel
       });
@@ -2010,7 +2012,9 @@ function createHorus(opts) {
         assessments: assessment.assessments,
         gate: assessment.assessments
           .filter((a) => a.decision === 'NEEDS_APPROVAL')
-          .map((a) => ({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason }))
+          // The params travel with the gate entry so whoever grants the approval can name the step
+          // it covers, and the gate the human reads is the same object the approval is bound to.
+          .map((a) => ({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params }))
       };
     }
     return authorizeAndRun(task, req.authority);
@@ -5765,7 +5769,12 @@ module.exports = {
 // not in here is unknown, and unknown is DENY.
 // Section 2 invariant 9: the registry will not run a handler without a gateway ticket,
 // so the gateway is the single enforcement point for tool calls.
-const { TICKET } = require('src/_gateway-token.js');
+// Interim hardening (Batch 1(e)): the execution ticket symbol lives in this module's closure, not in
+// a requireable module. It used to be a plain export of the symbol, which was one line for anyone
+// holding the registry: take the brand, present it, and run a tool straight past the gateway. That
+// door is closed. This is NOT a boundary - the symbol is still reachable from inside this process by
+// code that reaches into these internals, and the gateway is still in the same process as the tools.
+// It raises the cost from one require to reaching in. Real isolation is a separate decision.
 
 const PARAM_TYPES = ['string', 'number', 'boolean', 'object', 'array'];
 // A parameter name that lives on Object.prototype is not a parameter this registry declared. It is
@@ -5786,6 +5795,9 @@ function copySchema(params) {
 }
 
 function createToolRegistry() {
+  // The brand. Created here, checked here, and handed out only as a minter the gateway takes at
+  // construction. Nothing exports the symbol itself.
+  const TICKET = Symbol('horus.gateway.ticket');
   let sealed = false;
   const tools = new Map();
   const handlers = new Map();   // action -> the only way in, and only execute() has it
@@ -5894,7 +5906,13 @@ function createToolRegistry() {
     return handler(params === undefined ? {} : params);
   }
 
-  return { register, seal, isSealed, has, get, list, validateParams, execute };
+  // The gateway's half, taken at construction. It mints the token it presents; the symbol stays in
+  // this closure, so holding a minter does not let a caller read or forge the brand.
+  function ticketMinter() {
+    return () => Object.freeze({ token: TICKET });
+  }
+
+  return { register, seal, isSealed, has, get, list, validateParams, execute, ticketMinter };
 }
 
 module.exports = { createToolRegistry };
@@ -6109,6 +6127,7 @@ const { canonical, sha256 } = require('src/canonical.js');
 const { RISK_TABLE, maxRisk, validateCapsuleShape, AGENT_TRANSITIONS } = require('src/contracts.js');
 const { checkParamScope } = require('src/scope.js');
 const { DESTINATION_FIELDS } = require('src/provenance.js');
+const { DEFAULT_CONSTITUTION } = require('src/policy.js');
 
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
@@ -6154,6 +6173,10 @@ function createAuthorityKernel(opts) {
 
   const approvals = new Map();   // approvalId -> record (kernel-created only)
   const revocations = new Map(); // capsuleId -> { at, by, reason }
+  // The constitution the kernel judged under, recorded on every approval and permit so a reader of
+  // the chain can tell which rules produced the decision.
+  const POLICY_VERSION = (options && options.policyVersion) || DEFAULT_CONSTITUTION.version;
+  const assessmentRefs = new Map();
   const policyGrants = new Map();
   const agentStates = new Map();
   const issuedCapsules = new Map();
@@ -6238,6 +6261,14 @@ function createAuthorityKernel(opts) {
     // An approval is for the thing the person was shown, once. The hash of those params is what
     // makes "what I approved" and "what runs" comparable, and a limit the kernel does not enforce
     // is refused here rather than stored and ignored.
+    // An approval that does not name the params approves whatever the caller does next with the
+    // same task and action: the proof was the POC that granted an approval with no params and then
+    // authorized { id: 'anything-at-all', count: 99 } under it. Every level whose table row needs an
+    // approval now has to say what it covers.
+    if (RISK_TABLE[level].approval !== 'NONE' && (req.params === undefined || req.params === null)) {
+      incident('APPROVAL_PARAMS_REQUIRED', { taskId: req.taskId, action: req.action, riskLevel: level });
+      throw new Error('APPROVAL_PARAMS_REQUIRED: a ' + level + ' approval has to name the params it covers');
+    }
     const limits = req.limits || null;
     if (limits) {
       const unsupported = Object.keys(limits).filter((k) => k !== 'maxUses' && k !== 'expiresAt');
@@ -6258,16 +6289,23 @@ function createAuthorityKernel(opts) {
       reauthenticated: req.reauthenticated === true,
       policyGrantId: req.policyGrantId || null,
       policyScope,
+      // Batch 1(d): what a reader needs to find the rules and the evidence behind this approval.
+      policyVersion: POLICY_VERSION,
+      permitId: null, // set below, once the id exists
+      evidence: evidenceFor(req.taskId),
       limits,
       // Null means the caller did not say which params it is approving. The kernel then cannot
       // compare, and the approval is only bound to task, action and level.
-      paramsHash: req.paramsHash ? String(req.paramsHash) : (req.params ? sha256(canonical(req.params)) : null),
+      // Computed by the kernel from the params it was given. A caller-supplied hash is ignored: the
+      // approval is for the bytes the kernel saw, not for a digest the caller chose.
+      paramsHash: req.params === undefined || req.params === null ? null : sha256(canonical(req.params)),
       maxUses,
       uses: 0,
       usedAt: null,
       expiresAt: req.expiresAt || (limits && limits.expiresAt) || null
     };
     approvals.set(approval.id, approval);
+    approval.permitId = approval.id;
     if (approvalsStore) {
       const saved = approvalsStore.save(Object.assign({}, approval));
       if (!saved || saved.ok !== true) {
@@ -6408,6 +6446,27 @@ function createAuthorityKernel(opts) {
 
   // Spend one approval. With a store this is one critical section on the approvals file, so two
   // processes cannot both spend the same single-use approval.
+  // The chain rows a decision rests on: the assessment that classified the plan, when there is one.
+  // A reader can pull the row by seq and check its hash against the chain.
+  function evidenceFor(taskId) {
+    const ref = assessmentRefs.get(taskId);
+    return ref ? [ref] : [];
+  }
+
+  // The gateway's check, at consumption: an approval that rests on a policy grant is only as good
+  // as that grant right now. Issue-time checking alone let a capsule signed under a live grant run
+  // after the owner revoked it.
+  function recheckApproval(ref, action, params) {
+    if (!ref) return { ok: false, code: 'APPROVAL_REF_MISSING' };
+    if (!ref.policyGrantId) return { ok: true };
+    const checked = checkPolicyGrant(ref.policyGrantId, action, ref.taskId, params);
+    if (!checked.ok) {
+      incident('POLICY_GRANT_RECHECK_REFUSED', { action, policyGrantId: ref.policyGrantId, code: checked.code || null, reason: checked.reason || null });
+      return { ok: false, code: checked.code || 'POLICY_GRANT_REFUSED', reason: checked.reason || 'the policy grant no longer covers this step' };
+    }
+    return { ok: true };
+  }
+
   function consumeApproval(id) {
     if (approvalsStore) {
       const spent = approvalsStore.consume({ id, now: now() });
@@ -6983,7 +7042,7 @@ function createAuthorityKernel(opts) {
       if (a.decision === 'DENY') decision = 'DENY';
       else if (a.decision === 'NEEDS_APPROVAL' && decision !== 'DENY') decision = 'NEEDS_APPROVAL';
     }
-    ledger.append({
+    const assessedEvent = ledger.append({
       type: 'kernel.assessed', taskId: req.taskId, actor: 'authority-kernel',
       data: {
         decision, riskLevel,
@@ -6998,6 +7057,7 @@ function createAuthorityKernel(opts) {
         }))
       }
     });
+    assessmentRefs.set(req.taskId, { seq: assessedEvent.seq, hash: assessedEvent.hash, type: 'kernel.assessed' });
     return { taskId: req.taskId, assessments, decision, riskLevel };
   }
 
@@ -7040,7 +7100,7 @@ function createAuthorityKernel(opts) {
       if (peeked) { ready.push({ assessment: a, approval: peeked }); continue; }
       const grant = req.capability ? standingFor(req.capability, a.action, a.riskLevel, a.params) : null;
       if (grant) { ready.push({ assessment: a, grant }); continue; }
-      missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason });
+      missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params });
     }
     if (missing.length > 0) {
       ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing } });
@@ -7060,13 +7120,17 @@ function createAuthorityKernel(opts) {
           ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
           const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
           err.code = 'APPROVAL_REQUIRED';
-          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }];
+          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
           err.assessments = plan.assessments;
           throw err;
         }
         approvalRefs.push({
           id: spent.approval.id, action: spent.approval.action, riskLevel: spent.approval.riskLevel,
-          kind: spent.approval.kind, approvedBy: spent.approval.approvedBy
+          kind: spent.approval.kind, approvedBy: spent.approval.approvedBy,
+          // Carried so the gateway can re-check the grant at the moment of the effect. An R4
+          // approval rests on a policy grant, and a grant revoked or exhausted after the capsule
+          // was signed used to leave the capsule runnable.
+          taskId: spent.approval.taskId, policyGrantId: spent.approval.policyGrantId || null
         });
         continue;
       }
@@ -7074,7 +7138,7 @@ function createAuthorityKernel(opts) {
       if (!standing) {
         const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
         err.code = 'APPROVAL_REQUIRED';
-        err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused' }];
+        err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
         err.assessments = plan.assessments;
         throw err;
       }
@@ -7104,15 +7168,23 @@ function createAuthorityKernel(opts) {
       issuedAt,
       expiresAt,
       maxUses: Number.isInteger(req.maxUses) ? req.maxUses : req.steps.length,
-      nonce: port.randomHex(16)
+      nonce: port.randomHex(16),
+      // Batch 1(d): the permit names itself, the constitution it was issued under, and the rows that
+      // support it, so a ledger entry can point at a permit and a permit can point at its evidence.
+      policyVersion: POLICY_VERSION,
+      evidence: approvalRefs.map((ref) => ref.id).concat(evidenceFor(taskId).map((row) => 'ledger#' + row.seq))
     };
+    body.permitId = body.id;
     const capsule = Object.assign({}, body, { signature: sign(body) });
     const shapeErrors = validateCapsuleShape(capsule);
     if (shapeErrors.length > 0) throw new Error('capsule shape invalid: ' + shapeErrors.join('; '));
     issuedCapsules.set(capsule.id, capsule);
     ledger.append({
       type: 'capsule.issued', taskId, actor: 'authority-kernel',
-      data: { capsule: body, signatureHash: sha256(capsule.signature) }
+      data: {
+        capsule: body, signatureHash: sha256(capsule.signature),
+        permitId: capsule.permitId, policyVersion: capsule.policyVersion, evidence: capsule.evidence
+      }
     });
     return capsule;
   }
@@ -7219,6 +7291,7 @@ function createAuthorityKernel(opts) {
     authorize,
     revoke,
     isRevoked,
+    recheckApproval,
     setAgentState,
     agentState,
     isAgentQuarantined,
@@ -7393,7 +7466,7 @@ module.exports = { createVerificationEngine, scanForSecrets };
 // replayed key could execute twice. They are rebuilt from the ledger at construction: capsule.issued carries
 // the nonce, tool.executed carries the capsule id, the use count and the idempotency key.
 const port = require('src/crypto-port.js');
-const { TICKET } = require('src/_gateway-token.js');
+// No ticket module to require: the registry hands the gateway a minter at construction.
 const { validateCapsuleShape, RISK_TABLE } = require('src/contracts.js');
 const { canonical, sha256 } = require('src/canonical.js');
 const { checkParamScope } = require('src/scope.js');
@@ -7402,6 +7475,9 @@ const { scanForSecrets } = require('src/verification.js');
 function createExecutionGateway(opts) {
   const options = opts || {};
   const registry = options.registry;
+  // Fail closed: no minter means the gateway cannot present a valid ticket, and every execute is
+  // refused at the registry rather than running without one.
+  const mintTicket = registry && typeof registry.ticketMinter === 'function' ? registry.ticketMinter() : null;
   const kernel = options.kernel;                 // used ONLY for publicKey + live isRevoked / isAgentQuarantined
   const kernelPublicKey = options.kernelPublicKey || (kernel && kernel.publicKey);
   const ledger = options.ledger;
@@ -7593,6 +7669,19 @@ function createExecutionGateway(opts) {
     const quarantined = typeof kernel.isAgentQuarantined === 'function' ? kernel.isAgentQuarantined(capsule.agentId) : true;
     if (quarantined) return refuse('AGENT_QUARANTINED', 'agent state is ' + kernel.agentState(capsule.agentId), ctx);
 
+    // 3b. the approvals behind the capsule, checked again now. A policy grant revoked, expired or
+    // exhausted after the capsule was signed used to leave the capsule fully runnable: the grant was
+    // only ever looked at when the approval was issued.
+    if (typeof kernel.recheckApproval === 'function') {
+      for (const ref of capsule.approvals || []) {
+        if (ref.action !== action) continue;
+        const grantCheck = kernel.recheckApproval(ref, action, params);
+        if (grantCheck.ok !== true) {
+          return refuse(grantCheck.code || 'POLICY_GRANT_REFUSED', grantCheck.reason || 'the policy grant behind the approval no longer covers this step', ctx);
+        }
+      }
+    }
+
     // the same nonce must never appear on a second capsule id
     const seenNonce = nonces.get(capsule.nonce);
     if (seenNonce && seenNonce !== capsule.id) return refuse('NONCE_REUSED', 'nonce was already used by capsule ' + seenNonce, ctx);
@@ -7708,7 +7797,8 @@ function createExecutionGateway(opts) {
     const tool = registry.get(action);
     let result;
     try {
-      result = await registry.execute(action, params, { token: TICKET });
+      if (!mintTicket) throw new Error('SINGLE_ENFORCEMENT_POINT: this gateway has no ticket minter');
+      result = await registry.execute(action, params, mintTicket());
     } catch (err) {
       const failure = { ok: false, code: 'TOOL_ERROR', reason: String(err && err.message ? err.message : err), replayed: false };
       idempotency.set(key, { outcome: failure, at: new Date(now()).toISOString(), action, paramsHash, capsuleId: capsule.id });
@@ -8137,13 +8227,6 @@ function createHttpTransport() {
 }
 
 module.exports = { createHttpTransport };
-
-  });
-  define("src/_gateway-token.js", function (module, exports, require) {
-'use strict';
-// The execution ticket brand. Imported by registry.js (to check) and gateway.js (to mint).
-// tests/structure.test.js asserts no other module imports it.
-module.exports = { TICKET: Symbol('horus.gateway.ticket') };
 
   });
   define("src/risk-rules.js", function (module, exports, require) {

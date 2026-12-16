@@ -349,8 +349,19 @@ module.exports = [
       const handlerReaders = scanned.filter((f) => /\.handler\b/.test(f.text) && f.name !== 'src/registry.js').map((f) => f.name);
       a.equal(handlerReaders.join(','), '', 'nothing outside the registry reads a handler, found: ' + handlerReaders.join(','));
 
-      const tokenImporters = files.filter((f) => fs.readFileSync(path.join(srcDir, f), 'utf8').includes("require('./_gateway-token')"));
-      a.equal(tokenImporters.sort().join(','), 'gateway.js,registry.js', 'ticket brand is imported by the gateway and the registry only');
+      // The brand is no longer a module export: no file in src/ or agent/ may require a ticket
+      // module, and the file that used to hold it is gone. The scan is a floor, not proof of
+      // isolation: the symbol now lives in the registry's closure, still in this process.
+      const tokenImporters = scanned.filter((f) => /_gateway-token|require\([^)]*ticket/i.test(f.text)).map((f) => f.name);
+      a.equal(tokenImporters.join(','), '', 'nothing imports a ticket module, found: ' + tokenImporters.join(','));
+      a.equal(fs.existsSync(path.join(srcDir, '_gateway-token.js')), false, 'the requireable ticket module is gone');
+      // A forged token is refused: the brand is checked against the symbol in the closure, so a
+      // fresh Symbol with the same description does not open the registry.
+      let forged = null;
+      try {
+        await h.registry.execute('web.search', { query: 'x' }, { token: Symbol('horus.gateway.ticket') });
+      } catch (err) { forged = err; }
+      a.ok(forged && /SINGLE_ENFORCEMENT_POINT/.test(String(forged.message)), 'a forged ticket is refused: ' + String(forged && forged.message));
 
       a.equal(typeof h.horus.orchestrator.registry, 'undefined');
       a.equal(typeof h.horus.orchestrator.tools, 'undefined');

@@ -23,7 +23,7 @@
 // replayed key could execute twice. They are rebuilt from the ledger at construction: capsule.issued carries
 // the nonce, tool.executed carries the capsule id, the use count and the idempotency key.
 const port = require('./crypto-port');
-const { TICKET } = require('./_gateway-token');
+// No ticket module to require: the registry hands the gateway a minter at construction.
 const { validateCapsuleShape, RISK_TABLE } = require('./contracts');
 const { canonical, sha256 } = require('./canonical');
 const { checkParamScope } = require('./scope');
@@ -32,6 +32,9 @@ const { scanForSecrets } = require('./verification');
 function createExecutionGateway(opts) {
   const options = opts || {};
   const registry = options.registry;
+  // Fail closed: no minter means the gateway cannot present a valid ticket, and every execute is
+  // refused at the registry rather than running without one.
+  const mintTicket = registry && typeof registry.ticketMinter === 'function' ? registry.ticketMinter() : null;
   const kernel = options.kernel;                 // used ONLY for publicKey + live isRevoked / isAgentQuarantined
   const kernelPublicKey = options.kernelPublicKey || (kernel && kernel.publicKey);
   const ledger = options.ledger;
@@ -351,7 +354,8 @@ function createExecutionGateway(opts) {
     const tool = registry.get(action);
     let result;
     try {
-      result = await registry.execute(action, params, { token: TICKET });
+      if (!mintTicket) throw new Error('SINGLE_ENFORCEMENT_POINT: this gateway has no ticket minter');
+      result = await registry.execute(action, params, mintTicket());
     } catch (err) {
       const failure = { ok: false, code: 'TOOL_ERROR', reason: String(err && err.message ? err.message : err), replayed: false };
       idempotency.set(key, { outcome: failure, at: new Date(now()).toISOString(), action, paramsHash, capsuleId: capsule.id });
