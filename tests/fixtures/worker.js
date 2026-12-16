@@ -9,6 +9,7 @@
 //   node tests/fixtures/worker.js grants <workspace>
 //   node tests/fixtures/worker.js run    <workspace> '<json spec>'
 //   node tests/fixtures/worker.js spend  <workspace> '<json spec>'   (waits for "go" on stdin)
+//   node tests/fixtures/worker.js authorize <workspace> '<json spec>' (waits for "go" on stdin)
 //   node tests/fixtures/worker.js append <workspace> <count>
 //   node tests/fixtures/worker.js verify <workspace>
 //   node tests/fixtures/worker.js queue-add   <workspace> '<json entry>'  (waits for "go" on stdin)
@@ -136,6 +137,35 @@ async function main() {
       print({ ok: false, code: err.code || 'ERROR', message: String(err.message) });
     }
     // The wait above resumed stdin; close it so the process can end after the answer is written.
+    process.stdin.destroy();
+    return;
+  }
+
+  if (command === 'authorize') {
+    // Two of these, on one workspace, with one single-use approval between them: exactly one may
+    // turn it into a capsule. Both load the workspace first and wait, so neither starts late.
+    const spec = JSON.parse(payload);
+    const agent = buildAgent();
+    print({ ready: true, pid: process.pid });
+    await new Promise((resolve) => {
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', (chunk) => {
+        if (String(chunk).indexOf('go') >= 0) resolve();
+      });
+      process.stdin.resume();
+    });
+    try {
+      const capsule = agent.horus.kernel.authorize({
+        taskId: spec.taskId,
+        agentId: 'agent-1',
+        steps: [{ action: 'email.send', params: spec.params }],
+        authority: AUTHORITY,
+        provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
+      });
+      print({ ok: true, capsuleId: capsule.id });
+    } catch (err) {
+      print({ ok: false, code: err.code || 'ERROR', message: String(err.message) });
+    }
     process.stdin.destroy();
     return;
   }

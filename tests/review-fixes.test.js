@@ -1083,5 +1083,76 @@ module.exports = [
       } catch (e) { reserved = e; }
       a.ok(reserved && /reserved/.test(String(reserved.message)), 'a reserved name cannot be registered: ' + String(reserved && reserved.message));
     }
+  },
+  {
+    // Round 2, finding 3: findApproval spent an approval while walking the steps, so a plan whose
+    // second step had no approval left the first step's approval burned with nothing executed.
+    name: 'KERNEL - a_plan_that_cannot_be_approved_consumes_no_approval',
+    fn: async () => {
+      const h = createHarness();
+      const steps = [
+        { action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } },
+        { action: 'store.archive', params: { id: 'report.md', count: 1 } }
+      ];
+      approve(h, 't1', 'email.send', 'R3');
+      let err = null;
+      try { issueCapsule(h, steps, { taskId: 't1' }); } catch (e) { err = e; }
+      a.ok(err && /APPROVAL_REQUIRED/.test(String(err.message)), 'the plan is refused: ' + String(err && err.message));
+
+      const emailApproval = h.horus.kernel.listApprovals().find((row) => row.action === 'email.send');
+      a.ok(emailApproval, 'the email approval is still on record');
+      a.equal(emailApproval.uses || 0, 0, 'and it was not spent by the failed plan');
+      a.equal(emailApproval.usedAt || null, null, 'nor marked used');
+
+      // Once the second step is approved too, the plan goes through and both are spent.
+      approve(h, 't1', 'store.archive', 'R2');
+      const capsule = issueCapsule(h, steps, { taskId: 't1' });
+      a.ok(capsule.id, 'the plan is authorized once it can be');
+      const after = h.horus.kernel.listApprovals().find((row) => row.action === 'email.send');
+      a.ok(after.usedAt, 'and then the approval is spent');
+    }
+  },
+  {
+    // Round 2, finding 7: approvals lived in each process's memory, so two processes on one
+    // workspace could each spend the same single-use approval. They are on disk now and the spend
+    // is one critical section.
+    name: 'KERNEL - two_processes_cannot_both_spend_one_approval',
+    fn: async () => {
+      const { createAgent } = require('../agent/agent');
+      const { spawn } = require('child_process');
+      const dir = tempWorkspace('g7b');
+      const params = { to: 'demo@example.com', subject: 's', body: 'b' };
+      const first = createAgent({
+        userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
+        approval: { ask: async () => true }
+      });
+      first.horus.kernel.grantApproval({ taskId: 'task-race', action: 'email.send', riskLevel: 'R3', authority: HUMAN, params });
+      a.ok(fs.existsSync(path.join(dir, 'state', 'approvals.json')), 'the approval is on disk');
+
+      const worker = path.join(__dirname, 'fixtures', 'worker.js');
+      const spec = JSON.stringify({ taskId: 'task-race', params });
+      const spawnOne = () => new Promise((resolve) => {
+        const child = spawn(process.execPath, [worker, 'authorize', dir, spec], { cwd: path.join(__dirname, '..') });
+        let out = '';
+        let errOut = '';
+        child.stdout.on('data', (c) => { out += c; });
+        child.stderr.on('data', (c) => { errOut += c; });
+        child.on('close', () => {
+          const line = out.split('\n').filter((l) => l.trim().startsWith('{')).pop();
+          resolve(line ? JSON.parse(line) : { ok: false, code: 'no output: ' + errOut.slice(0, 200) });
+        });
+        const send = () => child.stdin.end('go\n');
+        if (/ready/.test(out)) send();
+        else child.stdout.on('data', () => { if (/ready/.test(out)) send(); });
+      });
+      const [left, right] = await Promise.all([spawnOne(), spawnOne()]);
+      const winners = [left, right].filter((r) => r.ok === true);
+      a.equal(winners.length, 1, 'exactly one process turned the approval into a capsule: ' + JSON.stringify([left, right]));
+
+      const stored = JSON.parse(fs.readFileSync(path.join(dir, 'state', 'approvals.json'), 'utf8')).approvals;
+      a.equal(stored.length, 1, 'one approval on disk');
+      a.equal(stored[0].uses, 1, 'spent once');
+      a.ok(stored[0].usedAt, 'and marked used');
+    }
   }
 ];

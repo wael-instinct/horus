@@ -31,6 +31,7 @@ function statePaths(workspace) {
     dir,
     ledger: storage.resolve(dir, 'ledger.jsonl'),
     grants: storage.resolve(dir, 'grants.json'),
+    approvals: storage.resolve(dir, 'approvals.json'),
     gateway: storage.resolve(dir, 'gateway.json'),
     schedule: storage.resolve(dir, 'schedule.json'),
     clock: storage.resolve(dir, 'clock.json'),
@@ -535,6 +536,108 @@ function createGatewayStore(opts) {
   return { file: state.file, lockFile: lock.lockFile, lockSupport: lock.lockSupport, read, reserve, release };
 }
 
+// Approvals, on disk. A direct approval lives in one process's memory otherwise, which means a
+// second process on the same workspace either cannot see it or keeps its own copy of the use
+// count - and a single-use approval that two processes can each spend once is not single use.
+// consume() is one critical section on the file: lock, re-read, re-check, spend, write.
+function createApprovalStore(opts) {
+  const options = opts || {};
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the approvals file',
+    empty: () => ({ version: 1, approvals: [] })
+  });
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'approvals',
+    onBeforeBreak: options.onBeforeBreak,
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs
+  });
+
+  function load() {
+    const parsed = state.read();
+    if (!parsed || !Array.isArray(parsed.approvals)) {
+      throw new Error('STATE_CORRUPT: the approvals file has no approvals array');
+    }
+    return parsed.approvals;
+  }
+
+  function save(approval) {
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    let result;
+    try {
+      result = lock.withExclusive((guard) => {
+        const current = load();
+        const index = current.findIndex((row) => row && row.id === approval.id);
+        if (index >= 0) current[index] = approval; else current.push(approval);
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the approvals lock was taken by another process before the write' };
+        }
+        state.write({ version: 1, approvals: current });
+        return { ok: true };
+      });
+    } catch (err) {
+      return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  // Is this approval still available for this step? Read-only: nothing is spent.
+  function peek(requirement) {
+    let rows;
+    try {
+      rows = load();
+    } catch (err) {
+      return null;
+    }
+    const nowMs = new Date(requirement.now).getTime();
+    for (const approval of rows) {
+      if (!approval) continue;
+      if (approval.taskId !== requirement.taskId) continue;
+      if (approval.action !== requirement.action) continue;
+      if (approval.riskLevel !== requirement.riskLevel) continue;
+      if (requirement.requiredKind && approval.kind !== requirement.requiredKind) continue;
+      if (approval.usedAt) continue;
+      if (approval.expiresAt && nowMs >= new Date(approval.expiresAt).getTime()) continue;
+      if (approval.paramsHash && approval.paramsHash !== requirement.paramsHash) continue;
+      if ((approval.uses || 0) >= (approval.maxUses || 1)) continue;
+      return approval;
+    }
+    return null;
+  }
+
+  function consume(requirement) {
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    let result;
+    try {
+      result = lock.withExclusive((guard) => {
+        const current = load();
+        const nowMs = new Date(requirement.now).getTime();
+        const approval = current.find((row) => row && row.id === requirement.id);
+        if (!approval) return { ok: false, code: 'APPROVAL_UNKNOWN' };
+        if (approval.usedAt) return { ok: false, code: 'APPROVAL_SPENT' };
+        if (approval.expiresAt && nowMs >= new Date(approval.expiresAt).getTime()) return { ok: false, code: 'APPROVAL_EXPIRED' };
+        if ((approval.uses || 0) >= (approval.maxUses || 1)) return { ok: false, code: 'APPROVAL_SPENT' };
+        approval.uses = (approval.uses || 0) + 1;
+        if (approval.uses >= (approval.maxUses || 1)) approval.usedAt = new Date(requirement.now).toISOString();
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the approvals lock was taken by another process before the write; nothing was spent' };
+        }
+        state.write({ version: 1, approvals: current });
+        return { ok: true, approval };
+      });
+    } catch (err) {
+      return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  return { file: state.file, load, save, peek, consume, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
+}
+
 function createGrantStore(opts) {
   const options = opts || {};
   const state = createJsonState({
@@ -631,4 +734,4 @@ function createGrantStore(opts) {
 }
 
 module.exports = {
-  rotateLedger, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createGatewayStore, createExclusiveLock, parseJsonFile };
+  rotateLedger, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };

@@ -73,6 +73,9 @@ function createAuthorityKernel(opts) {
   // owns no filesystem); agent/persistence.js binds it to state/grants.json. With no store the
   // grants are the in-memory ones they have always been.
   const grantsStore = options.grantsStore || null;
+  // The approvals file, when the runtime has one: a direct approval has to be visible to every
+  // process on the workspace and spendable exactly once across all of them.
+  const approvalsStore = options.approvalsStore || null;
 
   function incident(type, data) {
     const event = ledger.append({
@@ -173,6 +176,14 @@ function createAuthorityKernel(opts) {
       expiresAt: req.expiresAt || (limits && limits.expiresAt) || null
     };
     approvals.set(approval.id, approval);
+    if (approvalsStore) {
+      const saved = approvalsStore.save(Object.assign({}, approval));
+      if (!saved || saved.ok !== true) {
+        approvals.delete(approval.id);
+        throw new Error('APPROVALS_UNWRITABLE: the approval was not written to the approvals file (' +
+          ((saved && saved.code) || 'unknown') + '), so it was not recorded');
+      }
+    }
     // A copy: the ledger freezes the event it is given, and the live approval is mutated when it is
     // spent. Writing the live object would change an event that is already in the chain.
     ledger.append({ type: 'approval.granted', taskId: req.taskId, actor: 'user:' + userId, data: Object.assign({}, approval) });
@@ -273,23 +284,61 @@ function createAuthorityKernel(opts) {
     return { ok: true, grant };
   }
 
-  function findApproval(taskId, action, riskLevel, capability, params) {
+  // Does an approval exist for this step, without spending it? This is the precheck: a plan is
+  // checked as a whole before any approval is consumed, so a plan that fails on its second step
+  // does not burn the first step's approval on the way to failing.
+  function peekApproval(taskId, action, riskLevel, params) {
     const paramsHash = params === undefined ? null : sha256(canonical(params));
+    const requirement = {
+      taskId, action, riskLevel, paramsHash,
+      requiredKind: RISK_TABLE[riskLevel] ? RISK_TABLE[riskLevel].approval : null,
+      now: now()
+    };
+    if (approvalsStore) {
+      const found = approvalsStore.peek(requirement);
+      return found ? Object.assign({}, found) : null;
+    }
     const nowMs = new Date(now()).getTime();
     for (const approval of approvals.values()) {
       if (approval.taskId !== taskId || approval.action !== action || approval.riskLevel !== riskLevel) continue;
       // The recorded kind has to be the kind this level requires. A weaker one is not an approval
       // for this step, however it got into the map.
-      if (RISK_TABLE[riskLevel] && approval.kind !== RISK_TABLE[riskLevel].approval) continue;
+      if (requirement.requiredKind && approval.kind !== requirement.requiredKind) continue;
       // Spent, expired, or for a different set of params: not an approval for this step.
       if (approval.usedAt) continue;
       if (approval.expiresAt && nowMs >= new Date(approval.expiresAt).getTime()) continue;
       if (approval.paramsHash && approval.paramsHash !== paramsHash) continue;
       if ((approval.uses || 0) >= (approval.maxUses || 1)) continue;
-      approval.uses = (approval.uses || 0) + 1;
-      if (approval.uses >= (approval.maxUses || 1)) approval.usedAt = new Date(now()).toISOString();
-      return approval;
+      return Object.assign({}, approval);
     }
+    return null;
+  }
+
+  // Spend one approval. With a store this is one critical section on the approvals file, so two
+  // processes cannot both spend the same single-use approval.
+  function consumeApproval(id) {
+    if (approvalsStore) {
+      const spent = approvalsStore.consume({ id, now: now() });
+      if (spent.ok !== true) return { ok: false, code: spent.code || 'APPROVAL_SPENT' };
+      const local = approvals.get(id);
+      if (local) {
+        local.uses = spent.approval.uses;
+        local.usedAt = spent.approval.usedAt;
+      }
+      return { ok: true, approval: Object.assign({}, spent.approval) };
+    }
+    const approval = approvals.get(id);
+    if (!approval) return { ok: false, code: 'APPROVAL_UNKNOWN' };
+    if (approval.usedAt) return { ok: false, code: 'APPROVAL_SPENT' };
+    if ((approval.uses || 0) >= (approval.maxUses || 1)) return { ok: false, code: 'APPROVAL_SPENT' };
+    approval.uses = (approval.uses || 0) + 1;
+    if (approval.uses >= (approval.maxUses || 1)) approval.usedAt = new Date(now()).toISOString();
+    return { ok: true, approval: Object.assign({}, approval) };
+  }
+
+  // The standing-grant path: it spends capacity, so it is only reached in the commit phase.
+  function findStandingApproval(taskId, action, riskLevel, capability, params) {
+    const paramsHash = params === undefined ? null : sha256(canonical(params));
     if (!capability) return null;
     // The cached standing approval is per task, action and params. A second step with the same
     // action and different params is a different spend, and has to pass the grant's conditions.
@@ -887,16 +936,19 @@ function createAuthorityKernel(opts) {
       throw err;
     }
 
+    // Two phases. The precheck looks at every step and spends nothing; only when the whole plan can
+    // be approved does the commit phase consume an approval or a standing-grant use. A plan that
+    // fails on its second step used to leave the first step's approval spent.
     const approvalRefs = [];
     const missing = [];
+    const ready = [];
     for (const a of plan.assessments) {
       if (a.decision !== 'NEEDS_APPROVAL') continue;
-      const approval = findApproval(taskId, a.action, a.riskLevel, req.capability, a.params);
-      if (!approval) {
-        missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason });
-      } else {
-        approvalRefs.push({ id: approval.id, action: approval.action, riskLevel: approval.riskLevel, kind: approval.kind, approvedBy: approval.approvedBy });
-      }
+      const peeked = peekApproval(taskId, a.action, a.riskLevel, a.params);
+      if (peeked) { ready.push({ assessment: a, approval: peeked }); continue; }
+      const grant = req.capability ? standingFor(req.capability, a.action, a.riskLevel, a.params) : null;
+      if (grant) { ready.push({ assessment: a, grant }); continue; }
+      missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason });
     }
     if (missing.length > 0) {
       ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing } });
@@ -905,6 +957,36 @@ function createAuthorityKernel(opts) {
       err.missing = missing;
       err.assessments = plan.assessments;
       throw err;
+    }
+    for (const item of ready) {
+      const a = item.assessment;
+      if (item.approval) {
+        const spent = consumeApproval(item.approval.id);
+        if (spent.ok !== true) {
+          // Another process spent it between the precheck and here, or it expired in between.
+          incident('APPROVAL_CONSUME_REFUSED', { taskId, action: a.action, approvalId: item.approval.id, code: spent.code });
+          ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
+          const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
+          err.code = 'APPROVAL_REQUIRED';
+          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }];
+          err.assessments = plan.assessments;
+          throw err;
+        }
+        approvalRefs.push({
+          id: spent.approval.id, action: spent.approval.action, riskLevel: spent.approval.riskLevel,
+          kind: spent.approval.kind, approvedBy: spent.approval.approvedBy
+        });
+        continue;
+      }
+      const standing = findStandingApproval(taskId, a.action, a.riskLevel, req.capability, a.params);
+      if (!standing) {
+        const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
+        err.code = 'APPROVAL_REQUIRED';
+        err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused' }];
+        err.assessments = plan.assessments;
+        throw err;
+      }
+      approvalRefs.push({ id: standing.id, action: standing.action, riskLevel: standing.riskLevel, kind: standing.kind, approvedBy: standing.approvedBy });
     }
 
     const allowedActions = Array.from(new Set(req.steps.map((s) => s.action)));
