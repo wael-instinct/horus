@@ -40,7 +40,8 @@ function makeRig() {
 }
 
 function giveGrant(agent, id, actions, params) {
-  return signGrantStanding(agent.horus.kernel, {
+  // The grant is the authority's to record now: the agent holds no kernel to write it with.
+  return signGrantStanding(agent.horus.authority, {
     id,
     capability: id,
     actions,
@@ -76,7 +77,7 @@ module.exports = [
     name: 'SCHEDULE - a task fires at its time with nobody at the keyboard, and says what it ran',
     fn: async () => {
       const rig = makeRig();
-      giveGrant(rig.agent, 'cap-all', ['web.search', 'files.write', 'email.send'], SEND_SCOPE);
+      await giveGrant(rig.agent, 'cap-all', ['web.search', 'files.write', 'email.send'], SEND_SCOPE);
       const runAt = new Date(Date.now() + 1200);
       const task = rig.agent.schedule.add({
         capability: 'cap-all',
@@ -120,7 +121,7 @@ module.exports = [
     name: 'SCHEDULE - a scheduled run queues the step outside its grant instead of blocking',
     fn: async () => {
       const rig = makeRig();
-      giveGrant(rig.agent, 'cap-read', ['web.search', 'files.write']);   // no email.send
+      await giveGrant(rig.agent, 'cap-read', ['web.search', 'files.write']);   // no email.send
       const task = rig.agent.schedule.add({
         capability: 'cap-read',
         request: EN_REQUEST,
@@ -158,7 +159,7 @@ module.exports = [
     name: 'SCHEDULE - a task whose time passed while the daemon was down runs once on the next start, and says so',
     fn: async () => {
       const rig = makeRig();
-      giveGrant(rig.agent, 'cap-all', ['web.search', 'files.write', 'email.send'], SEND_SCOPE);
+      await giveGrant(rig.agent, 'cap-all', ['web.search', 'files.write', 'email.send'], SEND_SCOPE);
       const runAt = new Date(Date.now() - 60 * 1000).toISOString();
       const task = rig.agent.schedule.add({ capability: 'cap-all', request: EN_REQUEST, lang: 'en', runAt });
 
@@ -186,7 +187,7 @@ module.exports = [
     name: 'SCHEDULE - a run interrupted by a dead daemon is reported, never silently repeated',
     fn: async () => {
       const rig = makeRig();
-      giveGrant(rig.agent, 'cap-read', ['web.search']);
+      await giveGrant(rig.agent, 'cap-read', ['web.search']);
       const task = rig.agent.schedule.add({
         capability: 'cap-read',
         request: 'search for AI agent governance',
