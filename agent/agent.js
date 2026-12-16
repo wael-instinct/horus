@@ -359,6 +359,8 @@ function createAgent(opts) {
         taskId: run.taskId,
         action: gate.action,
         riskLevel: gate.riskLevel,
+        // The approval names the step it covers, from the plan the human just saw printed above.
+        params: gate.params || (step ? step.params : undefined),
         authority: ctx.authority,
         channel: approvalChannel
       });

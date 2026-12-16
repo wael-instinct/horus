@@ -146,6 +146,14 @@ function createAuthorityKernel(opts) {
     // An approval is for the thing the person was shown, once. The hash of those params is what
     // makes "what I approved" and "what runs" comparable, and a limit the kernel does not enforce
     // is refused here rather than stored and ignored.
+    // An approval that does not name the params approves whatever the caller does next with the
+    // same task and action: the proof was the POC that granted an approval with no params and then
+    // authorized { id: 'anything-at-all', count: 99 } under it. Every level whose table row needs an
+    // approval now has to say what it covers.
+    if (RISK_TABLE[level].approval !== 'NONE' && (req.params === undefined || req.params === null)) {
+      incident('APPROVAL_PARAMS_REQUIRED', { taskId: req.taskId, action: req.action, riskLevel: level });
+      throw new Error('APPROVAL_PARAMS_REQUIRED: a ' + level + ' approval has to name the params it covers');
+    }
     const limits = req.limits || null;
     if (limits) {
       const unsupported = Object.keys(limits).filter((k) => k !== 'maxUses' && k !== 'expiresAt');
@@ -169,7 +177,9 @@ function createAuthorityKernel(opts) {
       limits,
       // Null means the caller did not say which params it is approving. The kernel then cannot
       // compare, and the approval is only bound to task, action and level.
-      paramsHash: req.paramsHash ? String(req.paramsHash) : (req.params ? sha256(canonical(req.params)) : null),
+      // Computed by the kernel from the params it was given. A caller-supplied hash is ignored: the
+      // approval is for the bytes the kernel saw, not for a digest the caller chose.
+      paramsHash: req.params === undefined || req.params === null ? null : sha256(canonical(req.params)),
       maxUses,
       uses: 0,
       usedAt: null,
@@ -948,7 +958,7 @@ function createAuthorityKernel(opts) {
       if (peeked) { ready.push({ assessment: a, approval: peeked }); continue; }
       const grant = req.capability ? standingFor(req.capability, a.action, a.riskLevel, a.params) : null;
       if (grant) { ready.push({ assessment: a, grant }); continue; }
-      missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason });
+      missing.push({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params });
     }
     if (missing.length > 0) {
       ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing } });
@@ -968,7 +978,7 @@ function createAuthorityKernel(opts) {
           ledger.append({ type: 'kernel.approval_required', taskId, actor: 'authority-kernel', data: { missing: [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }] } });
           const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (' + spent.code + ')');
           err.code = 'APPROVAL_REQUIRED';
-          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code }];
+          err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: spent.code, params: a.params }];
           err.assessments = plan.assessments;
           throw err;
         }
@@ -982,7 +992,7 @@ function createAuthorityKernel(opts) {
       if (!standing) {
         const err = new Error('APPROVAL_REQUIRED: ' + a.action + ' needs ' + a.approvalKind + ' (the grant could not be spent)');
         err.code = 'APPROVAL_REQUIRED';
-        err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused' }];
+        err.missing = [{ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: 'grant spend refused', params: a.params }];
         err.assessments = plan.assessments;
         throw err;
       }

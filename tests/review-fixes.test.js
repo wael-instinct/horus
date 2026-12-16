@@ -263,7 +263,7 @@ module.exports = [
     fn: async () => {
       const h = createHarness();
       const body = 'the key is sk-abcdef0123456789abcdef, do not share it';
-      approve(h, 't1', 'email.send', 'R3');
+      approve(h, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body } });
       const capsule = h.horus.kernel.authorize({
         taskId: 't1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body } }],
@@ -280,7 +280,7 @@ module.exports = [
 
       // A clean body through a capsule of its own still sends, so the scan is about the content.
       // The approval is single-use, so the second send needs its own.
-      approve(h, 't1', 'email.send', 'R3');
+      approve(h, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body: 'hello' } });
       const clean = 'hello';
       const capsule2 = h.horus.kernel.authorize({
         taskId: 't1', agentId: 'agent-1',
@@ -334,7 +334,7 @@ module.exports = [
       // A limit the kernel cannot enforce is refused instead of stored and ignored.
       let limit = null;
       try {
-        h2.horus.kernel.grantApproval({ taskId: 't2', action: 'email.send', riskLevel: 'R3', authority: h2.authority, limits: { maxAmount: '100.00' } });
+        h2.horus.kernel.grantApproval({ taskId: 't2', action: 'email.send', riskLevel: 'R3', authority: h2.authority, params: approved, limits: { maxAmount: '100.00' } });
       } catch (err) { limit = err; }
       a.ok(limit && /UNSUPPORTED_LIMIT/.test(String(limit.message)), 'an unenforceable limit is refused: ' + String(limit && limit.message));
     }
@@ -622,7 +622,7 @@ module.exports = [
     fn: async () => {
       const h = createHarness();
       const steps = [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } }];
-      approve(h, 't1', 'email.send', 'R3');
+      approve(h, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body: 'b' } });
       let refused = null;
       try {
         h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority });
@@ -1107,7 +1107,7 @@ module.exports = [
         { action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } },
         { action: 'store.archive', params: { id: 'report.md', count: 1 } }
       ];
-      approve(h, 't1', 'email.send', 'R3');
+      approve(h, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body: 'b' } });
       let err = null;
       try { issueCapsule(h, steps, { taskId: 't1' }); } catch (e) { err = e; }
       a.ok(err && /APPROVAL_REQUIRED/.test(String(err.message)), 'the plan is refused: ' + String(err && err.message));
@@ -1118,7 +1118,7 @@ module.exports = [
       a.equal(emailApproval.usedAt || null, null, 'nor marked used');
 
       // Once the second step is approved too, the plan goes through and both are spent.
-      approve(h, 't1', 'store.archive', 'R2');
+      approve(h, 't1', 'store.archive', 'R2', { params: { id: 'report.md', count: 1 } });
       const capsule = issueCapsule(h, steps, { taskId: 't1' });
       a.ok(capsule.id, 'the plan is authorized once it can be');
       const after = h.horus.kernel.listApprovals().find((row) => row.action === 'email.send');
@@ -1299,7 +1299,7 @@ module.exports = [
       const ws = tempWorkspace('crash-money');
       const journal = journalFor(ws);
       const h = createHarness({ horus: { journal } });
-      approve(h, 't-money', 'email.send', 'R3');
+      approve(h, 't-money', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body: 'b' } });
       const capsule = h.horus.kernel.authorize({
         taskId: 't-money', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' } }],
@@ -1325,6 +1325,57 @@ module.exports = [
       const again = await rebuilt.execute({ capsule, action: 'email.send', params: { to: 'a@b.c', subject: 's', body: 'b' }, idempotencyKey: 'k-money' });
       a.equal(again.ok, false, 'the retry is refused');
       a.equal(h.calls.send, 1, 'and the message was not sent a second time');
+    }
+  }
+,
+  {
+    // Batch 1(a): an approval that names no params approves whatever the caller does next with the
+    // same task and action. The POC granted an approval with no params and then authorized
+    // { id: 'anything-at-all', count: 99 } under it. Every level whose row needs an approval now
+    // has to say what it covers, and the kernel computes the binding itself.
+    name: 'KERNEL - an approval has to name the params it covers at every level that needs one',
+    fn: async () => {
+      const h = createHarness();
+      // R2 and R3 are the levels a caller can reach directly. R4 has its own earlier gates (an
+      // explicit policy grant and re-authentication), so it never gets as far as the params check
+      // without them; the rule covers it the same way once they are satisfied.
+      const levels = ['R2', 'R3'];
+      for (const level of levels) {
+        let threw = null;
+        try {
+          h.horus.kernel.grantApproval({
+            taskId: 't-noparams-' + level, action: 'email.send', riskLevel: level, authority: h.authority,
+            reauthenticated: true
+          });
+        } catch (err) { threw = err; }
+        a.ok(threw && /APPROVAL_PARAMS_REQUIRED/.test(String(threw.message)), level + ' without params is refused: ' + String(threw && threw.message));
+        a.equal(h.horus.kernel.listApprovals().filter((row) => row.taskId === 't-noparams-' + level).length, 0, level + ' left no approval behind');
+      }
+
+      // The approval it does accept carries the hash of the params the kernel was shown, and a hash
+      // the caller makes up is ignored rather than stored.
+      const params = { to: 'client@example.com', subject: 's', body: 'b' };
+      const honest = h.horus.kernel.grantApproval({
+        taskId: 't-honest', action: 'email.send', riskLevel: 'R3', params, authority: h.authority
+      });
+      a.ok(honest.paramsHash, 'the approval records a params hash');
+      const forged = h.horus.kernel.grantApproval({
+        taskId: 't-forged', action: 'email.send', riskLevel: 'R3', params,
+        paramsHash: 'a'.repeat(64), authority: h.authority
+      });
+      a.notEqual(forged.paramsHash, 'a'.repeat(64), 'a caller-supplied hash is not stored');
+      a.equal(forged.paramsHash, honest.paramsHash, 'the kernel hashes what it was shown');
+
+      // And the approval it records does not cover other params.
+      let refused = null;
+      try {
+        h.horus.kernel.authorize({
+          taskId: 't-honest', agentId: 'agent-1',
+          steps: [{ action: 'email.send', params: { to: 'someone-else@example.com', subject: 's', body: 'b' } }],
+          authority: h.authority, provenance: traceOf([{ action: 'email.send' }])
+        });
+      } catch (err) { refused = err; }
+      a.ok(refused && /APPROVAL_REQUIRED/.test(String(refused.message)), 'other params are not covered: ' + String(refused && refused.message));
     }
   }
 ];

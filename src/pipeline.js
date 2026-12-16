@@ -144,7 +144,9 @@ function createHorus(opts) {
         assessments: assessment.assessments,
         gate: assessment.assessments
           .filter((a) => a.decision === 'NEEDS_APPROVAL')
-          .map((a) => ({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason }))
+          // The params travel with the gate entry so whoever grants the approval can name the step
+          // it covers, and the gate the human reads is the same object the approval is bound to.
+          .map((a) => ({ action: a.action, riskLevel: a.riskLevel, approvalKind: a.approvalKind, reason: a.reason, params: a.params }))
       };
     }
     return authorizeAndRun(task, req.authority);

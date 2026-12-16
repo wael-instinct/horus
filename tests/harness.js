@@ -123,6 +123,8 @@ function issueCapsule(h, steps, extra) {
   }, extra && extra.options ? extra.options : {}));
 }
 
+// The approval names the params it covers, because the kernel refuses one that does not. A test
+// that approves and then runs a step passes the same params to both.
 function approve(h, taskId, action, riskLevel, extra) {
   return h.horus.kernel.grantApproval(Object.assign({
     taskId, action, riskLevel, authority: h.authority

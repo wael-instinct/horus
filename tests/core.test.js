@@ -88,7 +88,7 @@ module.exports = [
       );
       a.equal(h.calls.send, 0);
 
-      const approval = approve(h, 't1', 'email.send', 'R3');
+      const approval = approve(h, 't1', 'email.send', 'R3', { params: { to: 'client@example.com', subject: 's', body: 'b' } });
       const capsule = h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.authority, provenance: traceOf(steps) });
       a.equal(capsule.riskLevel, 'R3');
       a.equal(capsule.approvals.length, 1);
@@ -133,7 +133,7 @@ module.exports = [
       a.equal(write.passed, true);
 
       // R2 through the gateway: store.archive has an independent verifier, so V3 passes.
-      approve(h, 'task-1', 'store.archive', 'R2');
+      approve(h, 'task-1', 'store.archive', 'R2', { params: { id: 'report.md', count: 1 } });
       const capsule = issueCapsule(h, [{ action: 'store.archive', params: { id: 'report.md', count: 1 } }]);
       const archive = await h.horus.gateway.execute({ capsule, action: 'store.archive', params: { id: 'report.md', count: 1 }, idempotencyKey: 'k1' });
       a.equal(archive.verification.level, 'V3');
@@ -143,7 +143,7 @@ module.exports = [
       const registry = createToolRegistry();
       registry.register({ action: 'external.call', riskLevel: 'R2', params: { url: { type: 'string', required: true } }, handler: () => ({ ok: true, data: {} }) });
       const h2 = createHarness({ registry });
-      approve(h2, 't1', 'external.call', 'R2', { kind: 'NOTICE' });
+      approve(h2, 't1', 'external.call', 'R2', { kind: 'NOTICE', params: { url: 'https://x.example' } });
       const capsule2 = h2.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps: [{ action: 'external.call', params: { url: 'https://x.example' } }], authority: h2.authority });
       const call = await h2.horus.gateway.execute({ capsule: capsule2, action: 'external.call', params: { url: 'https://x.example' }, idempotencyKey: 'k2' });
       a.equal(call.ok, false);
@@ -161,7 +161,7 @@ module.exports = [
       // the same scan used to run only on the result, by which point the mail had gone out.
       const h3 = createHarness();
       const body = 'الرقم 4111 1111 1111 1111';
-      approve(h3, 't1', 'email.send', 'R3');
+      approve(h3, 't1', 'email.send', 'R3', { params: { to: 'a@b.c', subject: 's', body } });
       const capsule3 = h3.horus.kernel.authorize({
         taskId: 't1', agentId: 'agent-1',
         steps: [{ action: 'email.send', params: { to: 'a@b.c', subject: 's', body } }],

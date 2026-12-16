@@ -51,7 +51,9 @@ function show(title) {
     show('2) بوابة الموافقة: مطلوب قرار بشري');
     for (const g of run.gate) console.log('  -', g.action, g.riskLevel, g.approvalKind, '|', g.reason);
     const approval = horus.kernel.grantApproval({
-      taskId: run.taskId, action: 'email.send', riskLevel: 'R3', authority, channel: 'cli'
+      taskId: run.taskId, action: 'email.send', riskLevel: 'R3',
+      params: run.gate && run.gate[0] && run.gate[0].params,
+      authority, channel: 'cli'
     });
     console.log('  موافقة صادرة:', approval.id);
     show('3) بعد الموافقة: كبسولة موقعة ثم تنفيذ');

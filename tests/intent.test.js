@@ -93,7 +93,7 @@ module.exports = [
       a.equal(h.calls.send, 0, 'nothing was sent before the approval');
 
       const approval = h.horus.kernel.grantApproval({
-        taskId: run.taskId, action: 'email.send', riskLevel: 'R3', authority: h.authority, channel: 'test'
+        taskId: run.taskId, action: 'email.send', riskLevel: 'R3', params: run.gate[0].params, authority: h.authority, channel: 'test'
       });
       a.ok(approval.id, 'the kernel recorded an approval');
       const resumed = await h.horus.resumeTask({ taskId: run.taskId, authority: h.authority });
