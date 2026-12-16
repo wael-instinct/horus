@@ -107,7 +107,7 @@ async function main() {
       status: result.status,
       runId: result.runId,
       executed: result.executed,
-      persisted: agent.horus.ledger.verify()
+      persisted: await agent.horus.ledger.verify()
     });
     return;
   }
@@ -208,7 +208,7 @@ async function main() {
 
   if (command === 'verify') {
     const agent = buildAgent();
-    print({ chain: agent.horus.ledger.verify() });
+    print({ chain: await agent.horus.ledger.verify() });
     return;
   }
 

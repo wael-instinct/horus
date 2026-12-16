@@ -61,10 +61,19 @@ async function startAuthority(workspace) {
         pid: child.pid,
         publicKeyPem: fs.existsSync(publicPath) ? fs.readFileSync(publicPath, 'utf8') : null,
         output: () => out,
+        // The child is unref'd, so its 'exit' event is not something to wait on: the loop can end
+        // before it arrives. The socket name is the thing that goes away when the authority stops,
+        // and polling it keeps a timer alive while we wait, which is what makes the wait real.
         stop: () => new Promise((done) => {
           if (child.exitCode !== null) return done();
-          child.once('exit', () => done());
-          child.kill('SIGTERM');
+          try { child.kill('SIGTERM'); } catch (err) { return done(); }
+          const deadline = Date.now() + 5000;
+          const timer = setInterval(() => {
+            if (!fs.existsSync(socketPath) || Date.now() > deadline) {
+              clearInterval(timer);
+              done();
+            }
+          }, 20);
         })
       });
     });
@@ -86,6 +95,16 @@ function ensureAuthority(workspace) {
   return RUNNING.get(key);
 }
 
+// Stop the authority for one workspace and forget it, so the next call starts a fresh one. This is
+// how a test asks for a restart: the grant has to survive the authority going away and coming back,
+// which is the property, and it is not the same as surviving a second client connecting.
+async function stopAuthority(workspace) {
+  const key = path.resolve(workspace);
+  const pending = RUNNING.get(key);
+  RUNNING.delete(key);
+  if (pending) await pending.then((rig) => rig.stop()).catch(() => {});
+}
+
 function stopAll() {
   const stops = [];
   for (const pending of RUNNING.values()) stops.push(pending.then((rig) => rig.stop()).catch(() => {}));
@@ -105,4 +124,4 @@ function answering(socketPath) {
   return client.callOrThrow('ping', {}).then(() => true).catch(() => false);
 }
 
-module.exports = { startAuthority, ensureAuthority, stopAll };
+module.exports = { startAuthority, ensureAuthority, stopAuthority, stopAll };

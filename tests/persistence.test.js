@@ -21,7 +21,7 @@ const AUTHORITY = { kind: 'human', userId: 'user-wael' };
 const EN_REQUEST = 'search for AI agent governance, write a report and email it to demo@example.com';
 const ROOT = path.join(__dirname, '..');
 const WORKER = path.join(__dirname, 'fixtures', 'worker.js');
-const { ensureAuthority } = require('./daemon-rig');
+const { ensureAuthority, stopAuthority } = require('./daemon-rig');
 
 // The temp workspace is created and remembered by tests/tmp.js, which removes it on exit.
 const tempWorkspace = require('./tmp').tempWorkspace;
@@ -80,7 +80,10 @@ module.exports = [
       a.equal(created.code, 0, created.err);
       a.equal(created.json.grant.id, 'tomorrow-summary');
 
-      // a second process: nothing shared but the workspace directory
+      // The authority goes away and comes back: nothing shared but the workspace directory, and the
+      // grant has to be on disk for the new one to find it. A second client on a running authority
+      // would prove nothing about the file.
+      await stopAuthority(workspace);
       const reopened = await runWorker(['grants', workspace]);
       a.equal(reopened.code, 0, reopened.err);
       const grant = reopened.json.grants[0];
