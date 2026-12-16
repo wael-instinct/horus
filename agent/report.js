@@ -41,7 +41,9 @@ function composeReport(input) {
     lines.push('');
     lines.push(
       results.length > 0
-        ? 'المصادر اللي فوق بتغطي الموضوع من ناحية الحوكمة والتشغيل. أهم نقطة اتكررت: الفصل بين الاقتراح والتصريح والتنفيذ، وإن أي أتمتة محتاجة تفويض ضيق بتاريخ انتهاء، وأي حاجة برّه التفويض بتستنى موافقة بشرية.'
+        // A summary has to come from the results. Nothing here reads them, so nothing here claims
+        // what they say: the report lists the sources and says plainly that it did not summarise them.
+        ? 'مفيش خلاصة اتولّدت. التقرير ده بيسرد المصادر اللي البحث رجّعها وبس، وما بيقولش حاجة عن محتواها. اقروا المصادر نفسها قبل ما تعتمدوا على أي حاجة هنا.'
         : 'الطلب ما رجّعش مصادر في البحث الحالي، فالتقرير ده تسجيل للطلب نفسه وللخطة اللي اتنفذت.'
     );
     lines.push('');
@@ -69,7 +71,9 @@ function composeReport(input) {
     lines.push('');
     lines.push(
       results.length > 0
-        ? 'The sources above cover the topic from the governance and operations side. The point that repeats: separate proposing from authorizing from executing, give any automation a narrow grant with an expiry, and let anything outside that grant wait for a human.'
+        // The same rule as the Arabic branch: a summary that is not derived from the results is an
+        // invented claim, and this file cannot derive one. It lists the sources and says so.
+        ? 'No summary was generated. This report lists the sources the search returned and says nothing about what they contain. Read them before relying on any of it.'
         : 'The search returned no sources, so this report records the request itself and the plan that ran.'
     );
     lines.push('');

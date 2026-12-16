@@ -21,11 +21,14 @@ const humanKey = require('../agent/human-key');
 const { stopAll } = require('./daemon-rig');
 const { ensureAuthority } = require('../authority/spawn');
 const { createRemoteSigner } = require('../agent/remote-signer');
+const { composeReport } = require('../agent/report');
 const tempWorkspace = require('./tmp').tempWorkspace;
 
 const PASS = 'correct horse battery staple';
 const AUTHORITY = { kind: 'human', userId: 'user-wael' };
-const READ_REQUEST = 'search the web for the price of a HORUS licence';
+// A query the bundled corpus answers, so the read-only test sees search results whichever provider
+// answers: the defect this guards against only showed up when a search returned something.
+const READ_REQUEST = 'search the web for the approval gate and standing grants';
 const WRITE_REQUEST = 'search the web for the price of a HORUS licence and email it to sara@example.com';
 
 function request(url, options) {
@@ -143,6 +146,26 @@ async function driveRun(base, token, taskId, opts) {
 
 module.exports = [
   {
+    name: 'RUN ROUTE - a report with sources does not claim what they say',
+    fn: async () => {
+      const results = [
+        { title: 'Horus Music distribution pricing', url: 'https://example.org/music', snippet: 'Distribution plans for musicians.' },
+        { title: 'AISO Tools', url: 'https://example.org/camera', snippet: 'US$49 per month for one security camera.' }
+      ];
+      const en = composeReport({ lang: 'en', request: 'search the web for the price of a HORUS licence', query: 'price of a HORUS licence', results, mode: 'scripted' });
+      const ar = composeReport({ lang: 'ar', request: 'ابحث عن سعر رخصة هوروس', query: 'سعر رخصة هوروس', results, mode: 'scripted' });
+      // The sources are listed, and the report says it did not summarise them.
+      a.ok(en.includes('Horus Music distribution pricing'), 'the source titles are in the report');
+      a.ok(/No summary was generated/.test(en), 'and it says no summary was generated: ' + en.split('## Summary')[1]);
+      a.ok(!/governance|proposing from authorizing|separate proposing/i.test(en), 'no claim the sources did not make');
+      a.ok(ar.includes('مفيش خلاصة اتولّدت'), 'the Arabic branch says the same: ' + ar.split('## الخلاصة')[1]);
+      a.ok(!/الحوكمة والتشغيل/.test(ar), 'and makes no claim of its own');
+      // With no results it still says what happened instead of inventing a summary.
+      const empty = composeReport({ lang: 'en', request: 'q', query: 'q', results: [], mode: 'scripted' });
+      a.ok(/returned no sources/.test(empty), 'an empty search says it returned nothing');
+    }
+  },
+  {
     name: 'RUN ROUTE - a refused statement stops the step: the child\'s own yes cannot run a tool',
     fn: async () => {
       const ws = rig();
@@ -231,6 +254,11 @@ module.exports = [
   {
     name: 'RUN ROUTE - a read-only request still goes through assessment and authorization, and finishes',
     fn: async () => {
+      // The child is the CLI's code path and searches the live web by default, which this machine does
+      // not have. The corpus answers this query, so the run sees real results: that is what makes the
+      // "no write nobody asked for" assertion below mean something instead of passing on an empty search.
+      const previousProvider = process.env.HORUS_SEARCH_PROVIDER;
+      process.env.HORUS_SEARCH_PROVIDER = 'offline';
       const ws = rig();
       const ui = createUiServer({ workspace: ws });
       const listening = await ui.listen('127.0.0.1');
@@ -243,7 +271,14 @@ module.exports = [
         });
         a.equal(started.status, 200, 'the run starts: ' + started.body);
         const done = await driveRun(base, ui.token, started.json.taskId);
-        a.equal(done.approvals.length, 1, 'a read-only request asks the person once');
+        a.equal(done.approvals.length, 1, 'a read-only request asks the person once: ' + JSON.stringify(done.approvals.map((x) => x.stage)));
+        a.ok(!(done.state.note.result.executed || []).includes('files.write'),
+          'and it writes no file nobody asked for: ' + JSON.stringify(done.state.note.result.executed));
+        // The search really answered: the corpus has this query, so the step executed and did not
+        // fail. Without that, "no write" would be true only because there was nothing to write about.
+        const chainTypes = await eventsFor(ws, started.json.taskId);
+        a.ok(chainTypes.includes('tool.executed'), 'the search step executed: ' + chainTypes.join(','));
+        a.ok(!chainTypes.includes('tool.failed'), 'and it did not fail: ' + chainTypes.join(','));
         a.equal(done.state.exitCode, 0, 'the child exited cleanly: ' + JSON.stringify(done.state.note && done.state.note.stderr));
         a.equal(done.state.note.source, 'agent', 'the results are recorded as the agent\'s note');
         a.equal(done.state.note.authority, false, 'and not as the authority\'s');
@@ -255,6 +290,8 @@ module.exports = [
         a.ok(types.some((t) => /authorized|capsule/.test(t)), 'and authorized: ' + types.join(','));
         a.ok(!types.includes('approval.granted'), 'a read-only run has no approval step: ' + types.join(','));
       } finally {
+        if (previousProvider === undefined) delete process.env.HORUS_SEARCH_PROVIDER;
+        else process.env.HORUS_SEARCH_PROVIDER = previousProvider;
         await ui.close();
         stopAll();
       }

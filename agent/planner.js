@@ -90,7 +90,10 @@ function createScriptedPlanner(opts) {
       return { mode: 'scripted', steps, notes, wants };
     }
 
-    if (wants.write || results.length > 0) {
+    // Only a request that asked for a write gets a write. The results of a search are not a reason to
+    // write a file: a request to search has to stay a request to search, and a report nobody asked for
+    // is a stage the person never requested and would have to approve.
+    if (wants.write) {
       const report = composeReport({ lang, request: text, query, topic: query, results, mode: 'scripted' });
       steps.push({
         action: 'files.write',

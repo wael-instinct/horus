@@ -44,7 +44,12 @@
      the same run - so nothing here is ever a dump. */
   .plist { margin: 10px 0 0; padding: 0; }
   .prow { padding: 8px 0; border-top: 1px solid var(--line); }
+  /* The label keeps the page's alignment even though its own text may be a left-to-right key name:
+     plaintext would let the key decide the line's direction and push "to" to the far edge, leaving
+     the value at the other edge on the next line. The name and its value belong on the same side. */
   .prow dt { font-size: 12px; color: var(--dim); unicode-bidi: plaintext; }
+  [dir="rtl"] .prow dt { text-align: right; }
+  [dir="ltr"] .prow dt { text-align: left; }
   /* The value block keeps the page's direction, so it starts where the label starts - right on the
      Arabic page - and the value inside it carries its own direction as an inline run. A block with
      dir="auto" would align the line to the value's direction instead of the page's. */
@@ -205,6 +210,7 @@
       planTitle: 'The plan for this stage, exactly as it will run',
       stepGate: 'this step needs your approval',
       stageRan: 'this stage has run',
+      stageWaiting: 'waiting for your passphrase',
       planRan: 'The plan this stage ran, as it ran',
       logNote: "The agent's own output, as it printed it",
       approveStage: 'Approve this stage',
@@ -252,6 +258,7 @@
       planTitle: 'خطة المرحلة دي، بالظبط زي ما هتتنفّذ',
       stepGate: 'الخطوة دي محتاجة موافقتك',
       stageRan: 'المرحلة دي خلصت',
+      stageWaiting: 'مستنية كلمة السر',
       planRan: 'الخطة اللي المرحلة دي نفّذتها، زي ما اتنفّذت',
       logNote: 'كلام الوكيل زي ما طبعه',
       approveStage: 'وافق على المرحلة',
@@ -622,9 +629,28 @@
       ));
     }
 
+    // A finished run puts its outcome above everything: what happened is the thing a person is looking
+    // for, and the plan below it is then history rather than a request.
+    var finished = data.running === false && data.note && data.note.result;
+    if (finished) {
+      var resultCard = make('div', 'card');
+      var rhead = make('div', 'row');
+      rhead.appendChild(make('h2', '', t.resultTitle));
+      rhead.appendChild(make('span', 'badge', String(data.note.result.status || '')));
+      resultCard.appendChild(rhead);
+      if (data.note.result.reason) resultCard.appendChild(make('div', 'dim', String(data.note.result.reason)));
+      host.appendChild(resultCard);
+    }
+
     var card = make('div', 'card');
     var head = make('div', 'row');
-    head.appendChild(make('h2', '', t.stage + ' ' + data.stage + ' · ' + (planIsHistory ? t.stageRan : (data.running ? t.running : t.finished))));
+    // The label has to match the state the run is actually in, and it must not repeat the card above
+    // it: a stage waiting for a passphrase says so once, in the heading of the card that asks for it,
+    // so the plan below carries only its stage number.
+    var stageWord = planIsHistory
+      ? t.stageRan
+      : (data.status === 'AWAITING_PERSON' ? null : (data.running ? t.running : t.finished));
+    head.appendChild(make('h2', '', t.stage + ' ' + data.stage + (stageWord ? ' · ' + stageWord : '')));
     card.appendChild(head);
     if (data.shown && data.shown.steps && data.shown.steps.length > 0) {
       card.appendChild(make('div', 'dim', planIsHistory ? t.planRan : t.planTitle));
@@ -653,17 +679,13 @@
       // Saying so is the difference between "this is the agent's own words" and "the translation
       // failed".
       logCard.appendChild(make('div', 'dim', t.logNote));
-      var lines = String(data.log).split('\n').filter(function (line) { return line.trim() !== ''; });
+      // The last line of the child's output is the machine-readable account the server already parsed
+      // into the result card. It is not something a person reads, so it stays out of the log.
+      var lines = String(data.log).split('\n').filter(function (line) {
+        return line.trim() !== '' && line.indexOf('HORUS_CHILD_RESULT ') !== 0;
+      });
       logCard.appendChild(make('pre', 'log', lines.slice(-40).join('\n')));
       host.appendChild(logCard);
-    }
-    if (data.note && data.note.result) {
-      var resultCard = make('div', 'card');
-      var rhead = make('div', 'row');
-      rhead.appendChild(make('h2', '', t.resultTitle));
-      rhead.appendChild(make('span', 'badge', String(data.note.result.status || '')));
-      resultCard.appendChild(rhead);
-      host.appendChild(resultCard);
     }
   }
 
@@ -671,7 +693,9 @@
     if (!runId) return Promise.resolve();
     return api('GET', '/api/run?taskId=' + encodeURIComponent(runId)).then(function (data) {
       renderRun(data);
-      if (!data.running) stopRunPolling();
+      // Keep asking until the note is there: the child's exit and its note are written by the server in
+      // that order, and stopping on the exit alone can leave the page one poll short of the result.
+      if (!data.running && data.note) stopRunPolling();
       return data;
     }).catch(function (err) {
       stopRunPolling();

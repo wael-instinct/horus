@@ -182,7 +182,13 @@ function createUiServer(opts) {
     child.stdout.on('data', (chunk) => { run.stdout += chunk.toString('utf8'); });
     child.stderr.on('data', (chunk) => { run.stderr += chunk.toString('utf8'); });
     child.on('error', (err) => { run.stderr += String(err && err.message ? err.message : err); });
-    child.on('close', (code) => { run.exitCode = code; writeRunNote(run); });
+    // The note is written before the exit code is set, so a page that stops polling the moment it
+    // sees the child gone cannot stop one poll too early and lose the result it was waiting for.
+    child.on('close', (code) => {
+      run.exitCode = code;
+      writeRunNote(run);
+      run.finishedAt = now().toISOString();
+    });
     // The request goes on the child's stdin, not in its arguments: a request can name a person and a
     // message body, and this machine's process list is readable by every user on it.
     child.stdin.end(JSON.stringify({
