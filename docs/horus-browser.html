@@ -7714,6 +7714,8 @@ function inProcess(kernel, aocs, ledger) {
     listApprovals: call('listApprovals'),
     getCapsule: call('getCapsule'),
     revoke: call('revoke'),
+    // The chain is the authority's, so its checkpoint is too: this asks, it does not write.
+    checkpoint: async () => kernel.checkpoint(),
     // AOCS, in the same shape over either side: a review is a question to whoever holds the chain
     // and the agent states.
     aocs: aocs || null,
@@ -7776,6 +7778,7 @@ function overSocket(client, facts) {
     attest: call('attest'),
     listApprovals: async () => (await client.callOrThrow('approvals', {})).approvals,
     getCapsule: async (capsuleId) => (await client.callOrThrow('capsule', { capsuleId })).capsule,
+    checkpoint: async () => (await client.callOrThrow('checkpoint', {})).checkpoint,
     revoke: (capsuleId, input) => client.callOrThrow('revoke', Object.assign({}, input || {}, { capsuleId })),
     kernel: null
   };
@@ -8555,8 +8558,13 @@ function createAuthorityLedger(opts) {
   }
 
   async function verify() {
-    const events = await allEvents();
-    const verdict = verifyChain(events);
+    const result = await options.client.callOrThrow('chain', { from: 0 });
+    const events = result.events || [];
+    // The authority's verdict is the one that counts: it is the process holding the file and the
+    // checkpoint. The local recomputation is the fallback for an authority that does not send one,
+    // and the two agree on the hash chain by construction.
+    const local = verifyChain(events);
+    const verdict = Object.assign({}, local, result.verdict || {});
     return Object.assign({}, verdict, {
       length: events.length,
       head: events.length > 0 ? events[events.length - 1].hash : null
@@ -8572,6 +8580,9 @@ function createAuthorityLedger(opts) {
     list,
     allEvents,
     verify,
+    // The checkpoint file sits beside the chain, which the authority owns. Asking is the only way
+    // the agent can have one without a second writer in the authority's state directory.
+    checkpoint: () => options.client.callOrThrow('checkpoint', {}).then((reply) => reply.checkpoint),
     // A synchronous length is not available over a socket. This getter exists so a call site that
     // still reads it fails loudly here instead of silently reading zero.
     get length() {

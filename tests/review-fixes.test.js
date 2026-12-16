@@ -406,7 +406,7 @@ module.exports = [
     // so any other value from a policy engine was read as an allow.
     name: 'KERNEL - an_unknown_policy_decision_is_denied',
     fn: async () => {
-      const h = createHarness({ horus: { policy: { evaluate: () => ({ decision: 'ALLOW_WITH_LOG', reason: 'looks fine' }) } } });
+      const h = createHarness({ authorityOptions: { policy: { evaluate: () => ({ decision: 'ALLOW_WITH_LOG', reason: 'looks fine' }) } } });
       let err = null;
       try {
         issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
@@ -938,7 +938,7 @@ module.exports = [
       }, humanKeyOptions()));
       const agent = make();
       await agent.run({ request: 'ابحث عن سوق الوكلاء', lang: 'en', authority: HUMAN });
-      const checkpoint = agent.horus.ledger.checkpoint();
+      const checkpoint = await agent.horus.ledger.checkpoint();
       a.equal(checkpoint.ok, true, 'the chain was checkpointed');
       a.ok(fs.existsSync(path.join(dir, 'state', 'ledger.jsonl.checkpoint.json')), 'the checkpoint file is there');
 
@@ -1154,7 +1154,7 @@ module.exports = [
         userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
         approval: { ask: async () => true }
       }, humanKeyOptions()));
-      first.horus.kernel.grantApproval({
+      await first.horus.authority.grantApproval({
         taskId: 'task-race', action: 'email.send', riskLevel: 'R3', params,
         statement: TEST_HUMAN.statement({ operation: 'approve', taskId: 'task-race', action: 'email.send', riskLevel: 'R3', params })
       });
@@ -1520,7 +1520,6 @@ module.exports = [
     name: 'KERNEL - a plan that cannot spend its grant leaves the approval it already spent unspent',
     fn: async () => {
       const { createAgent } = require('../agent/agent');
-      const { createApprovalStore } = require('../agent/persistence');
       const dir = tempWorkspace('c-tx');
       const grantsFile = path.join(dir, 'state', 'grants.json');
       // A grants store that saves normally and refuses every spend, the way a lock it cannot get does.
@@ -1534,20 +1533,35 @@ module.exports = [
         spend: () => ({ ok: false, code: 'LOCK_TIMEOUT', reason: 'another process holds the grants lock' }),
         writeUnderLock: (next) => { rows.length = 0; (next || []).forEach((row) => rows.push(JSON.parse(JSON.stringify(row)))); return { ok: true }; }
       };
+      // This is a rule about what the kernel does when its grants store refuses, so the kernel is
+      // the test's: an in-process authority built over the failing store, and the approvals file it
+      // is asked about. A daemon would have its own stores and the refusal would never be reached.
+      const { createLocalAuthority } = require('../src/local-authority');
+      const { createApprovalStore } = require('../agent/persistence');
       const agent = createAgent(Object.assign({
         userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
-        approval: { ask: async () => true }, grantsStore
+        approval: { ask: async () => true },
+        authorityFactory: (registry, keys) => createLocalAuthority({
+          registry,
+          humanPublicKeyPem: keys.humanPublicKeyPem,
+          humanKeyFingerprint: keys.humanKeyFingerprint,
+          grantsStore,
+          approvalsStore: createApprovalStore({
+            file: path.join(dir, 'state', 'approvals.json'),
+            lock: path.join(dir, 'state', 'state.lock')
+          })
+        })
       }, humanKeyOptions()));
-      const kernel = agent.horus.kernel;
+      const kernel = agent.horus.authority;
       const sendParams = { to: 'a@b.c', subject: 's', body: 'b' };
       const grantParams = { to: 'c@d.e', subject: 's2', body: 'b2' };
-      signGrantStanding(kernel, {
+      await signGrantStanding(kernel, {
         id: 'g-send', capability: 'cap-tx', actions: ['email.send'],
         params: { 'email.send': { to: { allow: ['c@d.e'] }, subject: { any: true }, body: { any: true } } },
         budget: { maxUses: 5 }, expiresAt: new Date(Date.now() + 3600 * 1000).toISOString(),
         authority: { kind: 'human', userId: 'user-wael' }
       });
-      const approval = kernel.grantApproval({
+      const approval = await kernel.grantApproval({
         taskId: 'task-tx', action: 'email.send', riskLevel: 'R3', params: sendParams,
         statement: TEST_HUMAN.statement({ operation: 'approve', taskId: 'task-tx', action: 'email.send', riskLevel: 'R3', params: sendParams })
       });
@@ -1555,7 +1569,7 @@ module.exports = [
 
       let refused = null;
       try {
-        signAuthorize(kernel, {
+        await signAuthorize(kernel, {
           taskId: 'task-tx', agentId: 'agent-1',
           capability: 'cap-tx',
           steps: [
@@ -1568,7 +1582,7 @@ module.exports = [
       } catch (err) { refused = err; }
       a.ok(refused && /APPROVAL_REQUIRED/.test(String(refused.message)), 'the plan is refused: ' + String(refused && refused.message));
 
-      const onRecord = kernel.listApprovals().find((row) => row.id === approval.id);
+      const onRecord = (await kernel.listApprovals()).find((row) => row.id === approval.id);
       a.equal(onRecord.uses || 0, 0, 'the approval is not left spent');
       a.equal(onRecord.usedAt || null, null, 'nor marked used');
       const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'state', 'approvals.json'), 'utf8')).approvals.find((row) => row.id === approval.id);

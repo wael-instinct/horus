@@ -45,6 +45,9 @@ const OPS = Object.freeze({
   'set-agent-state': { deadlineMs: 5000 },
   attest: { deadlineMs: 2000 },
   capsule: { deadlineMs: 2000 },
+  // The checkpoint is a fact about the chain the authority owns: it records how far the chain had
+  // got, in a file next to it. The agent cannot write that file and must not pretend to, so it asks.
+  checkpoint: { deadlineMs: 2000 },
   review: { deadlineMs: 5000 },
   scan: { deadlineMs: 5000 },
   'kill-switch': { deadlineMs: 5000 },

@@ -153,7 +153,20 @@ function createAuthorityServer(opts) {
     },
     chain: (req) => {
       const from = Number.isInteger(req.from) ? req.from : 0;
-      return { events: ledger.list().slice(from) };
+      // The verdict travels with the rows. The agent can recompute the hash chain, but only the
+      // authority can compare it with the checkpoint on disk and with the head it last saw, and a
+      // verdict that dropped those answers would be a weaker one wearing the same name.
+      let verdict = null;
+      if (typeof ledger.verify === 'function') {
+        try { verdict = ledger.verify(); } catch (err) { verdict = null; }
+      }
+      return { events: ledger.list().slice(from), verdict };
+    },
+    checkpoint: () => {
+      if (typeof ledger.checkpoint !== 'function') {
+        throw new Error('CHECKPOINT_UNAVAILABLE: this authority has no checkpoint to write');
+      }
+      return { checkpoint: ledger.checkpoint() };
     },
     state: (req) => {
       const agentId = String(req.agentId || '');

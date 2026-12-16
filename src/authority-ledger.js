@@ -35,8 +35,13 @@ function createAuthorityLedger(opts) {
   }
 
   async function verify() {
-    const events = await allEvents();
-    const verdict = verifyChain(events);
+    const result = await options.client.callOrThrow('chain', { from: 0 });
+    const events = result.events || [];
+    // The authority's verdict is the one that counts: it is the process holding the file and the
+    // checkpoint. The local recomputation is the fallback for an authority that does not send one,
+    // and the two agree on the hash chain by construction.
+    const local = verifyChain(events);
+    const verdict = Object.assign({}, local, result.verdict || {});
     return Object.assign({}, verdict, {
       length: events.length,
       head: events.length > 0 ? events[events.length - 1].hash : null
@@ -52,6 +57,9 @@ function createAuthorityLedger(opts) {
     list,
     allEvents,
     verify,
+    // The checkpoint file sits beside the chain, which the authority owns. Asking is the only way
+    // the agent can have one without a second writer in the authority's state directory.
+    checkpoint: () => options.client.callOrThrow('checkpoint', {}).then((reply) => reply.checkpoint),
     // A synchronous length is not available over a socket. This getter exists so a call site that
     // still reads it fails loudly here instead of silently reading zero.
     get length() {
