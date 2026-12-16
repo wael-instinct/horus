@@ -83,6 +83,25 @@ function createAuthorityClient(opts) {
     });
   }
 
+  // A path that is not there yet, or is there with nothing behind it, is the state the authority is in
+  // for a moment while it renames its freshly bound socket onto the real path - and for a moment while
+  // another process is starting it. Neither is a dead authority, so a call waits for the path to settle
+  // before it calls it stale. A genuinely stale socket still fails, one budget later, with the same
+  // words it used to fail with immediately.
+  const settleMs = Number(options.settleMs) > 0 ? Number(options.settleMs) : 1500;
+  const settleStepMs = 25;
+  function retriable(err) {
+    const cause = err && err.cause;
+    const code = cause && cause.code;
+    return code === 'ENOENT' || code === 'ECONNREFUSED' || code === 'EAGAIN';
+  }
+  async function settle(err, startedAt) {
+    if (!retriable(err)) return false;
+    if (Date.now() - startedAt >= settleMs) return false;
+    await new Promise((resolve) => setTimeout(resolve, settleStepMs));
+    return true;
+  }
+
   // One call: deadline, one retry on a transport failure, and the response or a refusal. A refusal
   // from the authority is returned, not thrown: the caller needs its code and its missing list.
   async function call(op, payload) {
@@ -93,20 +112,32 @@ function createAuthorityClient(opts) {
     }
     const deadlineMs = defaultDeadline || protocol.deadlineFor(op);
     const message = Object.assign({ id: protocol.makeId(), op }, payload || {});
+    const startedAt = Date.now();
     let first = null;
-    try {
-      return await once(message, deadlineMs);
-    } catch (err) {
-      first = err;
-    }
-    // A second attempt with the same id: the authority answers from its replay cache if it saw the
-    // first one, so this cannot spend anything twice.
-    try {
-      return await once(message, deadlineMs);
-    } catch (err) {
-      const failure = unavailable(String(err && err.message ? err.message : err) + ' (after a retry with the same id)', first);
-      failure.attempts = 2;
-      throw failure;
+    let attempts = 0;
+    for (;;) {
+      attempts += 1;
+      try {
+        return await once(message, deadlineMs);
+      } catch (err) {
+        if (!first) first = err;
+        // While the path is settling, keep asking with the same id: the authority answers from its
+        // replay cache if it saw an earlier attempt, so this cannot spend anything twice.
+        if (await settle(err, startedAt)) continue;
+        // One last try after the settle budget, which is what an ordinary single retry was.
+        if (attempts === 1 && !retriable(err)) {
+          try {
+            return await once(message, deadlineMs);
+          } catch (again) {
+            const failure = unavailable(String(again && again.message ? again.message : again) + ' (after a retry with the same id)', first);
+            failure.attempts = attempts + 1;
+            throw failure;
+          }
+        }
+        const failure = unavailable(String(err && err.message ? err.message : err), first);
+        failure.attempts = attempts;
+        throw failure;
+      }
     }
   }
 

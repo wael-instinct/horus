@@ -299,8 +299,13 @@ function createAuthorityServer(opts) {
         resolve(value);
       };
       socket.on('connect', () => finish(true));
-      socket.on('error', () => finish(false));
-      const timer = setTimeout(() => finish(false), 250);
+      // A refusal or a missing path is a definite no. Anything else - a timeout, a connect that never
+      // completes because the authority's event loop is busy - means something is there and has not
+      // answered yet, and the safe reading of that is "live". The other reading is what produces two
+      // authorities: the second start decides the first one is dead, renames its own socket over it,
+      // and leaves a running authority on a path nobody can reach.
+      socket.on('error', (err) => finish(!(err && (err.code === 'ECONNREFUSED' || err.code === 'ENOENT'))));
+      const timer = setTimeout(() => finish(true), 1000);
       if (typeof timer.unref === 'function') timer.unref();
     });
   }

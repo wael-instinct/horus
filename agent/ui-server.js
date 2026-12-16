@@ -140,11 +140,52 @@ function createUiServer(opts) {
   // The child's own account of the run. It is written as the agent's note and marked as not the
   // authority's: nothing in it is verified by the kernel, and the chain stays the record of what was
   // authorized and executed.
-  function writeRunNote(run) {
+  // The note is what the page shows at the end of a run, so it has to answer the two questions a
+  // person has: what actually ran, and does the record hold. The steps and the chain verdict are read
+  // from the authority's own ledger rather than from the child's word for it, because the child's word
+  // is exactly the thing the ledger exists to check. The child's own detail (what a step did) travels
+  // with it where the child reported one.
+  async function writeRunNote(run) {
     const line = run.stdout.split('\n').find((l) => l.indexOf('HORUS_CHILD_RESULT ') === 0);
     let result = null;
     if (line) {
       try { result = JSON.parse(line.slice('HORUS_CHILD_RESULT '.length)); } catch (err) { result = null; }
+    }
+    const detail = new Map();
+    for (const row of (result && Array.isArray(result.results) ? result.results : [])) {
+      const data = row && row.outcome && row.outcome.result && row.outcome.result.data;
+      if (!data || typeof data !== 'object') continue;
+      const parts = [];
+      if (typeof data.note === 'string' && data.note) parts.push(data.note);
+      if (data.sent === false) parts.push('sent: false');
+      if (data.path) parts.push(String(data.path));
+      if (parts.length > 0) detail.set(row.action, parts.join(' · '));
+    }
+    let steps = [];
+    let chain = null;
+    try {
+      const reply = await authority().client.callOrThrow('chain', { from: 0 });
+      const events = (reply.events || []).filter((e) => e.taskId === run.taskId);
+      const verified = new Map();
+      for (const e of events) {
+        if (e.type === 'verification.result' && e.data) verified.set(e.data.action, { level: e.data.level, passed: Boolean(e.data.passed) });
+      }
+      for (const e of events) {
+        if (e.type !== 'tool.executed' && e.type !== 'tool.failed') continue;
+        const action = e.data && e.data.action ? String(e.data.action) : 'unknown';
+        const check = verified.get(action) || null;
+        steps.push({
+          action,
+          ok: e.type === 'tool.executed',
+          code: e.type === 'tool.failed' ? String((e.data && e.data.code) || 'FAILED') : null,
+          level: check ? check.level : null,
+          passed: check ? check.passed : null,
+          detail: detail.get(action) || null
+        });
+      }
+      chain = reply.verdict || null;
+    } catch (err) {
+      chain = { ok: false, error: String(err && err.message ? err.message : err) };
     }
     const note = {
       source: 'agent',
@@ -152,6 +193,8 @@ function createUiServer(opts) {
       taskId: run.taskId,
       exitCode: run.exitCode,
       result,
+      steps,
+      chain,
       stderr: run.stderr.slice(0, 4000),
       at: now().toISOString()
     };
@@ -186,8 +229,10 @@ function createUiServer(opts) {
     // sees the child gone cannot stop one poll too early and lose the result it was waiting for.
     child.on('close', (code) => {
       run.exitCode = code;
-      writeRunNote(run);
       run.finishedAt = now().toISOString();
+      // The note is written before the exit code becomes visible to the page, so a page that stops
+      // polling when the child is gone cannot stop one poll short of the result.
+      writeRunNote(run).catch(() => {}).then(() => { run.noted = true; });
     });
     // The request goes on the child's stdin, not in its arguments: a request can name a person and a
     // message body, and this machine's process list is readable by every user on it.
@@ -347,7 +392,7 @@ function createUiServer(opts) {
       return {
         ok: true, taskId, stage: current.stage, status: current.status,
         shown: current.shown, stages: current.stages, gates: current.gates,
-        running: run.exitCode === null, exitCode: run.exitCode, note,
+        running: run.exitCode === null, exitCode: run.exitCode, note, noted: Boolean(run.noted),
         // The child's own output, which is the same reporting the terminal prints. It is the agent's
         // words, not the authority's, and the page labels it that way.
         log: run.stdout.slice(-8000)

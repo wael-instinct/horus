@@ -218,6 +218,15 @@
       waitingPerson: 'This stage is waiting for your passphrase',
       logTitle: 'What the agent says',
       resultTitle: 'Result',
+      whatRan: 'What ran, in order',
+      ran: 'ran',
+      failedWord: 'failed',
+      verified: 'verified',
+      notVerified: 'not verified',
+      runIdLabel: 'Run id, to find it in the ledger',
+      chainVerified: 'The chain verified: {n} entries, every one still in order.',
+      chainNotVerified: 'The chain did not verify: {why}',
+      failureFirst: 'The run stopped:',
       running: 'running',
       finished: 'finished',
       noPlan: 'This stage has no step yet.',
@@ -266,6 +275,15 @@
       waitingPerson: 'المرحلة دي مستنية كلمة السر',
       logTitle: 'اللي الوكيل بيقوله',
       resultTitle: 'النتيجة',
+      whatRan: 'اللي اتنفّذ، بالترتيب',
+      ran: 'اتنفّذت',
+      failedWord: 'فشلت',
+      verified: 'اتحققت',
+      notVerified: 'ما اتحققتش',
+      runIdLabel: 'رقم التشغيل، عشان تلاقيه في السجل',
+      chainVerified: 'السلسلة سليمة: {n} قيد، كلهم لسه بترتيبهم.',
+      chainNotVerified: 'السلسلة مش سليمة: {why}',
+      failureFirst: 'التشغيل وقف:',
       running: 'شغّال',
       finished: 'خلص',
       noPlan: 'المرحلة دي مفيش فيها خطوة لسه.',
@@ -593,6 +611,59 @@
     return card;
   }
 
+  // The end of a run is the screen a person looks at to find out what happened, so it answers three
+  // questions and no others: what ran, what it did, and whether the record holds. A failure comes
+  // first, because a person reading a stopped run wants the reason before the history.
+  function resultCard(note) {
+    var card = make('div', 'card');
+    var head = make('div', 'row');
+    head.appendChild(make('h2', '', t.resultTitle));
+    var status = (note.result && note.result.status) || (note.exitCode === 0 ? 'COMPLETED' : 'FAILED');
+    head.appendChild(make('span', 'badge', String(status)));
+    card.appendChild(head);
+
+    var steps = note.steps || [];
+    var failed = steps.filter(function (s) { return !s.ok; });
+    var reason = (note.result && (note.result.reason || note.result.code)) || (failed[0] ? failed[0].action + ' · ' + failed[0].code : '');
+    if (failed.length > 0 || (note.result && note.result.code)) {
+      var stop = make('div', 'note');
+      stop.appendChild(make('strong', '', t.failureFirst + ' '));
+      stop.appendChild(document.createTextNode(String(reason)));
+      card.appendChild(stop);
+    }
+
+    if (steps.length > 0) {
+      card.appendChild(make('div', 'dim', t.whatRan));
+      var list = make('ul', 'steps');
+      steps.forEach(function (step, i) {
+        var li = make('li', '');
+        var row = make('div', 'row');
+        row.appendChild(make('strong', '', (i + 1) + '. ' + step.action));
+        row.appendChild(make('span', 'badge', step.ok ? t.ran : t.failedWord));
+        li.appendChild(row);
+        var bits = [];
+        if (step.passed === true) bits.push(t.verified + (step.level ? ' ' + step.level : ''));
+        else if (step.passed === false) bits.push(t.notVerified);
+        if (step.detail) bits.push(step.detail);
+        if (bits.length > 0) li.appendChild(make('div', 'dim', bits.join(' · ')));
+        list.appendChild(li);
+      });
+      card.appendChild(list);
+    }
+
+    // The run id and the chain verdict: the id is how a person finds this run in the ledger, and the
+    // verdict is the promise the whole thing rests on, so it belongs on this screen and not only in a
+    // terminal.
+    card.appendChild(make('div', 'hash-label', t.runIdLabel));
+    card.appendChild(make('div', 'hash', note.taskId));
+    var chain = note.chain || {};
+    var chainLine = chain.ok
+      ? t.chainVerified.replace('{n}', String(chain.length || 0))
+      : t.chainNotVerified.replace('{why}', String(chain.error || chain.reason || ''));
+    card.appendChild(make('div', chain.ok ? 'dim' : 'note', chainLine));
+    return card;
+  }
+
   function renderRun(data) {
     var host = el('run-panel');
     host.innerHTML = '';
@@ -603,7 +674,9 @@
     // stage that has already run, so the gate is one stage further on; with no plan shown yet the gate
     // is the current stage's own first question.
     var gateStage = data.shown ? data.stage + 1 : data.stage;
-    var planIsHistory = Boolean(pendingGate);
+    // A stage that has run is history whether or not a gate is pending: a finished run's last stage
+    // has run as well, and "the plan for this stage, exactly as it will run" would be a lie about it.
+    var planIsHistory = Boolean(pendingGate) || data.running === false;
 
     // The order is the run's order, and the topmost card is always the thing being approved: a step
     // gate if one is pending, otherwise the stage's passphrase. The plan of a stage that has already
@@ -631,16 +704,8 @@
 
     // A finished run puts its outcome above everything: what happened is the thing a person is looking
     // for, and the plan below it is then history rather than a request.
-    var finished = data.running === false && data.note && data.note.result;
-    if (finished) {
-      var resultCard = make('div', 'card');
-      var rhead = make('div', 'row');
-      rhead.appendChild(make('h2', '', t.resultTitle));
-      rhead.appendChild(make('span', 'badge', String(data.note.result.status || '')));
-      resultCard.appendChild(rhead);
-      if (data.note.result.reason) resultCard.appendChild(make('div', 'dim', String(data.note.result.reason)));
-      host.appendChild(resultCard);
-    }
+    var finished = data.running === false && data.note;
+    if (finished) host.appendChild(resultCard(data.note));
 
     var card = make('div', 'card');
     var head = make('div', 'row');

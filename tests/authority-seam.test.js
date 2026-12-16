@@ -416,18 +416,37 @@ module.exports = [
         "const agent = createAgent(Object.assign({ userId: 'user-wael', workspace: process.argv[1], out: () => {}, env: {}, mode: 'scripted', approval: null }, humanKeyOptions()));",
         "agent.horus.authority.listStandingGrants().then((row) => {",
         "  process.stdout.write(JSON.stringify({ ok: true, pem: agent.horus.authority.publicKeyPem }));",
-        "}).catch((err) => { process.stdout.write(JSON.stringify({ ok: false, message: String(err && err.message) })); });"
+        "}).catch((err) => { process.stdout.write(JSON.stringify({ ok: false, message: String(err && err.message) })); });",
+        // Stay alive after answering. A command's daemon is stopped when the command exits, by design,
+        // so without this the first child to answer would take the authority away from the other one
+        // and the test would be measuring teardown order instead of two simultaneous starts.
+        "setTimeout(() => process.exit(0), 15000);"
       ].join('\n');
       const socketPath = path.join(ws, 'state', 'horusd.sock');
+      // Each child is answered on the line it prints, and kept alive until both have answered. A
+      // command's daemon is stopped when that command exits, by design, so a child that exited the
+      // moment it had its answer would take the authority away from the other one and the second
+      // assertion below would be about teardown order rather than about two starts reaching one
+      // authority. The property this test is for is startup, and this keeps the window on startup.
+      const kids = [];
       const children = [0, 1].map(() => new Promise((resolve) => {
         const child = spawn(process.execPath, ['-e', script, ws], { stdio: ['ignore', 'pipe', 'pipe'] });
+        kids.push(child);
         let out = '';
         let errOut = '';
-        child.stdout.on('data', (c) => { out += c; });
+        let settled = false;
+        child.stdout.on('data', (c) => {
+          out += c;
+          const line = out.split('\n').filter((l) => l.trim().startsWith('{'))[0];
+          if (settled || !line) return;
+          settled = true;
+          resolve(JSON.parse(line));
+        });
         child.stderr.on('data', (c) => { errOut += c; });
         child.on('close', () => {
-          const line = out.split('\n').filter((l) => l.trim().startsWith('{'))[0];
-          resolve(line ? JSON.parse(line) : { ok: false, message: 'no output: ' + errOut.slice(0, 200) });
+          if (settled) return;
+          settled = true;
+          resolve({ ok: false, message: 'no output: ' + errOut.slice(0, 200) });
         });
       }));
       // While they start, the final path must never accept a connection that then fails.
@@ -445,6 +464,7 @@ module.exports = [
       }, 2);
       const results = await Promise.all(children);
       clearInterval(poll);
+      for (const kid of kids) { try { kid.kill('SIGTERM'); } catch (err) { /* already gone */ } }
       a.equal(results.filter((r) => r.ok).length, 2, 'both agents reached an authority: ' + JSON.stringify(results));
       a.equal(results[0].pem, results[1].pem, 'and it was the same authority, one key');
       a.equal(halfOpen, 0, 'the socket was never visible before it was ready (' + checks + ' looks while they started)');
