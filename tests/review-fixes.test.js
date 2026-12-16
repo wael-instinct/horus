@@ -562,15 +562,14 @@ module.exports = [
         verification: h.horus.verification, now: h.clock
       });
       h.registry.bindGateway(rebuiltGateway);
-      const rebuilt = { gateway: rebuiltGateway, calls: h.calls };
-      await rebuilt.ready;
+      await rebuiltGateway.ready;
       a.ok(rebuiltGateway.recoveredFromLedger.executed >= 1, 'the rebuild read the intent back');
       a.ok(rebuiltGateway.idempotencyKeys().includes('k-crash'), 'the key is still taken');
       a.equal(rebuiltGateway.usesFor(capsule.id), 1, 'and the use was not refunded');
       const replay = await rebuiltGateway.execute({ capsule, action: 'web.search', params: { query: 'q' }, idempotencyKey: 'k-crash' });
       a.ok(['ALREADY_EXECUTED', 'IDEMPOTENCY_KEY_REUSED'].includes(replay.code), 'the retry is refused: ' + replay.code);
       a.equal(replay.ok, false, 'and it is not reported as a success this process cannot vouch for');
-      a.equal(rebuilt.calls.search, 0, 'the tool did not run again');
+      a.equal(h.calls.search, 0, 'the tool did not run again');
     }
   },
   {

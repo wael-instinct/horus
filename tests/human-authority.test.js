@@ -15,6 +15,7 @@ const { createAgent } = require('../agent/agent');
 const humanKey = require('../agent/human-key');
 const { createHarness, signFor } = require('./harness');
 const { signGrantStanding, signRegisterPolicyGrant, signRevokePolicyGrant, signAuthorize, signRevokeCapsule, signSetAgentState } = require('./human');
+const { stopAuthority } = require('./daemon-rig');
 
 const HUMAN = { kind: 'human', userId: 'user-wael' };
 const SEND = { to: 'client@example.com', subject: 'report', body: 'the body' };
@@ -34,8 +35,10 @@ function agentWithHuman(dir, passphrase) {
     delete body.signature;
     return { statement: body, signature: signed.signature };
   };
+  // A real authority process: the nonce store, the approvals file and the grants file are the
+  // authority's, and a test about a replay after a restart needs them to be on disk.
   return createAgent({
-authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),     userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
+    userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted',
     approval: { ask: async () => true }, signStatement: signer
   });
 }
@@ -100,13 +103,15 @@ module.exports = [
       a.ok(record.id, 'the first use is granted');
       a.ok(fs.existsSync(path.join(dir, 'state', 'nonces.json')), 'the nonce is on disk');
 
-      // A second agent on the same workspace: the state a restarted process would have.
+      // The authority goes away and comes back: the nonce it recorded has to be on disk, or the
+      // same statement would buy a second approval from the new process.
+      await stopAuthority(dir);
       const reopened = createAgent({
-authorityFactory: (registry, keys) => require('../src/local-authority').createLocalAuthority({ registry, humanPublicKeyPem: keys.humanPublicKeyPem, humanKeyFingerprint: keys.humanKeyFingerprint }),         userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted', approval: { ask: async () => true }
+        userId: 'user-wael', workspace: dir, out: () => {}, env: {}, mode: 'scripted', approval: { ask: async () => true }
       });
       let refused = null;
       try {
-        reopened.horus.kernel.grantApproval({
+        await reopened.horus.authority.grantApproval({
           taskId: 'task-1', action: 'email.send', riskLevel: 'R3', params: SEND,
           statement: Object.assign({}, first.statement, { signature: first.signature })
         });
