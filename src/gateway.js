@@ -93,9 +93,12 @@ function createExecutionGateway(opts) {
 
   // A ledger write that can fail is not allowed to throw out of the gateway: a caller has to get a
   // decision it can act on, and a refusal has to stay a refusal even when it cannot be recorded.
-  function safeAppend(input) {
+  // The chain may be on the authority, where a write is a request. So this is async, and every
+  // caller awaits it: a refusal is only a refusal once it has been recorded, and a caller that does
+  // not wait cannot tell the two apart.
+  async function safeAppend(input) {
     try {
-      return { ok: true, event: ledger.append(input) };
+      return { ok: true, event: await ledger.append(input) };
     } catch (err) {
       return {
         ok: false,
@@ -121,13 +124,13 @@ function createExecutionGateway(opts) {
     return { ok: true, uses: Math.max(0, input.used) };
   }
 
-  function spillEvent(input) {
+  async function spillEvent(input) {
     if (typeof ledger.spill !== 'function') return { ok: false, reason: 'this ledger has no spill path' };
     return ledger.spill(input);
   }
 
-  function refuse(code, detail, ctx) {
-    const incident = safeAppend({
+  async function refuse(code, detail, ctx) {
+    const incident = await safeAppend({
       type: 'security.incident',
       taskId: ctx && ctx.taskId ? ctx.taskId : null,
       actor: 'execution-gateway',
@@ -151,7 +154,7 @@ function createExecutionGateway(opts) {
         replayed: false
       };
     }
-    const refused = safeAppend({
+    const refused = await safeAppend({
       type: 'gateway.refused',
       taskId: ctx && ctx.taskId ? ctx.taskId : null,
       actor: 'execution-gateway',
@@ -209,28 +212,28 @@ function createExecutionGateway(opts) {
 
     // 1. signature
     const sig = checkSignature(capsule);
-    if (!sig.ok) return refuse('SIGNATURE_INVALID', sig.reason, ctx);
+    if (!sig.ok) return await refuse('SIGNATURE_INVALID', sig.reason, ctx);
 
     // binding: one capsule, one task, one agent
-    if (req.taskId && capsule.taskId !== req.taskId) return refuse('BINDING_MISMATCH', 'taskId does not match the capsule', ctx);
-    if (req.agentId && capsule.agentId !== req.agentId) return refuse('BINDING_MISMATCH', 'agentId does not match the capsule', ctx);
+    if (req.taskId && capsule.taskId !== req.taskId) return await refuse('BINDING_MISMATCH', 'taskId does not match the capsule', ctx);
+    if (req.agentId && capsule.agentId !== req.agentId) return await refuse('BINDING_MISMATCH', 'agentId does not match the capsule', ctx);
 
     // 2. expiry and uses
     const nowMs = new Date(now()).getTime();
     const expMs = new Date(capsule.expiresAt).getTime();
     if (!Number.isFinite(expMs) || nowMs >= expMs) {
-      return refuse('CAPSULE_EXPIRED', 'capsule expired at ' + capsule.expiresAt, ctx);
+      return await refuse('CAPSULE_EXPIRED', 'capsule expired at ' + capsule.expiresAt, ctx);
     }
     const used = uses.get(capsule.id) || 0;
     if (used >= capsule.maxUses) {
-      return refuse('MAX_USES_EXHAUSTED', 'maxUses ' + capsule.maxUses + ' already used', ctx);
+      return await refuse('MAX_USES_EXHAUSTED', 'maxUses ' + capsule.maxUses + ' already used', ctx);
     }
 
     // 3. revocation - live, from the kernel, at this moment
     const revoked = typeof authority.isRevoked === 'function' ? await authority.isRevoked(capsule.id) : true;
-    if (revoked) return refuse('CAPSULE_REVOKED', 'capsule is revoked; revocation wins over any earlier authorization', ctx);
+    if (revoked) return await refuse('CAPSULE_REVOKED', 'capsule is revoked; revocation wins over any earlier authorization', ctx);
     const quarantined = typeof authority.isAgentQuarantined === 'function' ? await authority.isAgentQuarantined(capsule.agentId) : true;
-    if (quarantined) return refuse('AGENT_QUARANTINED', 'agent state is ' + await authority.agentState(capsule.agentId), ctx);
+    if (quarantined) return await refuse('AGENT_QUARANTINED', 'agent state is ' + await authority.agentState(capsule.agentId), ctx);
 
     // 3b. the approvals behind the capsule, checked again now. A policy grant revoked, expired or
     // exhausted after the capsule was signed used to leave the capsule fully runnable: the grant was
@@ -240,22 +243,22 @@ function createExecutionGateway(opts) {
         if (ref.action !== action) continue;
         const grantCheck = await authority.recheckApproval(ref, action, params);
         if (grantCheck.ok !== true) {
-          return refuse(grantCheck.code || 'POLICY_GRANT_REFUSED', grantCheck.reason || 'the policy grant behind the approval no longer covers this step', ctx);
+          return await refuse(grantCheck.code || 'POLICY_GRANT_REFUSED', grantCheck.reason || 'the policy grant behind the approval no longer covers this step', ctx);
         }
       }
     }
 
     // the same nonce must never appear on a second capsule id
     const seenNonce = nonces.get(capsule.nonce);
-    if (seenNonce && seenNonce !== capsule.id) return refuse('NONCE_REUSED', 'nonce was already used by capsule ' + seenNonce, ctx);
+    if (seenNonce && seenNonce !== capsule.id) return await refuse('NONCE_REUSED', 'nonce was already used by capsule ' + seenNonce, ctx);
     nonces.set(capsule.nonce, capsule.id);
 
     // 4. action and parameters inside the capsule
     if (!Array.isArray(capsule.allowedActions) || !capsule.allowedActions.includes(action)) {
-      return refuse('ACTION_NOT_ALLOWED', 'action ' + action + ' is not in allowedActions [' + (capsule.allowedActions || []).join(', ') + ']', ctx);
+      return await refuse('ACTION_NOT_ALLOWED', 'action ' + action + ' is not in allowedActions [' + (capsule.allowedActions || []).join(', ') + ']', ctx);
     }
     const scopeCheck = checkScope(capsule, action, params);
-    if (!scopeCheck.ok) return refuse('SCOPE_VIOLATION', scopeCheck.reason, ctx);
+    if (!scopeCheck.ok) return await refuse('SCOPE_VIOLATION', scopeCheck.reason, ctx);
 
     // 5. idempotency
     const key = req.idempotencyKey || (capsule.id + ':' + action);
@@ -269,9 +272,9 @@ function createExecutionGateway(opts) {
         : (prior.paramsHash && prior.paramsHash !== paramsHash) ? 'params'
           : (prior.capsuleId && prior.capsuleId !== capsule.id) ? 'capsule' : null;
       if (mismatch) {
-        return refuse('IDEMPOTENCY_KEY_REUSED', 'idempotency key ' + key + ' was already used for a different ' + mismatch, ctx);
+        return await refuse('IDEMPOTENCY_KEY_REUSED', 'idempotency key ' + key + ' was already used for a different ' + mismatch, ctx);
       }
-      const recorded = safeAppend({
+      const recorded = await safeAppend({
         type: 'gateway.idempotent_replay', taskId: ctx.taskId, actor: 'execution-gateway',
         data: { key, action, capsuleId: capsule.id, firstExecutedAt: prior.at }
       });
@@ -291,7 +294,7 @@ function createExecutionGateway(opts) {
 
     // known tool and known parameters (Unknown = DENY)
     const paramCheck = registry.validateParams(action, params);
-    if (!paramCheck.ok) return refuse(paramCheck.code, paramCheck.reason, ctx);
+    if (!paramCheck.ok) return await refuse(paramCheck.code, paramCheck.reason, ctx);
 
     // The authoritative reservation, immediately before the effect and after every check that
     // could refuse the call without spending anything. With a store it is one critical section on
@@ -303,7 +306,7 @@ function createExecutionGateway(opts) {
       if (!reserved.ok) {
         if (reserved.code === 'ALREADY_EXECUTED') {
           const prior = reserved.prior || {};
-          const recorded = safeAppend({
+          const recorded = await safeAppend({
             type: 'gateway.idempotent_replay', taskId: ctx.taskId, actor: 'execution-gateway',
             data: { key, action, capsuleId: capsule.id, firstExecutedAt: prior.at || null }
           });
@@ -313,7 +316,7 @@ function createExecutionGateway(opts) {
             reason: 'this key already executed; the effect is in the ledger, its result is not kept in memory'
           };
         }
-        return refuse(reserved.code, reserved.reason, ctx);
+        return await refuse(reserved.code, reserved.reason, ctx);
       }
       uses.set(capsule.id, reserved.uses);
       nonces.set(capsule.nonce, capsule.id);
@@ -331,13 +334,13 @@ function createExecutionGateway(opts) {
     // stop an R3 message carrying a password from being sent.
     const secretsInParams = scanForSecrets(params);
     if (secretsInParams.length > 0) {
-      return refuse('SECRET_IN_PARAMS', 'the call parameters contain something that looks like a secret (' +
+      return await refuse('SECRET_IN_PARAMS', 'the call parameters contain something that looks like a secret (' +
         secretsInParams.join(', ') + '), so nothing ran', ctx);
     }
 
     // Write-ahead: the intent to run is in the ledger before the tool runs. If that line cannot be
     // written, nothing runs, because an effect that cannot be recorded is not allowed to happen.
-    const intent = safeAppend({
+    const intent = await safeAppend({
       type: 'tool.started', taskId: ctx.taskId, actor: 'execution-gateway',
       data: { action, capsuleId: capsule.id, idempotencyKey: key, paramsHash, uses: used + 1 }
     });
@@ -365,7 +368,7 @@ function createExecutionGateway(opts) {
     } catch (err) {
       const failure = { ok: false, code: 'TOOL_ERROR', reason: String(err && err.message ? err.message : err), replayed: false };
       idempotency.set(key, { outcome: failure, at: new Date(now()).toISOString(), action, paramsHash, capsuleId: capsule.id });
-      const failed = safeAppend({
+      const failed = await safeAppend({
         type: 'tool.failed', taskId: ctx.taskId, actor: 'execution-gateway',
         data: {
           action, error: failure.reason, startedSeq: intent.event.seq,
@@ -389,7 +392,7 @@ function createExecutionGateway(opts) {
       resultHash: sha256(JSON.stringify(result === undefined ? null : result)),
       startedSeq: intent.event.seq
     };
-    const done = safeAppend({ type: 'tool.executed', taskId: ctx.taskId, actor: 'execution-gateway', data: executedData });
+    const done = await safeAppend({ type: 'tool.executed', taskId: ctx.taskId, actor: 'execution-gateway', data: executedData });
     const unrecorded = [];
     if (!done.ok) unrecorded.push({ what: 'tool.executed', error: done.error, event: { type: 'tool.executed', taskId: ctx.taskId, actor: 'execution-gateway', data: executedData } });
 
@@ -416,7 +419,7 @@ function createExecutionGateway(opts) {
         checks: [{ name: 'verification_threw', passed: false, detail: String(err && err.message ? err.message : err) }]
       };
     }
-    const verified = safeAppend({
+    const verified = await safeAppend({
       type: 'verification.result', taskId: ctx.taskId, actor: 'verification-engine',
       data: { action, level: verdict.level, passed: verdict.passed, checks: verdict.checks }
     });
@@ -442,10 +445,11 @@ function createExecutionGateway(opts) {
     if (unrecorded.length > 0) {
       // The effect happened. The record of it did not. Both are true, so both are in the result,
       // and the events go beside the ledger for the next open to append.
-      const spilled = unrecorded.map((row) => {
-        const one = spillEvent(row.event);
-        return { what: row.what, error: row.error, spilled: one.ok === true, file: one.file || null };
-      });
+      const spilled = [];
+      for (const row of unrecorded) {
+        const one = await spillEvent(row.event);
+        spilled.push({ what: row.what, error: row.error, spilled: one.ok === true, file: one.file || null });
+      }
       const honest = Object.assign({}, outcome, {
         // The effect happened and the record of it did not. That is not a success a caller may act
         // on, and the orchestrator must not walk on to the next step as if it were.
