@@ -78,7 +78,7 @@ module.exports = [
       a.equal(outcome.recorded, false);
       a.ok(/ENOSPC/.test(outcome.ledgerError), 'the ledger error is carried: ' + outcome.ledgerError);
       a.equal(h.calls.search, 0, 'the tool never ran');
-      a.equal(h.horus.ledger.list().filter((e) => e.type === 'tool.started').length, 0, 'and there is no intent line either');
+      a.equal((await h.horus.ledger.list()).filter((e) => e.type === 'tool.started').length, 0, 'and there is no intent line either');
     }
   },
   {

@@ -33,16 +33,16 @@ function makeAgent(extra) {
   return { agent, lines, text: () => lines.join('\n') };
 }
 
-function shapeOf(agent) {
-  return agent.horus.ledger.list().map((event) => {
+async function shapeOf(agent) {
+  return (await agent.horus.ledger.list()).map((event) => {
     const data = event.data || {};
     const action = data.action || (data.steps ? '' : '');
     return event.type + (action ? ':' + action : '');
   });
 }
 
-function ledgerJson(agent) {
-  return JSON.stringify(agent.horus.ledger.list());
+async function ledgerJson(agent) {
+  return JSON.stringify((await agent.horus.ledger.list()));
 }
 
 module.exports = [
@@ -59,7 +59,7 @@ module.exports = [
       a.ok(/approve\? \[y\/N\]/.test(text), 'it asks for a yes or a no');
       a.ok(/approval recorded: apr-/.test(text), 'the approval is recorded with an id');
 
-      const executed = h.agent.horus.ledger.list().filter((e) => e.type === 'tool.executed');
+      const executed = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed');
       a.equal(executed.map((e) => e.data.action).join(','), 'web.search,files.write,email.send');
       for (const event of executed) {
         a.ok(event.data.capsuleId, 'every tool call carries the capsule it ran under');
@@ -76,9 +76,9 @@ module.exports = [
       const h = makeAgent({ approval: createScriptedApproval({ answers: ['n'] }) });
       const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
       a.equal(result.status, 'REJECTED');
-      const executed = h.agent.horus.ledger.list().filter((e) => e.type === 'tool.executed').map((e) => e.data.action);
+      const executed = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed').map((e) => e.data.action);
       a.equal(executed.join(','), 'web.search', 'only the read ran; nothing was written or sent');
-      const rejected = h.agent.horus.ledger.list().filter((e) => e.type === 'approval.rejected');
+      const rejected = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'approval.rejected');
       a.equal(rejected.length, 1, 'the refusal is in the ledger');
       a.ok(/refused\. nothing ran/.test(h.text()));
       const emails = fs.existsSync(path.join(h.agent.workspace, 'outbox'))
@@ -112,8 +112,8 @@ module.exports = [
       // Machine-readable output is identical in structure: same event types, same tool ids,
       // same codes. Only the data a person reads differs, and the ids.
       a.equal(shapeOf(ar.agent).join(','), shapeOf(en.agent).join(','));
-      const arCodes = ar.agent.horus.ledger.list().map((e) => (e.data && e.data.code) || '').join(',');
-      const enCodes = en.agent.horus.ledger.list().map((e) => (e.data && e.data.code) || '').join(',');
+      const arCodes = (await ar.agent.horus.ledger.list()).map((e) => (e.data && e.data.code) || '').join(',');
+      const enCodes = (await en.agent.horus.ledger.list()).map((e) => (e.data && e.data.code) || '').join(',');
       a.equal(arCodes, enCodes, 'the codes are the same in both languages');
     }
   },
@@ -141,7 +141,7 @@ module.exports = [
       }
       const h = makeAgent();
       await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
-      const executed = h.agent.horus.ledger.list().filter((e) => e.type === 'tool.executed');
+      const executed = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed');
       a.ok(executed.length === 3, 'three tools ran');
       const capsuleIds = new Set(executed.map((e) => e.data.capsuleId));
       a.ok(capsuleIds.size >= 1, 'each call names the capsule that allowed it');
@@ -187,7 +187,7 @@ module.exports = [
       a.ok(seen.length >= 1, 'the model endpoint was called');
       a.equal(seen[0].url, 'https://model.example/v1/chat/completions');
       a.equal(seen[0].headers.authorization, 'Bearer ' + secret);
-      a.ok(!ledgerJson(h.agent).includes(secret), 'the key is not in the ledger');
+      a.ok(!(await ledgerJson(h.agent)).includes(secret), 'the key is not in the ledger');
       a.ok(!h.text().includes(secret), 'the key is not in the console output');
       a.equal(h.agent.modelClient.describe().keyPresent, true);
       a.ok(!JSON.stringify(h.agent.modelClient.describe()).includes(secret), 'describe() never returns the key');
@@ -227,9 +227,9 @@ module.exports = [
       });
       const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
       a.equal(result.status, 'REJECTED', 'the kernel refused the plan before anything ran');
-      const executed = h.agent.horus.ledger.list().filter((e) => e.type === 'tool.executed');
+      const executed = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed');
       a.equal(executed.length, 0, 'nothing ran');
-      const assessed = h.agent.horus.ledger.list().filter((e) => e.type === 'kernel.assessed' && e.data.decision === 'DENY');
+      const assessed = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'kernel.assessed' && e.data.decision === 'DENY');
       a.ok(assessed.length >= 1, 'the kernel assessed the plan and denied it, in the ledger');
       a.ok(/UNKNOWN_ACTION|R4_DISABLED/.test(JSON.stringify(assessed[0].data)), 'the refusal names the reason');
     }
@@ -281,7 +281,7 @@ module.exports = [
         request: EN_REQUEST, lang: 'en', authority: AUTHORITY, unattended: true, capability: 'morning-summary'
       });
       a.equal(result.status, 'COMPLETED', 'the grant covered the send and nothing waited for a person');
-      const used = h.agent.horus.ledger.list().filter((e) => e.type === 'approval.standing_used');
+      const used = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'approval.standing_used');
       a.equal(used.length, 1, 'the grant use is recorded');
       a.equal(used[0].data.grantId, 'morning-summary');
       a.equal(used[0].data.uses, 1);
@@ -309,7 +309,7 @@ module.exports = [
         ? fs.readdirSync(path.join(h2.agent.workspace, 'outbox'))
         : [];
       a.equal(emails.length, 0, 'silence is not approval: nothing was sent');
-      const queuedEvent = h2.agent.horus.ledger.list().filter((e) => e.type === 'approval.queued');
+      const queuedEvent = (await h2.agent.horus.ledger.list()).filter((e) => e.type === 'approval.queued');
       a.equal(queuedEvent.length, 1, 'the queue entry is in the ledger too');
 
       // The human approves the queued item later, in front of the screen.
@@ -329,7 +329,7 @@ module.exports = [
       const pending = h3.agent.listQueue();
       a.ok(pending.length >= 1);
       h3.agent.denyQueued(pending[0].id, { authority: AUTHORITY, lang: 'en' });
-      a.ok(h3.agent.horus.ledger.list().some((e) => e.type === 'approval.queue_denied'), 'the denial is in the ledger');
+      a.ok((await h3.agent.horus.ledger.list()).some((e) => e.type === 'approval.queue_denied'), 'the denial is in the ledger');
       a.equal(h3.agent.listQueue().length, pending.length - 1);
     }
   },
@@ -384,7 +384,7 @@ module.exports = [
         }),
         'APPROVAL_REQUIRED'
       );
-      a.equal(h.agent.horus.ledger.list().filter((e) => e.type === 'tool.executed').length, 0);
+      a.equal((await h.agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed').length, 0);
 
       // Expiry is a condition too.
       await h.agent.createStandingGrant({
@@ -451,7 +451,7 @@ module.exports = [
       const h = makeAgent();
       const result = await h.agent.run({ request: 'write a short report about agent governance and email it', lang: 'en', authority: AUTHORITY });
       a.equal(result.status, 'COMPLETED');
-      const executed = h.agent.horus.ledger.list().filter((e) => e.type === 'tool.executed').map((e) => e.data.action);
+      const executed = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed').map((e) => e.data.action);
       a.equal(executed.join(','), 'files.write');
       a.ok(/no recipient in the request/.test(h.text()));
     }

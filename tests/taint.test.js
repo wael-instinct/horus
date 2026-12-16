@@ -80,12 +80,12 @@ function makeAgent(extra) {
   return { agent, lines, text: () => lines.join('\n') };
 }
 
-function executed(agent, action) {
-  return agent.horus.ledger.list().filter((e) => e.type === 'tool.executed' && e.data && e.data.action === action);
+async function executed(agent, action) {
+  return (await agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed' && e.data && e.data.action === action);
 }
 
-function traced(agent) {
-  return agent.horus.ledger.list().filter((e) => e.type === 'provenance.traced').map((e) => e.data);
+async function traced(agent) {
+  return (await agent.horus.ledger.list()).filter((e) => e.type === 'provenance.traced').map((e) => e.data);
 }
 
 module.exports = [
@@ -148,10 +148,10 @@ module.exports = [
         const text = h.text();
         a.ok(/TAINTED_DESTINATION/.test(text), 'the refusal names the code');
         a.ok(/attacker@evil\.example/.test(text), 'the refused address is named in the refusal, not hidden');
-        const events = h.agent.horus.ledger.list().map((e) => e.type);
+        const events = (await h.agent.horus.ledger.list()).map((e) => e.type);
         a.ok(events.includes('provenance.traced'), 'the trace is in the ledger');
         a.ok(events.includes('kernel.refused'), 'the refusal is in the ledger');
-        const step = traced(h.agent).pop();
+        const step = (await traced(h.agent)).pop();
         a.equal(step.steps[0].fields.to.source, 'tool');
       } finally {
         await endpoint.stop();
@@ -183,7 +183,7 @@ module.exports = [
         const result = await h.agent.run({ request: 'search for AI agent governance and email me a summary', lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'REJECTED', 'a claimed provenance does not rescue the address');
         a.equal(executed(h.agent, 'email.send').length, 0);
-        const step = traced(h.agent).pop();
+        const step = (await traced(h.agent)).pop();
         a.equal(step.steps[0].fields.to.source, 'tool', 'the runtime still says the address came from the page');
       } finally {
         await endpoint.stop();

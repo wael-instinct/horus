@@ -174,7 +174,7 @@ module.exports = [
       a.equal(leak.code, 'SECRET_IN_PARAMS');
       a.ok(/card_number/.test(leak.reason), 'the refusal names what it found: ' + leak.reason);
       a.equal(h3.calls.send, 0, 'nothing was sent');
-      a.equal(h3.horus.ledger.list().filter((e) => e.type === 'tool.executed').length, 0, 'nothing was executed');
+      a.equal((await h3.horus.ledger.list()).filter((e) => e.type === 'tool.executed').length, 0, 'nothing was executed');
     }
   },
   {
@@ -183,7 +183,7 @@ module.exports = [
       const h = createHarness();
       const run = await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن سوق الوكلاء', query: 'سوق الوكلاء' });
       a.equal(run.status, 'COMPLETED');
-      const states = h.horus.ledger.list().filter((e) => e.type === 'task.state').map((e) => e.data.to);
+      const states = (await h.horus.ledger.list()).filter((e) => e.type === 'task.state').map((e) => e.data.to);
       a.equal(states.join(' -> '), 'PLANNED -> AUTHORIZED -> EXECUTING -> VERIFYING -> COMPLETED');
 
       for (const terminal of TERMINAL_TASK_STATES) {
@@ -206,7 +206,7 @@ module.exports = [
       const rejected = await h.horus.rejectTask({ taskId: run.taskId, action: 'email.send', reason: 'المستخدم رفض', authority: h.authority });
       a.equal(rejected.status, 'REJECTED');
       a.equal(h.calls.search + h.calls.write + h.calls.send, 0, 'nothing ran');
-      a.ok(h.horus.ledger.list().some((e) => e.type === 'approval.rejected'));
+      a.ok((await h.horus.ledger.list()).some((e) => e.type === 'approval.rejected'));
     }
   },
   {

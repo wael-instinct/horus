@@ -133,7 +133,13 @@ function createAgent(opts) {
   // The agent holds no signing key. The authority process does, and this process can only ask it.
   // `authority` is that connection: an injected client in a test, or the daemon this command starts
   // (or joins) for the workspace.
-  const authorityConnection = options.authority
+  // A caller that has to build the authority from this agent's own registry (the demo, and the
+  // tests that are about the kernel's rules) passes a factory. It is a hook, not a fallback: the
+  // node build never sets it, and with it unset the agent asks for a daemon and nothing else.
+  const builtAuthority = typeof options.authorityFactory === 'function'
+    ? options.authorityFactory(tools.registry)
+    : null;
+  const authorityConnection = options.authority || builtAuthority
     || (options.authorityClient
       ? { client: options.authorityClient, facts: options.authorityFacts || {}, started: false, stop: () => {} }
       : ensureAuthority({
@@ -156,12 +162,20 @@ function createAgent(opts) {
       publicPath: state ? storage.resolve(state.dir, 'kernel-public.pem') : null
     })
     : null;
-  const horus = options.horus || createHorus({
-    userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
-    stateTransaction, nonceStore, signStatement,
-    authorityClient: authorityConnection.client,
-    authorityFacts: Object.assign({ now: options.now || (() => new Date()) }, authorityConnection.facts)
-  });
+  // A caller that handed us a facade gets that facade; a caller that gave us a client (or let us
+  // start a daemon) gets a facade built over it. The pipeline takes one or the other, never both.
+  const horus = options.horus || (options.authority || builtAuthority
+    ? createHorus({
+      userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
+      stateTransaction, nonceStore, signStatement,
+      authority: options.authority || builtAuthority
+    })
+    : createHorus({
+      userId, registry: tools.registry, now: options.now, journal, grantsStore, approvalsStore, gatewayStore,
+      stateTransaction, nonceStore, signStatement,
+      authorityClient: authorityConnection.client,
+      authorityFacts: Object.assign({ now: options.now || (() => new Date()) }, authorityConnection.facts)
+    }));
   const queue = options.queue || createQueue({
     file: storage.resolve(workspace, 'queue.json'),
     lock: storage.resolve(workspace, 'queue.lock'),

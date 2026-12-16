@@ -61,7 +61,7 @@ module.exports = [
 
       // 2. the new chain starts with an event that links to the old head
       const fresh = makeAgent({ workspace });
-      const events = fresh.agent.horus.ledger.list();
+      const events = (await fresh.agent.horus.ledger.list());
       a.ok(events.length >= 1, 'the new chain has its first event');
       a.equal(events[0].type, 'state.cleared');
       a.equal(events[0].data.previousHead, before.head, 'the new chain names the old head');
@@ -75,9 +75,9 @@ module.exports = [
       const other = await fresh.agent.clearState({ authority: { kind: 'human', userId: 'someone-else' } });
       a.equal(other.ok, false);
       a.equal(other.code, 'NOT_OWNER');
-      const after = fresh.agent.horus.ledger.list();
+      const after = (await fresh.agent.horus.ledger.list());
       a.equal(after.filter((e) => e.type === 'state.cleared').length, 1, 'no second rotation happened');
-      a.ok(fresh.agent.horus.ledger.list().some((e) => e.type === 'state.clear_denied'), 'the refusal is in the ledger');
+      a.ok((await fresh.agent.horus.ledger.list()).some((e) => e.type === 'state.clear_denied'), 'the refusal is in the ledger');
 
       // and the agent that rotated refuses to keep running on a ledger it no longer holds
       const rotated = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
@@ -91,7 +91,7 @@ module.exports = [
       const h = makeAgent();
       const run = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
       a.equal(run.status, 'COMPLETED');
-      const verifications = h.agent.horus.ledger.list()
+      const verifications = (await h.agent.horus.ledger.list())
         .filter((e) => e.type === 'verification.result' && e.data.action === 'email.send');
       a.ok(verifications.length >= 1, 'the send was verified');
       const level = verifications[0].data.level;
@@ -112,7 +112,7 @@ module.exports = [
       const run = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
       a.equal(run.status, 'COMPLETED');
       const levels = {};
-      for (const event of h.agent.horus.ledger.list()) {
+      for (const event of (await h.agent.horus.ledger.list())) {
         if (event.type === 'verification.result') levels[event.data.action] = event.data.level;
       }
       a.equal(levels['files.write'], 'V2', 'an R1 write is verified at V2 data validity, got ' + levels['files.write']);

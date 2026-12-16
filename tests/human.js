@@ -52,49 +52,49 @@ function kernelNow(kernel) {
 function signGrantStanding(kernel, input, human) {
   const fields = Object.assign({}, input);
   delete fields.authority;
-  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'grant-standing' }, fields), { now: kernelNow(kernel) });
+  fields.statement = (human || (kernel && kernel.testHuman) || TEST_HUMAN).statement(Object.assign({ operation: 'grant-standing' }, fields), { now: kernelNow(kernel) });
   return kernel.grantStandingGrant(fields);
 }
 
 function signRevokeStanding(kernel, input, human) {
   const fields = Object.assign({}, input);
   delete fields.authority;
-  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-standing' }, fields), { now: kernelNow(kernel) });
+  fields.statement = (human || (kernel && kernel.testHuman) || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-standing' }, fields), { now: kernelNow(kernel) });
   return kernel.revokeStandingGrant(fields);
 }
 
 function signRegisterPolicyGrant(kernel, input, human) {
   const fields = Object.assign({}, input);
   delete fields.authority;
-  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'register-policy-grant' }, fields), { now: kernelNow(kernel) });
+  fields.statement = (human || (kernel && kernel.testHuman) || TEST_HUMAN).statement(Object.assign({ operation: 'register-policy-grant' }, fields), { now: kernelNow(kernel) });
   return kernel.registerPolicyGrant(fields);
 }
 
 function signRevokePolicyGrant(kernel, input, human) {
   const fields = Object.assign({}, input);
   delete fields.authority;
-  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-policy-grant' }, fields), { now: kernelNow(kernel) });
+  fields.statement = (human || (kernel && kernel.testHuman) || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-policy-grant' }, fields), { now: kernelNow(kernel) });
   return kernel.revokePolicyGrant(fields);
 }
 
 function signRevokeCapsule(kernel, capsuleId, input, human) {
   const fields = Object.assign({}, input || {});
   delete fields.authority;
-  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-capsule', capsuleId }, fields), { now: kernelNow(kernel) });
+  fields.statement = (human || (kernel && kernel.testHuman) || TEST_HUMAN).statement(Object.assign({ operation: 'revoke-capsule', capsuleId }, fields), { now: kernelNow(kernel) });
   return kernel.revoke(capsuleId, fields);
 }
 
 function signAuthorize(kernel, input, human) {
   const fields = Object.assign({}, input);
   delete fields.authority;
-  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'authorize' }, fields), { now: kernelNow(kernel) });
+  fields.statement = (human || (kernel && kernel.testHuman) || TEST_HUMAN).statement(Object.assign({ operation: 'authorize' }, fields), { now: kernelNow(kernel) });
   return kernel.authorize(fields);
 }
 
 function signSetAgentState(kernel, agentId, state, input, human) {
   const fields = Object.assign({}, input || {});
   delete fields.authority;
-  fields.statement = (human || kernel.testHuman || TEST_HUMAN).statement(Object.assign({ operation: 'set-agent-state', agentId, state }, fields), { now: kernelNow(kernel) });
+  fields.statement = (human || (kernel && kernel.testHuman) || TEST_HUMAN).statement(Object.assign({ operation: 'set-agent-state', agentId, state }, fields), { now: kernelNow(kernel) });
   return kernel.setAgentState(agentId, state, fields);
 }
 

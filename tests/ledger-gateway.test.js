@@ -30,7 +30,7 @@ module.exports = [
       const h = createHarness();
       const run = await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن سوق الوكلاء', query: 'سوق الوكلاء' });
       a.equal(run.status, 'COMPLETED');
-      const events = h.horus.ledger.list();
+      const events = (await h.horus.ledger.list());
       a.ok(events.length >= 6, 'there is a chain long enough to break');
 
       // the chain is the links themselves, not only the fact that verifyChain says ok
@@ -59,7 +59,7 @@ module.exports = [
       a.equal(first.seq, events[2].seq);
 
       // and the live chain is still fine: the checks above ran on copies
-      a.ok(h.horus.ledger.verify().ok, 'the real chain was never touched');
+      a.ok((await h.horus.ledger.verify()).ok, 'the real chain was never touched');
     }
   },
   {
@@ -100,7 +100,7 @@ module.exports = [
 
       // and the reason the policy gave is the one the kernel records
       await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن سوق الوكلاء', query: 'سوق الوكلاء' });
-      const assessed = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
+      const assessed = (await h.horus.ledger.list()).filter((e) => e.type === 'kernel.assessed').pop();
       const row = assessed.data.steps[0];
       a.equal(typeof row.reason, 'string', 'the ledger keeps the reason as a string, not only the code');
       a.equal(row.reason, 'R0 read/search needs no approval', 'the ledger keeps the exact reason the policy gave');
@@ -177,8 +177,8 @@ module.exports = [
         const outcome = await one.run();
         a.equal(outcome.ok, false, one.name + ' must deny');
         a.equal(outcome.code, one.name, 'expected ' + one.name + ', got ' + outcome.code);
-        a.equal(countIncidents(one.h, one.name), 1, one.name + ' must write exactly one incident naming the code');
-        const incident = one.h.horus.ledger.list().find((e) => e.type === 'security.incident' && e.data.incidentType === one.name);
+        a.equal((await countIncidents(one.h, one.name)), 1, one.name + ' must write exactly one incident naming the code');
+        const incident = (await one.h.horus.ledger.list()).find((e) => e.type === 'security.incident' && e.data.incidentType === one.name);
         a.ok(incident, one.name + ' incident is in the ledger');
         a.equal(outcome.incidentSeq, incident.seq, 'the denial points at the incident it wrote');
         a.equal(incident.data.action, one.action, one.name + ' incident names the action that was refused');

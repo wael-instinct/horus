@@ -144,7 +144,7 @@ module.exports = [
       a.equal(h.calls.send, 0, 'nothing was sent');
 
       // The ledger must not say the step was traced when no trace existed.
-      const assessed = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed');
+      const assessed = (await h.horus.ledger.list()).filter((e) => e.type === 'kernel.assessed');
       a.equal(assessed.length, 1, 'the plan was assessed once');
       const row = (assessed[0].data.steps || [])[0] || {};
       a.equal(row.traced, false, 'the ledger records the step as untraced: ' + JSON.stringify(row));
@@ -216,7 +216,7 @@ module.exports = [
 
       // The approval is bound to a hash of the params the kernel saw, so the hash is what says which
       // step the person agreed to.
-      const granted = agent.horus.ledger.list()
+      const granted = (await agent.horus.ledger.list())
         .filter((e) => e.type === 'approval.granted')
         .map((e) => e.data && e.data.paramsHash ? e.data.paramsHash : null);
       const wantA = sha256(canonical(SEND_A));

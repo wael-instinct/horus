@@ -53,7 +53,7 @@ module.exports = [
       } catch (err) { refused = err; }
       a.ok(refused && /HUMAN_SIGNATURE_REQUIRED/.test(String(refused.message)), 'the object is refused: ' + String(refused && refused.message));
       a.equal(h.horus.kernel.listApprovals().length, 0, 'no approval was recorded');
-      a.ok(h.horus.ledger.list().some((e) => e.type === 'security.incident' && e.data.incidentType === 'HUMAN_SIGNATURE_REQUIRED'),
+      a.ok((await h.horus.ledger.list()).some((e) => e.type === 'security.incident' && e.data.incidentType === 'HUMAN_SIGNATURE_REQUIRED'),
         'the attempt is in the chain');
 
       // The same call with a real signature goes through, so the refusal is about the signature and
@@ -201,7 +201,7 @@ module.exports = [
         lang: 'en', authority: HUMAN
       });
       a.equal(run.status, 'COMPLETED', 'the task completed: ' + run.status);
-      const granted = agent.horus.ledger.list().filter((e) => e.type === 'approval.granted');
+      const granted = (await agent.horus.ledger.list()).filter((e) => e.type === 'approval.granted');
       a.equal(granted.length, 1, 'one approval');
       const record = agent.horus.kernel.listApprovals()[0];
       a.equal(record.signedBy.kind, 'human-key', 'signed by the human key');

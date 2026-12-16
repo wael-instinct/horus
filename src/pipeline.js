@@ -10,6 +10,7 @@ const { createToolRegistry } = require('./registry');
 const { createPolicyEngine } = require('./policy');
 const { createRiskEngine } = require('./risk');
 const { createAuthorityFacade } = require('./authority-facade');
+const { createAuthorityLedger } = require('./authority-ledger');
 const { createVerificationEngine } = require('./verification');
 const { createExecutionGateway } = require('./gateway');
 const { createOrchestrator } = require('./orchestrator');
@@ -43,7 +44,12 @@ function createHorus(opts) {
   }
   // One chain. When the authority is in this process its ledger is the record; over the seam the
   // agent keeps its own task-state record until the ledger moves with the authority.
-  const ledger = options.ledger || authority.ledger || createLedger({ now, journal: options.journal || null });
+  // Over the seam the chain is the authority's and the agent appends and reads through the socket;
+  // in this process (the demo and the kernel's own tests) it is the authority's ledger object. One
+  // branch, and the demo never takes the socket side: a page has no socket to take it with.
+  const ledger = options.ledger || authority.ledger || (options.authorityClient
+    ? createAuthorityLedger({ client: options.authorityClient })
+    : createLedger({ now, journal: options.journal || null }));
   const policy = options.policy || createPolicyEngine({ registry, constitution: options.constitution });
   const risk = options.risk || createRiskEngine({ registry, overrides: options.riskOverrides });
   const verification = options.verification || createVerificationEngine({ now });

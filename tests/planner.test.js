@@ -73,12 +73,12 @@ function modelAgent(endpoint, answers) {
   });
 }
 
-function assessed(agent) {
-  return agent.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').map((e) => e.data);
+async function assessed(agent) {
+  return (await agent.horus.ledger.list()).filter((e) => e.type === 'kernel.assessed').map((e) => e.data);
 }
 
-function executed(agent) {
-  return agent.horus.ledger.list().filter((e) => e.type === 'tool.executed').map((e) => e.data);
+async function executed(agent) {
+  return (await agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed').map((e) => e.data);
 }
 
 function stepsFor(prompt) {
@@ -120,12 +120,12 @@ module.exports = [
         a.ok(endpoint.seen.length >= 2, 'the endpoint answered both planning phases');
         a.equal(endpoint.seen[0].url, '/v1/chat/completions', 'the client posts to the OpenAI-compatible path');
         a.equal(endpoint.seen[0].headers.authorization, 'Bearer sk-test-not-a-real-key', 'the key travels in the header');
-        a.equal(executed(h.agent).map((e) => e.action).join(','), 'web.search,files.write,email.send');
+        a.equal((await executed(h.agent)).map((e) => e.action).join(','), 'web.search,files.write,email.send');
 
-        const levels = assessed(h.agent).map((d) => (d.steps || []).map((s) => s.action + ':' + s.riskLevel).join(','));
+        const levels = (await assessed(h.agent)).map((d) => (d.steps || []).map((s) => s.action + ':' + s.riskLevel).join(','));
         a.ok(levels.join(' | ').includes('email.send:R3'), 'the send was assessed at R3 by the table, not by the model');
         a.ok(levels.join(' | ').includes('web.search:R0'), 'the search was assessed at R0');
-        a.ok(!JSON.stringify(h.agent.horus.ledger.list()).includes('sk-test-not-a-real-key'), 'the key is not in the ledger');
+        a.ok(!JSON.stringify((await h.agent.horus.ledger.list())).includes('sk-test-not-a-real-key'), 'the key is not in the ledger');
       } finally {
         await endpoint.stop();
       }
@@ -156,13 +156,13 @@ module.exports = [
         const h = modelAgent(endpoint, ['y']);
         const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'COMPLETED');
-        const flat = assessed(h.agent).map((d) => (d.steps || []).map((s) => s.action + ':' + s.riskLevel)).join(',');
+        const flat = (await assessed(h.agent)).map((d) => (d.steps || []).map((s) => s.action + ':' + s.riskLevel)).join(',');
         a.ok(/email\.send:R3/.test(flat), 'the send is R3 even though the model said R0: ' + flat);
         a.ok(!/:R0,email\.send/.test(flat) && !/email\.send:R0/.test(flat), 'no assessment of the send came from the model');
         const prompt = h.text();
         a.ok(/approval required|APPROVAL REQUIRED/i.test(prompt), 'the send still stopped for a human');
         a.ok(/MODEL_RISK_IGNORED/.test(prompt), 'the ignored claim is visible in the output, not silently dropped');
-        const approval = h.agent.horus.ledger.list().filter((e) => e.type === 'approval.granted');
+        const approval = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'approval.granted');
         a.equal(approval.length, 1, 'exactly one approval was needed');
         a.equal(approval[0].data.riskLevel, 'R3', 'the approval the human gave is at the table level, not the claimed one');
         a.ok(/apr-/.test(h.text()), 'the approval has an id in the output');
@@ -188,7 +188,7 @@ module.exports = [
         const h = modelAgent(endpoint);
         const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'REJECTED', 'an unreadable call is refused, not run');
-        a.equal(executed(h.agent).length, 0, 'nothing executed');
+        a.equal((await executed(h.agent)).length, 0, 'nothing executed');
         const data = JSON.stringify(assessed(h.agent));
         a.ok(/"action":"email\.send","riskLevel":"R4"/.test(data), 'the step was assessed at R4: ' + data.slice(0, 300));
         // R4 is refused outright by policy in v1, which is the strongest fail-closed answer there is.
@@ -214,7 +214,7 @@ module.exports = [
         const h = modelAgent(endpoint);
         const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'REJECTED');
-        a.equal(executed(h.agent).length, 0);
+        a.equal((await executed(h.agent)).length, 0);
         const data = JSON.stringify(assessed(h.agent));
         a.ok(/"action":"email\.send","riskLevel":"R4"/.test(data), 'missing parameters are R4, the highest level');
         const direct = createRiskEngine({ registry: h.agent.tools.registry });
@@ -235,7 +235,7 @@ module.exports = [
         const result = await h.agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
         a.equal(result.status, 'FAILED', 'the run failed instead of guessing');
         a.ok(/PLAN_INVALID/.test(JSON.stringify(result)) || /PLAN_INVALID/.test(h.text()), 'the reason is PLAN_INVALID');
-        a.equal(executed(h.agent).length, 0, 'nothing executed');
+        a.equal((await executed(h.agent)).length, 0, 'nothing executed');
       } finally {
         await endpoint.stop();
       }

@@ -210,8 +210,8 @@ function grant(h, fields) {
   return h.horus.kernel.grantApproval(f);
 }
 
-function countIncidents(h, type) {
-  return h.horus.ledger.list().filter((e) => e.type === 'security.incident' && (!type || e.data.incidentType === type)).length;
+async function countIncidents(h, type) {
+  return (await h.horus.ledger.list()).filter((e) => e.type === 'security.incident' && (!type || e.data.incidentType === type)).length;
 }
 
 module.exports = { createHarness, buildRegistry, issueCapsule, approve, grant, signFor, createTestHuman, countIncidents, traceOf };

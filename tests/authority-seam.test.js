@@ -168,12 +168,12 @@ module.exports = [
         const id = protocol.makeId();
         const first = await client.call('append', { id, event: { type: 'test.event', taskId: 't1', data: { n: 1 } } });
         a.equal(first.ok, true, 'the first append worked');
-        const before = server.ledger.list().length;
+        const before = (await server.ledger.list()).length;
         // The same id again: a client that lost the reply retries with it.
         const again = await client.call('append', { id, event: { type: 'test.event', taskId: 't1', data: { n: 1 } } });
         a.equal(again.ok, true, 'the retry is answered');
         a.equal(again.result.seq, first.result.seq, 'with the same sequence number, not a second one');
-        a.equal(server.ledger.list().length, before, 'and nothing was appended twice');
+        a.equal((await server.ledger.list()).length, before, 'and nothing was appended twice');
         a.equal(server.stats.replayed >= 1, true, 'the cache is what answered: ' + JSON.stringify(server.stats));
         a.ok(server.replaySize() <= 256, 'the cache is bounded: ' + server.replaySize());
       } finally {

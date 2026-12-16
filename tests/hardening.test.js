@@ -109,13 +109,13 @@ module.exports = [
       a.ok(mismatched && /ATTEST_MISMATCH/.test(mismatched.message), 'a head the ledger does not have is refused: ' + String(mismatched && mismatched.message));
 
       // The kernel signs what it read, not what it was told: no head in, the ledger's head out.
-      const otherLedger = other.agent.horus.ledger.verify();
+      const otherLedger = (await other.agent.horus.ledger.verify());
       const own = other.agent.horus.kernel.attest({ what: 'ledger-head', at: new Date().toISOString(), authority: AUTHORITY });
       const ownBody = JSON.parse(own.body);
       a.equal(ownBody.head, otherLedger.head, 'the signed head is the ledger head');
       a.equal(ownBody.length, otherLedger.length, 'and the signed length is the ledger length');
 
-      const otherHead = other.agent.horus.ledger.verify();
+      const otherHead = (await other.agent.horus.ledger.verify());
       const forged = other.agent.horus.kernel.attest({
         what: 'run-export',
         head: otherHead.head,
@@ -149,7 +149,7 @@ module.exports = [
       a.equal(refused.status, 'REFUSED', 'the run is refused');
       a.equal(refused.code, 'CLOCK_WENT_BACKWARDS');
       a.ok(/CLOCK_WENT_BACKWARDS/.test(h.text()), 'and it says why: ' + h.text().slice(-200));
-      const recorded = h.agent.horus.ledger.list().filter((event) => event.type === 'clock.refused');
+      const recorded = (await h.agent.horus.ledger.list()).filter((event) => event.type === 'clock.refused');
       a.equal(recorded.length, 1, 'the refusal is in the chain');
       a.ok(recorded[0].data.highestSeen, 'with the time it refused against');
 
@@ -229,11 +229,11 @@ module.exports = [
     fn: async () => {
       const workspace = tempWorkspace();
       const h = makeAgent({ workspace, approval: null });
-      const before = h.agent.horus.ledger.length;
+      const before = (await h.agent.horus.ledger.verify()).length;
       const result = await h.agent.clearState({ authority: AUTHORITY, lang: 'en' });
       a.equal(result.ok, false, 'the clear is refused: ' + JSON.stringify(result));
       a.equal(result.code, 'APPROVAL_UNAVAILABLE', 'and says why');
-      a.equal(h.agent.horus.ledger.length > before, true, 'the refusal is recorded on the chain that is still live');
+      a.equal((await h.agent.horus.ledger.verify()).length > before, true, 'the refusal is recorded on the chain that is still live');
       a.ok(fs.existsSync(path.join(workspace, 'state', 'ledger.jsonl')), 'the ledger file is still there');
       const archived = path.join(workspace, 'state', 'archive');
       a.equal(fs.existsSync(archived) ? fs.readdirSync(archived).length : 0, 0, 'and nothing was archived');
@@ -263,7 +263,7 @@ module.exports = [
       a.ok(body.block && body.block.height === 980000, 'the block travels inside the signed body');
       a.ok(clock.ok && clock.highestSeen, 'the highest time seen is available next to the anchor');
 
-      const attested = h.agent.horus.ledger.list().filter((event) => event.type === 'ledger.attested' && event.data.what === 'ledger-anchor');
+      const attested = (await h.agent.horus.ledger.list()).filter((event) => event.type === 'ledger.attested' && event.data.what === 'ledger-anchor');
       a.equal(attested.length, 1, 'the attestation is itself an event in the chain');
       a.ok(h.agent.horus.ledger.verifyChain().ok, 'and the chain still verifies');
     }

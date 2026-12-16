@@ -54,10 +54,10 @@ function createExecutionGateway(opts) {
 
   // Read the three counters back out of the chain. Only the fields the gateway itself wrote are
   // trusted, and a missing field is skipped rather than guessed.
-  function rebuildFromLedger() {
+  async function rebuildFromLedger() {
     let rows = [];
     try {
-      rows = typeof ledger.allEvents === 'function' ? ledger.allEvents() : ledger.list();
+      rows = typeof ledger.allEvents === 'function' ? await ledger.allEvents() : await ledger.list();
     } catch (err) {
       return { capsules: 0, executed: 0, error: String(err && err.message ? err.message : err) };
     }
@@ -89,7 +89,11 @@ function createExecutionGateway(opts) {
     return { capsules, executed, error: null };
   }
 
-  const recovered = rebuildFromLedger();
+  // The chain may be a request to the authority, so the recovery is a promise every execute awaits
+  // before it decides anything. A gateway that answered before its counters were rebuilt would
+  // spend a use the chain already spent.
+  let recovered = { capsules: 0, executed: 0, error: 'not read yet' };
+  const ready = rebuildFromLedger().then((result) => { recovered = result; return result; });
 
   // A ledger write that can fail is not allowed to throw out of the gateway: a caller has to get a
   // decision it can act on, and a refusal has to stay a refusal even when it cannot be recorded.
@@ -199,6 +203,7 @@ function createExecutionGateway(opts) {
   }
 
   async function execute(input) {
+    await ready;
     const req = input || {};
     const capsule = req.capsule;
     const action = req.action;

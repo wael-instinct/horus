@@ -128,7 +128,7 @@ module.exports = [
       a.ok(/APPROVAL REQUIRED/.test(text()), 'the gate asked a person');
       a.ok(/approval recorded/.test(text()), 'and the answer was recorded');
 
-      const executed = agent.horus.ledger.list().filter((event) => event.type === 'tool.executed').map((event) => event.data.action);
+      const executed = (await agent.horus.ledger.list()).filter((event) => event.type === 'tool.executed').map((event) => event.data.action);
       a.equal(executed.join(','), 'web.search,files.write,email.send', 'the same three steps as the CLI run');
 
       const chain = agent.horus.ledger.verifyChain();
@@ -136,7 +136,7 @@ module.exports = [
 
       // The channel in the ledger has to be the one that actually answered, and a browser run must
       // not tell the person to run a node command.
-      const granted = agent.horus.ledger.list().find((event) => event.type === 'approval.granted');
+      const granted = (await agent.horus.ledger.list()).find((event) => event.type === 'approval.granted');
       a.equal(granted.data.channel, 'browser', 'the ledger says the browser answered the gate');
       a.ok(!/node agent\/cli\.js/.test(text()), 'a page does not tell you to run a CLI command');
 
@@ -154,8 +154,8 @@ module.exports = [
         approval: { ask: async () => true }
       }, humanKeyOptions()));
       await nodeAgent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
-      const nodeTypes = nodeAgent.horus.ledger.list().map((event) => event.type).join(',');
-      const browserTypes = agent.horus.ledger.list().map((event) => event.type).join(',');
+      const nodeTypes = (await nodeAgent.horus.ledger.list()).map((event) => event.type).join(',');
+      const browserTypes = (await agent.horus.ledger.list()).map((event) => event.type).join(',');
       a.equal(browserTypes, nodeTypes, 'the page and the terminal write the same events in the same order');
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -166,9 +166,9 @@ module.exports = [
       const { agent, text } = browserAgent({ answers: ['n'] });
       const result = await agent.run({ request: EN_REQUEST, lang: 'en', authority: AUTHORITY });
       a.equal(result.status, 'REJECTED', 'the task stopped: ' + text());
-      const executed = agent.horus.ledger.list().filter((event) => event.type === 'tool.executed').map((event) => event.data.action);
+      const executed = (await agent.horus.ledger.list()).filter((event) => event.type === 'tool.executed').map((event) => event.data.action);
       a.equal(executed.join(','), 'web.search', 'only the read ran');
-      const rejected = agent.horus.ledger.list().filter((event) => event.type === 'approval.rejected');
+      const rejected = (await agent.horus.ledger.list()).filter((event) => event.type === 'approval.rejected');
       a.equal(rejected.length, 1, 'the refusal is recorded');
       a.ok(agent.horus.ledger.verifyChain().ok, 'the chain still verifies');
     }
@@ -181,7 +181,7 @@ module.exports = [
       // page issued it, and the page's own gateway is what has to refuse an edited copy.
       const first = browserAgent();
       await first.agent.run({ request: 'search for AI agent governance', lang: 'en', authority: AUTHORITY });
-      const issued = first.agent.horus.ledger.list().filter((e) => e.type === 'capsule.issued').pop();
+      const issued = (await first.agent.horus.ledger.list()).filter((e) => e.type === 'capsule.issued').pop();
       a.ok(issued && issued.data && issued.data.capsule, 'the page issued a capsule');
       const capsule = issued.data.capsule;
 
@@ -199,7 +199,7 @@ module.exports = [
       // A second page has its own kernel key, so its capsules mean nothing here.
       const second = browserAgent();
       await second.agent.run({ request: 'search for AI agent governance', lang: 'en', authority: AUTHORITY });
-      const foreignIssued = second.agent.horus.ledger.list().filter((e) => e.type === 'capsule.issued').pop();
+      const foreignIssued = (await second.agent.horus.ledger.list()).filter((e) => e.type === 'capsule.issued').pop();
       const foreign = foreignIssued.data.capsule;
       const foreignOutcome = await first.agent.horus.gateway.execute({
         capsule: foreign,
@@ -247,7 +247,7 @@ module.exports = [
       });
       a.equal(result.status, 'COMPLETED', 'the unattended run completed under the grant: ' + second.text());
       a.ok(/covered by a standing grant/.test(second.text()), 'and it said which grant covered the send: ' + second.text());
-      const executed = second.agent.horus.ledger.list().filter((event) => event.type === 'tool.executed').map((event) => event.data.action);
+      const executed = (await second.agent.horus.ledger.list()).filter((event) => event.type === 'tool.executed').map((event) => event.data.action);
       a.equal(executed.join(','), 'web.search,files.write,email.send', 'the covered send ran without asking the dialog');
       a.equal(second.agent.listQueue().length, 0, 'nothing was left waiting');
     }
@@ -257,7 +257,7 @@ module.exports = [
     fn: async () => {
       const { agent, H } = browserAgent();
       await agent.run({ request: 'send an email to inbox@example.com', lang: 'en', authority: AUTHORITY });
-      const row = agent.horus.ledger.list().find((event) => event.type === 'tool.executed' && event.data.action === 'email.send');
+      const row = (await agent.horus.ledger.list()).find((event) => event.type === 'tool.executed' && event.data.action === 'email.send');
       a.ok(row, 'the send step ran');
 
       const path = '/workspace/outbox';

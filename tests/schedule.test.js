@@ -97,7 +97,7 @@ module.exports = [
       a.ok(settled.startedAt, 'the run recorded when it started');
       a.ok(new Date(settled.startedAt).getTime() >= runAt.getTime(), 'it ran at its time, not before it');
 
-      const events = rig.agent.horus.ledger.list();
+      const events = (await rig.agent.horus.ledger.list());
       const started = events.filter((e) => e.type === 'schedule.run_started');
       a.equal(started.length, 1, 'one start, in the ledger');
       a.equal(started[0].data.scheduleId, task.id);
@@ -112,7 +112,7 @@ module.exports = [
 
       a.equal(rig.approval.seen.length, 0, 'a scheduled run never asks a person a question');
       a.equal(outboxCount(rig.workspace), 1, 'the send the grant covered actually happened');
-      a.ok(rig.agent.horus.ledger.verify().ok, 'the persisted chain verifies after the scheduled run');
+      a.ok((await rig.agent.horus.ledger.verify()).ok, 'the persisted chain verifies after the scheduled run');
       a.ok(/ran: web\.search, files\.write, email\.send/.test(rig.text()), 'the console summary says what ran');
     }
   },
@@ -145,7 +145,7 @@ module.exports = [
       a.equal(outboxCount(rig.workspace), 0, 'silence is not approval: nothing was sent');
       a.equal(rig.approval.seen.length, 0, 'it did not ask, so it could not wait');
 
-      const finished = rig.agent.horus.ledger.list().find((e) => e.type === 'schedule.run_finished');
+      const finished = (await rig.agent.horus.ledger.list()).find((e) => e.type === 'schedule.run_finished');
       a.ok(finished, 'the run is in the ledger');
       a.equal(finished.data.status, 'QUEUED');
       a.equal(finished.data.queued.length, 1);
@@ -162,7 +162,7 @@ module.exports = [
       const runAt = new Date(Date.now() - 60 * 1000).toISOString();
       const task = rig.agent.schedule.add({ capability: 'cap-all', request: EN_REQUEST, lang: 'en', runAt });
 
-      a.equal(rig.agent.horus.ledger.list().filter((e) => e.type === 'schedule.run_started').length, 0,
+      a.equal((await rig.agent.horus.ledger.list()).filter((e) => e.type === 'schedule.run_started').length, 0,
         'nothing ran while there was no daemon');
 
       // the next start
@@ -174,7 +174,7 @@ module.exports = [
       // and it is not run again on the next ticks
       await daemon.tick();
       await daemon.tick();
-      const events = rig.agent.horus.ledger.list();
+      const events = (await rig.agent.horus.ledger.list());
       a.equal(events.filter((e) => e.type === 'schedule.run_started').length, 1, 'exactly once');
       a.equal(events.filter((e) => e.type === 'schedule.run_finished').length, 1);
       a.equal(outboxCount(rig.workspace), 1, 'one send, not three');
@@ -201,9 +201,9 @@ module.exports = [
       const settled = rig.agent.schedule.get(task.id);
       a.equal(settled.status, 'interrupted');
       a.ok(/interrupted mid-run/.test(rig.text()), 'the console says what happened');
-      a.equal(rig.agent.horus.ledger.list().filter((e) => e.type === 'schedule.run_started').length, 0,
+      a.equal((await rig.agent.horus.ledger.list()).filter((e) => e.type === 'schedule.run_started').length, 0,
         'it was not re-run: a side effect may already have landed');
-      a.ok(rig.agent.horus.ledger.list().some((e) => e.type === 'schedule.run_interrupted' && e.data.runId === 'run-dead'));
+      a.ok((await rig.agent.horus.ledger.list()).some((e) => e.type === 'schedule.run_interrupted' && e.data.runId === 'run-dead'));
     }
   },
   {
@@ -238,7 +238,7 @@ module.exports = [
       a.equal(rig.agent.schedule.due(new Date().toISOString()).length, 0, 'a future task is not due');
 
       // a second process sees the registration
-      const reopened = createAgent(Object.assign({ userId: 'user-wael', workspace: rig.workspace, out: () => {}, approval: null, env: {}, mode: 'scripted' }, humanKeyOptions()));
+      const reopened = createAgent(Object.assign({  userId: 'user-wael', workspace: rig.workspace, out: () => {}, approval: null, env: {}, mode: 'scripted' }, humanKeyOptions()));
       a.equal(reopened.schedule.list().length, 1);
       a.equal(reopened.schedule.list()[0].id, task.id);
 

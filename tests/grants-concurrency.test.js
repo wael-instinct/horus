@@ -244,7 +244,7 @@ module.exports = [
 
       const refused = a.throws(() => authorizeOnce(h, 'task-live'), 'APPROVAL_REQUIRED');
       a.equal(refused.code, 'APPROVAL_REQUIRED', 'the step waits for the human instead of spending');
-      const incidents = h.horus.ledger.list().filter((e) => e.type === 'security.incident' && e.data.incidentType === 'GRANT_SPEND_REFUSED');
+      const incidents = (await h.horus.ledger.list()).filter((e) => e.type === 'security.incident' && e.data.incidentType === 'GRANT_SPEND_REFUSED');
       a.equal(incidents.length, 1, 'the refusal is recorded as an incident');
       a.equal(incidents[0].data.code, 'LOCK_TIMEOUT', 'and it names the reason: ' + JSON.stringify(incidents[0].data));
       a.equal(incidents[0].data.action, 'email.send');

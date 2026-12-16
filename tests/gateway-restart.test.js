@@ -78,7 +78,7 @@ module.exports = [
       a.equal(replay.recovered, true);
       a.equal(h.calls.search, 1, 'the tool did not run again');
 
-      const replays = h.horus.ledger.list().filter((e) => e.type === 'gateway.idempotent_replay');
+      const replays = (await h.horus.ledger.list()).filter((e) => e.type === 'gateway.idempotent_replay');
       a.equal(replays.length, 1, 'the replay is recorded');
       a.equal(replays[0].data.key, 'same-key');
     }

@@ -220,9 +220,9 @@ module.exports = [
         a.ok(/^250/.test(data.response), 'the server acceptance line is in the result: ' + data.response);
         a.ok(h.text().includes('the server accepted it'), 'the human line says the server took it');
 
-        const executed = h.agent.horus.ledger.list().filter((e) => e.type === 'tool.executed' && e.data.action === 'email.send');
+        const executed = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'tool.executed' && e.data.action === 'email.send');
         a.equal(executed.length, 1, 'the send is in the chain');
-        const verified = h.agent.horus.ledger.list().filter((e) => e.type === 'verification.result' && e.data.action === 'email.send');
+        const verified = (await h.agent.horus.ledger.list()).filter((e) => e.type === 'verification.result' && e.data.action === 'email.send');
         a.equal(verified[0].data.passed, true, 'and it verified');
         a.ok(h.agent.horus.ledger.verifyChain().ok, 'the chain still verifies');
 
@@ -262,7 +262,7 @@ module.exports = [
         a.ok(/AUTH PLAIN <redacted>/.test(transcript), 'the transcript keeps the command and drops the secret');
         a.ok(!transcript.includes(password), 'the password is not in the transcript');
         a.ok(!JSON.stringify(result).includes(password), 'the password is not in the run result');
-        a.ok(!JSON.stringify(h.agent.horus.ledger.list()).includes(password), 'the password is not in the ledger');
+        a.ok(!JSON.stringify((await h.agent.horus.ledger.list())).includes(password), 'the password is not in the ledger');
         a.ok(!h.text().includes(password), 'the password is not on the terminal');
       } finally {
         await server.close();
@@ -283,7 +283,7 @@ module.exports = [
 
         a.equal(server.state.messages.length, 0, 'no message was accepted');
         a.notEqual(result.status, 'COMPLETED', 'a refused recipient is not a completed task');
-        const failure = h.agent.horus.ledger.list().find((e) => e.type === 'tool.failed');
+        const failure = (await h.agent.horus.ledger.list()).find((e) => e.type === 'tool.failed');
         a.ok(failure, 'the failure is in the ledger');
         a.ok(/SMTP_RCPT_TO/.test(failure.data.error), 'with the server code and stage: ' + failure.data.error);
         a.ok(!h.text().includes('the server accepted it'), 'the terminal never claims a delivery');

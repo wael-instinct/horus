@@ -103,7 +103,7 @@ module.exports = [
       a.equal(entry.by.userId, 'user-wael');
       a.ok(entry.at, 'the change carries a timestamp');
 
-      const changes = options.ledger.list().filter((e) => e.type === 'pricing.changed');
+      const changes = (await options.ledger.list()).filter((e) => e.type === 'pricing.changed');
       a.equal(changes.length, 1, 'the change is in the ledger');
       a.equal(changes[0].data.oldValue, before.prices['email.send']);
       a.equal(changes[0].data.newValue, '0.0150');
@@ -138,7 +138,7 @@ module.exports = [
       a.equal(no.code, 'REFUSED');
       a.equal(refused.pricing.load().prices['email.send'], before, 'a refusal changes nothing');
       a.equal(refused.pricing.load().version, 1);
-      a.ok(refused.options.ledger.list().some((e) => e.type === 'pricing.change_denied'));
+      a.ok((await refused.options.ledger.list()).some((e) => e.type === 'pricing.change_denied'));
 
       const stranger = build();
       const notOwner = await stranger.pricing.changePrice({
@@ -166,8 +166,8 @@ module.exports = [
       a.equal(res.code, 'APPROVAL_UNAVAILABLE', 'the change is refused with a reason: ' + JSON.stringify(res));
       a.equal(pricing.load().prices['email.send'], before.prices['email.send'], 'the price did not move');
       a.equal(pricing.load().version, before.version, 'and no version was cut');
-      a.equal(options.ledger.list().filter((e) => e.type === 'pricing.changed').length, 0, 'nothing claims a change');
-      a.ok(options.ledger.list().some((e) => e.type === 'pricing.change_denied'), 'the refusal is recorded');
+      a.equal((await options.ledger.list()).filter((e) => e.type === 'pricing.changed').length, 0, 'nothing claims a change');
+      a.ok((await options.ledger.list()).some((e) => e.type === 'pricing.change_denied'), 'the refusal is recorded');
     }
   },
   {
@@ -248,7 +248,7 @@ module.exports = [
       a.equal(later.price, '0.5000', 'a quote after the effective date uses the new price');
       a.equal(later.version, 2);
       a.equal(quote.price, pricing.load().history[0].from, 'the old quote still says what it said');
-      const quoted = options.ledger.list().filter((e) => e.type === 'pricing.quoted');
+      const quoted = (await options.ledger.list()).filter((e) => e.type === 'pricing.quoted');
       a.equal(quoted.length, 2);
       a.equal(quoted[0].data.price, quote.price, 'the ledger keeps the price recorded at request time');
       a.notEqual(quoted[0].data.price, quoted[1].data.price);

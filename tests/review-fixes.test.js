@@ -106,7 +106,7 @@ module.exports = [
       a.ok(/GRANTS_UNWRITABLE/.test(String(threw.message)), 'and said why: ' + String(threw.message));
       const live = h.horus.kernel.listStandingGrants().find((g) => g.id === 'g1');
       a.equal(live.revokedAt, null, 'the grant is still live in memory, because the file says it is: ' + JSON.stringify(live));
-      const revokedEvents = h.horus.ledger.list().filter((e) => e.type === 'approval.standing_revoked');
+      const revokedEvents = (await h.horus.ledger.list()).filter((e) => e.type === 'approval.standing_revoked');
       a.equal(revokedEvents.length, 0, 'and nothing was announced in the chain');
     }
   },
@@ -273,8 +273,8 @@ module.exports = [
       a.equal(res.code, 'SECRET_IN_PARAMS');
       a.ok(/api_key/.test(res.reason), 'the refusal names what it found: ' + res.reason);
       a.equal(h.calls.send, 0, 'nothing was sent');
-      a.equal(h.horus.ledger.list().filter((e) => e.type === 'tool.started').length, 0, 'and it stopped before the write-ahead intent');
-      a.equal(h.horus.ledger.list().filter((e) => e.type === 'tool.executed').length, 0, 'so nothing executed');
+      a.equal((await h.horus.ledger.list()).filter((e) => e.type === 'tool.started').length, 0, 'and it stopped before the write-ahead intent');
+      a.equal((await h.horus.ledger.list()).filter((e) => e.type === 'tool.executed').length, 0, 'so nothing executed');
 
       // A clean body through a capsule of its own still sends, so the scan is about the content.
       // The approval is single-use, so the second send needs its own.
@@ -412,7 +412,7 @@ module.exports = [
         issueCapsule(h, [{ action: 'web.search', params: { query: 'q' } }]);
       } catch (e) { err = e; }
       a.ok(err && /POLICY_DENY/.test(String(err.message)), 'the plan is denied: ' + String(err && err.message));
-      const assessed = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
+      const assessed = (await h.horus.ledger.list()).filter((e) => e.type === 'kernel.assessed').pop();
       a.equal(assessed.data.steps[0].code, 'UNKNOWN_DECISION', 'and the chain says why: ' + JSON.stringify(assessed.data.steps[0]));
     }
   },
@@ -427,7 +427,7 @@ module.exports = [
       try { h.horus.kernel.revoke(capsule.id, {}); } catch (e) { err = e; }
       a.ok(err && /HUMAN_SIGNATURE_REQUIRED/.test(String(err.message)), 'the call is refused: ' + String(err && err.message));
       a.equal(h.horus.kernel.isRevoked(capsule.id), false, 'the capsule is not revoked');
-      const incidents = h.horus.ledger.list().filter((e) => e.type === 'security.incident' && e.data.incidentType === 'HUMAN_SIGNATURE_REQUIRED');
+      const incidents = (await h.horus.ledger.list()).filter((e) => e.type === 'security.incident' && e.data.incidentType === 'HUMAN_SIGNATURE_REQUIRED');
       a.equal(incidents.length, 1, 'and the attempt is in the chain');
     }
   },
@@ -443,7 +443,7 @@ module.exports = [
         steps: [{ action: 'web.search', params: { query: 'q' } }],
         authority: h.authority
       });
-      const without = h.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
+      const without = (await h.horus.ledger.list()).filter((e) => e.type === 'kernel.assessed').pop();
       a.equal(without.data.steps[0].traced, false, 'no trace supplied is written down: ' + JSON.stringify(without.data.steps[0]));
 
       const h2 = createHarness();
@@ -455,7 +455,7 @@ module.exports = [
         authority: h2.authority
       });
       a.ok(traced.id, 'the traced plan runs');
-      const withTrace = h2.horus.ledger.list().filter((e) => e.type === 'kernel.assessed').pop();
+      const withTrace = (await h2.horus.ledger.list()).filter((e) => e.type === 'kernel.assessed').pop();
       a.equal(withTrace.data.steps[0].traced, true, 'a supplied trace is recorded as one');
     }
   },
@@ -759,7 +759,7 @@ module.exports = [
       }, humanKeyOptions()));
       const run = await agent.run({ request: 'ابحث عن سوق الوكلاء', lang: 'en', authority: HUMAN });
       a.equal(run.status, 'COMPLETED');
-      const fromFile = agent.horus.ledger.verify();
+      const fromFile = (await agent.horus.ledger.verify());
       a.deepStrictEqual(run.chain, fromFile, 'the result carries the file verification, not the memory one');
       a.ok(Object.prototype.hasOwnProperty.call(run.chain, 'anchored'),
         'and it is the file verdict: it carries the checkpoint answer that verifyChain() does not');
@@ -844,7 +844,7 @@ module.exports = [
       const printed = lines.join('\n');
       a.ok(printed.includes('"to":"demo@example.com"'), 'the printed plan shows the params themselves: ' + printed.slice(0, 400));
 
-      const granted = agent.horus.ledger.list().filter((e) => e.type === 'approval.granted').pop();
+      const granted = (await agent.horus.ledger.list()).filter((e) => e.type === 'approval.granted').pop();
       a.ok(granted, 'an approval was recorded');
       a.ok(granted.data.paramsHash, 'and it carries the hash of the params that were shown');
       const shown = granted.data.paramsHash;
@@ -952,9 +952,9 @@ module.exports = [
       a.equal(fs.existsSync(path.join(dir, 'state', 'ledger.jsonl.checkpoint.json')), false, 'and it is not left beside the new chain');
 
       const fresh = make();
-      const verdict = fresh.horus.ledger.verify();
+      const verdict = (await fresh.horus.ledger.verify());
       a.equal(verdict.ok, true, 'the new chain verifies: ' + JSON.stringify({ ok: verdict.ok, reason: verdict.reason }));
-      a.ok(fresh.horus.ledger.list().some((e) => e.type === 'state.cleared'), 'and it holds the state.cleared event');
+      a.ok((await fresh.horus.ledger.list()).some((e) => e.type === 'state.cleared'), 'and it holds the state.cleared event');
     }
   },
   {
@@ -1011,7 +1011,7 @@ module.exports = [
         });
       } catch (e) { err = e; }
       a.ok(err && /APPROVAL_KIND_MISMATCH/.test(String(err.message)), 'the weaker kind is refused: ' + String(err && err.message));
-      const incidents = h.horus.ledger.list().filter((e) => e.type === 'security.incident' && e.data.incidentType === 'APPROVAL_KIND_MISMATCH');
+      const incidents = (await h.horus.ledger.list()).filter((e) => e.type === 'security.incident' && e.data.incidentType === 'APPROVAL_KIND_MISMATCH');
       a.equal(incidents.length, 1, 'and the attempt is in the chain');
       a.equal(h.horus.kernel.listApprovals().length, 0, 'no approval was recorded');
 
@@ -1253,7 +1253,7 @@ module.exports = [
 
       // Revocable, and only by the owner.
       signRevokePolicyGrant(h.horus.kernel, { id: 'pg9', authority: HUMAN });
-      const revokedEvent = h.horus.ledger.list().filter((e) => e.type === 'policy.grant_revoked').pop();
+      const revokedEvent = (await h.horus.ledger.list()).filter((e) => e.type === 'policy.grant_revoked').pop();
       a.ok(revokedEvent && revokedEvent.data.id === 'pg9', 'the revocation is in the chain');
       let afterRevoke = null;
       try { use(); } catch (e) { afterRevoke = e; }
@@ -1443,7 +1443,7 @@ module.exports = [
       a.equal(approval.policyVersion, '1.0.0', 'the approval records the constitution version');
       a.equal(approval.permitId, approval.id, 'and names itself as the permit');
       a.ok(approval.evidence.length >= 1, 'with the assessment row behind it');
-      const assessed = h.horus.ledger.list().find((e) => e.seq === approval.evidence[0].seq);
+      const assessed = (await h.horus.ledger.list()).find((e) => e.seq === approval.evidence[0].seq);
       a.ok(assessed, 'the evidence points at a row that exists');
       a.equal(assessed.hash, approval.evidence[0].hash, 'and the hash matches the chain row');
       a.equal(assessed.type, 'kernel.assessed', 'which is the assessment that classified the plan');
@@ -1454,7 +1454,7 @@ module.exports = [
       a.ok(capsule.evidence.includes(approval.id), 'and points at the approval it rests on');
       a.ok(capsule.evidence.some((ref) => /^ledger#\d+$/.test(ref)), 'and at the chain row behind it: ' + capsule.evidence.join(','));
 
-      const issued = h.horus.ledger.list().filter((e) => e.type === 'capsule.issued').pop();
+      const issued = (await h.horus.ledger.list()).filter((e) => e.type === 'capsule.issued').pop();
       a.equal(issued.data.permitId, capsule.id, 'the issue event names the permit');
       a.equal(issued.data.policyVersion, '1.0.0', 'and the version');
       a.deepStrictEqual(issued.data.evidence, capsule.evidence, 'and the same evidence the permit carries');
@@ -1573,7 +1573,7 @@ module.exports = [
       a.equal(onRecord.usedAt || null, null, 'nor marked used');
       const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'state', 'approvals.json'), 'utf8')).approvals.find((row) => row.id === approval.id);
       a.equal(onDisk.uses || 0, 0, 'and the file says the same');
-      a.ok(agent.horus.ledger.list().some((e) => e.type === 'kernel.spend_rolled_back'), 'the rollback is in the chain');
+      a.ok((await agent.horus.ledger.list()).some((e) => e.type === 'kernel.spend_rolled_back'), 'the rollback is in the chain');
 
       // And the approval is still usable afterwards: the failed plan cost it nothing.
       grantsStore.spend = (mutator) => {

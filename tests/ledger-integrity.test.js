@@ -113,7 +113,7 @@ module.exports = [
       a.equal(tail.ledger.verifyOnAppend, 'tail', 'tail is the default');
       const appended = tail.ledger.append({ type: 'four', data: {} });
       a.equal(appended.seq, 4, 'the tail check cannot see a middle edit, so the append is accepted');
-      const after = tail.ledger.verify();
+      const after = (await tail.ledger.verify());
       a.equal(after.ok, false, 'and the chain is broken where the edit was made');
       a.equal(after.brokenAt, 1);
       a.equal(after.reason, 'hash_mismatch');
@@ -168,10 +168,10 @@ module.exports = [
       a.equal(second.ledger.length, 2, 'the reopen reads the two events back');
       const three = second.ledger.append({ type: 'three', data: {} });
       a.equal(three.seq, 3);
-      a.equal(three.prev_hash, second.ledger.list()[1].hash);
+      a.equal(three.prev_hash, (await second.ledger.list())[1].hash);
       a.equal(second.ledger.locked, null, 'nothing is locked');
-      a.ok(second.ledger.verify().ok, 'the chain verifies');
-      a.equal(verifyChain(second.ledger.list()).ok, true);
+      a.ok((await second.ledger.verify()).ok, 'the chain verifies');
+      a.equal(verifyChain((await second.ledger.list())).ok, true);
     }
   },
   {
@@ -192,7 +192,7 @@ module.exports = [
       writeLines(file, lines.slice(0, 4));
       const one = openLedger(ws);
       a.equal(one.ledger.corruption.reason, 'ledger_truncated', 'one deleted event is caught when the ledger opens');
-      const oneCheck = one.ledger.verify();
+      const oneCheck = (await one.ledger.verify());
       a.equal(oneCheck.ok, false, 'and verify() refuses the shorter chain');
       a.equal(oneCheck.reason, 'truncated');
       a.equal(oneCheck.anchored, true, 'the answer says it had a checkpoint to compare against');
@@ -201,7 +201,7 @@ module.exports = [
       writeLines(file, lines.slice(0, 2));
       const three = openLedger(ws);
       a.equal(three.ledger.corruption.reason, 'ledger_truncated', 'three deleted events are caught too');
-      a.equal(three.ledger.verify().reason, 'truncated');
+      a.equal((await three.ledger.verify()).reason, 'truncated');
     }
   },
   {
@@ -219,8 +219,8 @@ module.exports = [
       const reopened = openLedger(ws);
       a.equal(reopened.ledger.length, 0, 'the file really is empty');
       a.equal(reopened.ledger.corruption.reason, 'ledger_truncated', 'and the empty chain is reported as truncation');
-      a.equal(reopened.ledger.verify().ok, false);
-      a.equal(reopened.ledger.verify().reason, 'truncated');
+      a.equal((await reopened.ledger.verify()).ok, false);
+      a.equal((await reopened.ledger.verify()).reason, 'truncated');
       a.throws(() => reopened.ledger.append({ type: 'after-wipe', data: {} }), 'LEDGER_CORRUPT');
     }
   },
@@ -241,7 +241,7 @@ module.exports = [
       a.ok(verifyChain(rebuilt).ok, 'the rewritten chain verifies against itself: that is the whole problem');
       const reopened = openLedger(ws);
       a.equal(reopened.ledger.corruption.reason, 'ledger_rewritten', 'the checkpoint is what notices');
-      const check = reopened.ledger.verify();
+      const check = (await reopened.ledger.verify());
       a.equal(check.ok, false);
       a.equal(check.reason, 'rewritten');
     }

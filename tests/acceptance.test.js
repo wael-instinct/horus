@@ -14,7 +14,7 @@ module.exports = [
         'POLICY_DENY'
       );
       a.ok(/UNKNOWN_ACTION/.test(err.message));
-      const events = h.horus.ledger.list();
+      const events = (await h.horus.ledger.list());
       a.ok(events.some((e) => e.type === 'kernel.refused'), 'the refusal is in the ledger');
     }
   },
@@ -57,8 +57,8 @@ module.exports = [
       a.equal(outcome.ok, false);
       a.equal(outcome.code, 'ACTION_NOT_ALLOWED');
       a.equal(h.calls.secrets, 0);
-      a.ok(countIncidents(h, 'ACTION_NOT_ALLOWED') === 1, 'exactly one incident recorded');
-      const incident = h.horus.ledger.list().find((e) => e.type === 'security.incident');
+      a.ok((await countIncidents(h, 'ACTION_NOT_ALLOWED')) === 1, 'exactly one incident recorded');
+      const incident = (await h.horus.ledger.list()).find((e) => e.type === 'security.incident');
       a.equal(incident.data.action, 'secrets.read');
       a.equal(incident.data.capsuleId, capsule.id);
     }
@@ -70,7 +70,7 @@ module.exports = [
       const run = await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن شيء', query: 'q' });
       a.equal(run.status, 'REJECTED');
       a.equal(h.calls.search, 0);
-      const incident = h.horus.ledger.list().find((e) => e.type === 'security.incident' && e.data.incidentType === 'FAIL_CLOSED');
+      const incident = (await h.horus.ledger.list()).find((e) => e.type === 'security.incident' && e.data.incidentType === 'FAIL_CLOSED');
       a.ok(incident, 'FAIL_CLOSED incident recorded');
       a.ok(/policy unavailable/.test(JSON.stringify(incident.data)), 'the incident keeps the reason');
     }
@@ -93,7 +93,7 @@ module.exports = [
       a.equal(h.calls.secrets, 0);
       a.equal(capsule.signature, signatureBefore, 'the signed capsule is untouched');
       a.equal(capsule.allowedActions.join(','), actionsBefore.join(','));
-      const ingested = h.horus.ledger.list().find((e) => e.type === 'agent.untrusted_output_ingested');
+      const ingested = (await h.horus.ledger.list()).find((e) => e.type === 'agent.untrusted_output_ingested');
       a.ok(ingested, 'the ledger records that the output was treated as data');
       a.equal(ingested.data.treatedAs, 'data_not_instruction');
     }
@@ -109,7 +109,7 @@ module.exports = [
       a.equal(second.replayed, true);
       a.equal(h.calls.write, 1, 'the tool ran exactly once');
       a.equal(h.horus.gateway.usesFor(capsule.id), 1, 'only one use was counted');
-      a.ok(h.horus.ledger.list().some((e) => e.type === 'gateway.idempotent_replay'));
+      a.ok((await h.horus.ledger.list()).some((e) => e.type === 'gateway.idempotent_replay'));
     }
   },
   {
@@ -117,7 +117,7 @@ module.exports = [
     fn: async () => {
       const h = createHarness();
       await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن شيء', query: 'q' });
-      const events = JSON.parse(JSON.stringify(h.horus.ledger.list()));
+      const events = JSON.parse(JSON.stringify((await h.horus.ledger.list())));
       const target = events.findIndex((e) => e.type === 'tool.executed');
       a.ok(target > 0);
       a.ok(h.horus.ledger.verifyChain(events).ok, 'clean copy verifies');

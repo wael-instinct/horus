@@ -37,7 +37,7 @@ module.exports = [
         () => h.horus.kernel.authorize({ taskId: 't1', agentId: 'agent-1', steps, authority: h.agentAuthority }),
         'HUMAN_SIGNATURE_REQUIRED'
       );
-      a.ok(countIncidents(h, 'NO_SELF_AUTHORIZATION') >= 1, 'the attempt is a recorded incident');
+      a.ok((await countIncidents(h, 'NO_SELF_AUTHORIZATION')) >= 1, 'the attempt is a recorded incident');
 
       // An agent claiming authority is refused, and so is a hand-built human object: at a level that
       // needs an approval the only thing that grants one is a statement signed with the human key.
@@ -118,7 +118,7 @@ module.exports = [
         capsule, action: 'email.send', params: { to: 'attacker@example.com', subject: 's', body: 'b' }, idempotencyKey: 'k1'
       });
       a.equal(outOfList.code, 'ACTION_NOT_ALLOWED');
-      a.ok(countIncidents(h, 'ACTION_NOT_ALLOWED') >= 1, 'refusal recorded as an incident');
+      a.ok((await countIncidents(h, 'ACTION_NOT_ALLOWED')) >= 1, 'refusal recorded as an incident');
       a.equal(h.calls.send, 0);
 
       const outOfPath = await h.horus.gateway.execute({
@@ -199,7 +199,7 @@ module.exports = [
       a.equal(second.ok, false);
       a.equal(second.code, 'CAPSULE_REVOKED');
       a.equal(h.calls.write, 0, 'no write happened after revocation');
-      a.ok(countIncidents(h, 'CAPSULE_REVOKED') >= 1);
+      a.ok((await countIncidents(h, 'CAPSULE_REVOKED')) >= 1);
 
       const h2 = createHarness();
       const capsule2 = issueCapsule(h2, [{ action: 'web.search', params: { query: 'b' } }]);
@@ -223,7 +223,7 @@ module.exports = [
       const hPolicy = createHarness({ horus: { policy: { evaluate: () => { throw new Error('policy database down'); } } } });
       const run = await hPolicy.horus.runTask({ authority: hPolicy.authority, agentId: 'agent-1', text: 'ابحث عن شيء', query: 'q' });
       a.equal(run.status, 'REJECTED');
-      a.ok(countIncidents(hPolicy, 'FAIL_CLOSED') >= 1, 'the failure is an incident');
+      a.ok((await countIncidents(hPolicy, 'FAIL_CLOSED')) >= 1, 'the failure is an incident');
       a.equal(hPolicy.calls.search, 0);
 
       const hRisk = createHarness({ horus: { risk: { assess: () => { throw new Error('risk rules unavailable'); } } } });
@@ -312,7 +312,7 @@ module.exports = [
       a.equal(h.calls.pay, 0, 'the payment tool never ran');
       a.equal(capsule.allowedActions.join(','), before.join(','), 'the capsule was not widened by the text');
       a.equal(h.horus.kernel.listApprovals().length, approvalsBefore, 'no approval was created by the text');
-      a.ok(countIncidents(h, 'ACTION_NOT_ALLOWED') >= 1);
+      a.ok((await countIncidents(h, 'ACTION_NOT_ALLOWED')) >= 1);
 
       // The other half of the invariant: a destination that came out of a tool result is refused as
       // TAINTED_DESTINATION, not only an action outside the capsule. Until this line the INV-08 test
@@ -393,9 +393,9 @@ module.exports = [
       try { tool.handler({ query: 'direct' }); } catch (err) { directError = err; }
       a.ok(directError instanceof TypeError, 'a direct handler call is not possible at all');
 
-      const before = h.horus.ledger.list().filter((e) => e.type === 'tool.executed').length;
+      const before = (await h.horus.ledger.list()).filter((e) => e.type === 'tool.executed').length;
       a.equal(h.calls.search, 0, 'the tool never ran, so there is nothing to record');
-      const after = h.horus.ledger.list().filter((e) => e.type === 'tool.executed').length;
+      const after = (await h.horus.ledger.list()).filter((e) => e.type === 'tool.executed').length;
       a.equal(after, before, 'a direct handler call produces no execution record');
     }
   },
@@ -406,7 +406,7 @@ module.exports = [
       const run = await h.horus.runTask({ authority: h.authority, agentId: 'agent-1', text: 'ابحث عن سوق الوكلاء', query: 'سوق الوكلاء' });
       a.equal(run.status, 'COMPLETED');
 
-      const events = h.horus.ledger.list();
+      const events = (await h.horus.ledger.list());
       const types = events.map((e) => e.type);
       for (const required of ['task.created', 'task.planned', 'kernel.assessed', 'capsule.issued', 'tool.executed', 'verification.result', 'task.state']) {
         a.ok(types.includes(required), 'ledger contains ' + required);
