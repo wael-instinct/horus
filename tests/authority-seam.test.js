@@ -280,6 +280,110 @@ module.exports = [
     }
   },
   {
+    // Stage 2: the pipeline talks to the authority over the socket, with no kernel in this process
+    // for it to fall back on. The gate is approved on the authority side, the capsule is signed
+    // there, and the gateway's live checks are questions to it.
+    name: 'SEAM - a plan runs end to end with the authority on the other side of the socket',
+    fn: async () => {
+      const { createHorus } = require('../src/pipeline');
+      const { buildRegistry } = require('./harness');
+      const built = buildRegistry();
+      const ws = tempWorkspace('e2e');
+      // The authority's view of the tool list: names, risk levels and parameter schemas. It is the
+      // same list the agent registers, written out here because the registry hands back parameter
+      // names for a UI, not the schemas policy needs.
+      const server = createAuthorityServer({
+        workspace: ws,
+        catalogue: [
+          { action: 'web.search', riskLevel: 'R0', params: { query: { type: 'string', required: true, maxLength: 500 } } },
+          { action: 'email.send', riskLevel: 'R3', params: {
+            to: { type: 'string', required: true, maxLength: 200 },
+            subject: { type: 'string', required: true, maxLength: 200 },
+            body: { type: 'string', required: true, maxLength: 5000 }
+          } }
+        ],
+        humanPublicKeyPem: TEST_HUMAN.publicKeyPem,
+        humanKeyFingerprint: TEST_HUMAN.fingerprint
+      });
+      await server.start();
+      const client = createAuthorityClient({ socketPath: server.socketPath });
+      try {
+        const ping = await client.callOrThrow('ping');
+        const horus = createHorus({
+          userId: 'user-wael',
+          registry: built.registry,
+          authorityClient: client,
+          authorityFacts: {
+            publicKeyPem: ping.publicKeyPem,
+            policyVersion: '1.0.0',
+            humanKeyFingerprint: TEST_HUMAN.fingerprint,
+            now: () => new Date()
+          },
+          signStatement: async (fields) => {
+            const signed = TEST_HUMAN.statement(fields);
+            const signature = signed.signature;
+            const body = Object.assign({}, signed);
+            delete body.signature;
+            return { statement: body, signature };
+          }
+        });
+        a.equal(horus.authority.kind, 'socket', 'the pipeline is on the socket, not on an object here');
+        // Stage 2 still builds the in-process kernel as the fallback path; stage 3 is what removes
+        // it. What matters now is that the capsule this run carries was signed on the other side:
+        // the two kernels hold different keys, so a signature that verifies with the authority's
+        // key did not come from the object in this process.
+        a.ok(horus.kernel, 'the in-process path still exists in stage 2, by design');
+        a.notEqual(horus.kernel.publicKeyPem, ping.publicKeyPem, 'the two authorities hold different keys');
+
+        // An R0 step needs no approval: it should just run.
+        const search = await horus.runTask({
+          authority: { kind: 'human', userId: 'user-wael' }, agentId: 'agent-1',
+          steps: [{ action: 'web.search', params: { query: 'q' } }], text: 'search',
+          provenance: [{ action: 'web.search', marked: [], taintedDestinations: [] }]
+        });
+        a.equal(search.status, 'COMPLETED', 'the R0 plan completed over the seam: ' + JSON.stringify(search.code || ''));
+        a.equal(built.calls.search, 1, 'the tool ran here, in this process, as designed');
+
+        // An R3 step waits at the gate, the approval is signed and recorded on the authority side,
+        // and the resume runs.
+        const params = { to: 'client@example.com', subject: 's', body: 'b' };
+        const gated = await horus.runTask({
+          authority: { kind: 'human', userId: 'user-wael' }, agentId: 'agent-1',
+          steps: [{ action: 'email.send', params }], text: 'send it',
+          provenance: [{ action: 'email.send', marked: [], taintedDestinations: [] }]
+        });
+        a.equal(gated.status, 'PENDING_APPROVAL', 'the R3 step waits at the gate');
+        a.equal(gated.gate[0].action, 'email.send');
+
+        const approval = await client.callOrThrow('approve', {
+          taskId: gated.taskId, action: 'email.send', riskLevel: 'R3', params: gated.gate[0].params, channel: 'test',
+          statement: TEST_HUMAN.statement({
+            operation: 'approve', taskId: gated.taskId, action: 'email.send', riskLevel: 'R3', params: gated.gate[0].params
+          })
+        });
+        a.ok(approval.id, 'the authority recorded the approval');
+
+        const resumed = await horus.resumeTask({ taskId: gated.taskId, authority: { kind: 'human', userId: 'user-wael' } });
+        a.equal(resumed.status, 'COMPLETED', 'the plan completes after the approval: ' + JSON.stringify(resumed.code || ''));
+        a.equal(built.calls.send, 1, 'and the send happened once');
+        // The capsule is signed by the authority, and the signature verifies against the key the
+        // authority published - not against the key of the kernel object sitting in this process.
+        const capsule = resumed.capsule;
+        const body = Object.assign({}, capsule);
+        delete body.signature;
+        const authorityKey = require('../src/crypto-port').publicKeyFromPem(ping.publicKeyPem);
+        a.equal(require('../src/crypto-port').verify(canonical(body), authorityKey, capsule.signature), true,
+          'the capsule was signed on the authority side');
+        const localKey = require('../src/crypto-port').publicKeyFromPem(horus.kernel.publicKeyPem);
+        a.equal(require('../src/crypto-port').verify(canonical(body), localKey, capsule.signature), false,
+          'and not by the key of the kernel in this process');
+        a.equal(server.stats.requests >= 4, true, 'the authority served the whole run: ' + JSON.stringify(server.stats));
+      } finally {
+        await server.stop();
+      }
+    }
+  },
+  {
     name: 'SEAM - bin/horusd starts, says where it listens, and stops on a signal',
     fn: async () => {
       const ws = tempWorkspace('daemon');

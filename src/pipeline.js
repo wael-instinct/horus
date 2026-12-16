@@ -18,6 +18,7 @@ const { createMemoryService } = require('./memory');
 const { createIntentEngine, createPlanningEngine } = require('./intent');
 const { TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('./contracts');
 const { traceSteps } = require('./provenance');
+const { createAuthorityFacade } = require('./authority-facade');
 
 // One trace per step, and no invention. A step the caller did not trace gets null, and the kernel
 // refuses it when it names a destination: a trace that nobody computed is not a clean one, it is a
@@ -44,11 +45,16 @@ function createHorus(opts) {
     humanPublicKeyPem: options.humanPublicKeyPem || null,
     humanKeyFingerprint: options.humanKeyFingerprint || null
   });
+  // The one shape the rest of the pipeline calls, whether the authority is this process's kernel or
+  // the authority process over a socket. Everything below uses `authority`, not `kernel`.
+  const authority = options.authority || (options.authorityClient
+    ? createAuthorityFacade({ client: options.authorityClient, facts: options.authorityFacts })
+    : createAuthorityFacade({ kernel }));
   const verification = options.verification || createVerificationEngine({ now });
   // The human's signer, when the host has one. The kernel is synchronous; this is where an
   // asynchronous passphrase prompt becomes a statement the kernel can verify.
   const signStatement = typeof options.signStatement === 'function' ? options.signStatement : null;
-  const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });
+  const gateway = createExecutionGateway({ registry, authority, ledger, verification, now, store: options.gatewayStore || null });
   // The one handoff: after this the registry can no longer produce a ticket, and the gateway can.
   if (registry && typeof registry.bindGateway === 'function') registry.bindGateway(gateway);
   const orchestrator = createOrchestrator({ gateway, ledger });
@@ -137,7 +143,7 @@ function createHorus(opts) {
     // What the plan was assessed with is what a resume re-assesses with: a task that waited at the
     // gate must not come back to a different answer because its trace was dropped in between.
     task.provenance = provenance;
-    const assessment = kernel.assessPlan({
+    const assessment = await authority.assessPlan({
       taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance
     });
     task.assessments = assessment.assessments;
@@ -178,7 +184,9 @@ function createHorus(opts) {
     return authorizeAndRun(task, req.authority);
   }
 
-  async function authorizeAndRun(task, authority) {
+  // `callerAuthority` is the human's authority object for this run; `authority` (the outer name) is
+  // the facade. They used to share a name, and the shadowing cost a statement its policy version.
+  async function authorizeAndRun(task, callerAuthority) {
     let capsule;
     try {
       // The human's signature names this plan. A run under a standing grant does not need one: the
@@ -192,15 +200,15 @@ function createHorus(opts) {
           agentId: task.agentId,
           capability: null,
           steps: task.plan.steps,
-          policyVersion: kernel.policyVersion
+          policyVersion: authority.policyVersion
         });
         if (signed && signed.statement) statement = Object.assign({}, signed.statement, { signature: signed.signature });
       }
-      capsule = kernel.authorize({
+      capsule = await authority.authorize({
         taskId: task.id,
         agentId: task.agentId,
         steps: task.plan.steps,
-        authority,
+        authority: callerAuthority,
         statement,
         capability: task.capability,
         provenance: tracesFor(task.plan.steps, task.provenance),
@@ -260,11 +268,11 @@ function createHorus(opts) {
     return authorizeAndRun(task, req.authority);
   }
 
-  function rejectTask(input) {
+  async function rejectTask(input) {
     const req = input || {};
     const task = getTask(req.taskId);
     if (TERMINAL_TASK_STATES.includes(task.state)) return { status: task.state, taskId: task.id };
-    kernel.rejectApproval({ taskId: task.id, action: req.action, reason: req.reason, authority: req.authority });
+    await authority.rejectApproval({ taskId: task.id, action: req.action, reason: req.reason, authority: req.authority });
     transition(task, 'REJECTED', { reason: req.reason || 'rejected by the owner' });
     return { status: 'REJECTED', taskId: task.id };
   }
@@ -282,6 +290,7 @@ function createHorus(opts) {
   return {
     userId, ledger, registry, policy, risk, kernel, verification, gateway,
     orchestrator, aocs, memory, intentEngine, planningEngine,
+    authority,
     runTask, resumeTask, rejectTask, viewTask, getTask, RISK_TABLE
   };
 }

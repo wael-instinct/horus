@@ -205,7 +205,7 @@ function createDaemon(opts) {
       tick: Math.round(tickMs / 1000),
       ok: t(lang, chain.ok ? 'chain_ok' : 'chain_broken'),
       n: chain.length,
-      grants: agent.horus.kernel.listStandingGrants().length
+      grants: (await agent.horus.authority.listStandingGrants()).length
     }));
     const pending = agent.schedule.list().filter((task) => task.status === 'pending').length;
     if (pending === 0) out(t(lang, 'daemon_nothing_scheduled'));

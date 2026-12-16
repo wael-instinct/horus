@@ -507,7 +507,7 @@ async function anchorCommand(argv, out) {
     }
   }
   const clock = agent.clockGuard ? agent.clockGuard.check() : null;
-  const attestation = agent.horus.kernel.attest({
+  const attestation = await agent.horus.authority.attest({
     what: 'ledger-anchor',
     head: chain.head,
     length: chain.length,
@@ -625,7 +625,7 @@ async function stateCommand(argv, out) {
     process.exitCode = 1;
   }
 
-  const grants = agent.horus.kernel.listStandingGrants();
+  const grants = await agent.horus.authority.listStandingGrants();
   out(t(lang, 'state_grants', { n: grants.length }));
   for (const grant of grants) {
     out(t(lang, 'state_grant_line', {

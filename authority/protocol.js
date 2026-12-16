@@ -32,6 +32,18 @@ const OPS = Object.freeze({
   state: { deadlineMs: 2000 },
   revoke: { deadlineMs: 5000 },
   approvals: { deadlineMs: 2000 },
+  // The rest of the surface a call site needs. Every one of these is a read or a decision the
+  // kernel already made; they are separate ops because the agent's question is what crosses, not
+  // the object that answers it.
+  revoked: { deadlineMs: 2000 },
+  'agent-state': { deadlineMs: 2000 },
+  'recheck-approval': { deadlineMs: 2000 },
+  'grant-standing': { deadlineMs: 5000 },
+  'revoke-standing': { deadlineMs: 5000 },
+  'standing-grants': { deadlineMs: 2000 },
+  'standing-coverage': { deadlineMs: 2000 },
+  'set-agent-state': { deadlineMs: 5000 },
+  attest: { deadlineMs: 2000 },
   // Nothing but a round trip. It exists so a caller can tell "the authority is up" from "the
   // authority is up and busy", and so the tests have an op with no side effect.
   ping: { deadlineMs: 2000 }

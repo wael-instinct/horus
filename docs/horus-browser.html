@@ -586,7 +586,7 @@ function createAgent(opts) {
     return lines;
   }
 
-  function ledgerSummary(lang, runId) {
+  async function ledgerSummary(lang, runId) {
     // The chain a person should read is the whole one, across every run, not just this process's
     // slice of it, so this asks the journal when there is one.
     const before = horus.ledger.verify();
@@ -594,7 +594,7 @@ function createAgent(opts) {
     // from: the kernel attests the head and length, and anyone with the public key in the file can
     // check it. The attestation event itself lands after this prefix, which is why the export is a
     // prefix of the chain rather than all of it.
-    const attestation = horus.kernel.attest({
+    const attestation = await horus.authority.attest({
       what: 'run-export',
       head: before.head,
       length: before.length,
@@ -695,7 +695,7 @@ function createAgent(opts) {
         riskLevel: gate.riskLevel
       });
       if (!yes) {
-        horus.rejectTask({ taskId: run.taskId, action: gate.action, reason: 'refused at the terminal', authority: ctx.authority });
+        await horus.rejectTask({ taskId: run.taskId, action: gate.action, reason: 'refused at the terminal', authority: ctx.authority });
         out(t(ctx.lang, 'refused'));
         return { status: 'REJECTED', taskId: run.taskId, results: [], refusedAction: gate.action };
       }
@@ -707,9 +707,9 @@ function createAgent(opts) {
         action: gate.action,
         riskLevel: gate.riskLevel,
         params: gate.params || (step ? step.params : undefined),
-        policyVersion: horus.kernel.policyVersion
+        policyVersion: horus.authority.policyVersion
       });
-      const record = horus.kernel.grantApproval({
+      const record = await horus.authority.grantApproval({
         taskId: run.taskId,
         action: gate.action,
         riskLevel: gate.riskLevel,
@@ -726,7 +726,7 @@ function createAgent(opts) {
   }
 
   async function runUnattendedStage(ctx) {
-    const coverage = horus.kernel.standingCoverage({
+    const coverage = await horus.authority.standingCoverage({
       capability: ctx.capability,
       steps: ctx.steps,
       provenance: ctx.provenance
@@ -872,7 +872,7 @@ function createAgent(opts) {
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
         noteTrace(result);
         if (result.status === 'REJECTED' || result.status === 'REFUSED') {
-          return finish(lang, runId, planner, result, trace);
+          return await finish(lang, runId, planner, result, trace);
         }
         gathered = collectResults(result.results, stage1.steps);
       }
@@ -892,17 +892,17 @@ function createAgent(opts) {
         };
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
         noteTrace(result);
-        return finish(lang, runId, planner, result, trace);
+        return await finish(lang, runId, planner, result, trace);
       }
       if (stage1 && stage1.steps.length === 0) {
         out(t(lang, 'plan_empty') + ' (NO_STEPS)');
-        return finish(lang, runId, planner, { status: 'FAILED', code: 'NO_STEPS', results: [] }, trace);
+        return await finish(lang, runId, planner, { status: 'FAILED', code: 'NO_STEPS', results: [] }, trace);
       }
-      return finish(lang, runId, planner, { status: 'COMPLETED', results: [] }, trace);
+      return await finish(lang, runId, planner, { status: 'COMPLETED', results: [] }, trace);
     } catch (err) {
       const code = errorCodeOf(err);
       out(errorText(lang, code, String(err && err.message ? err.message : err)) + ' (' + code + ')');
-      return finish(lang, runId, planner, { status: 'FAILED', code, reason: String(err && err.message ? err.message : err), results: [] }, trace);
+      return await finish(lang, runId, planner, { status: 'FAILED', code, reason: String(err && err.message ? err.message : err), results: [] }, trace);
     }
   }
 
@@ -920,11 +920,11 @@ function createAgent(opts) {
     return collected;
   }
 
-  function finish(lang, runId, planner, result, trace) {
+  async function finish(lang, runId, planner, result, trace) {
     const seen = trace || { executed: [], failed: [] };
     out('');
     out(t(lang, 'status_line', { status: result.status + (STATUS_GLOSS[result.status] ? ' · ' + STATUS_GLOSS[result.status][lang] : '') }));
-    for (const line of ledgerSummary(lang, runId)) out(line);
+    for (const line of await ledgerSummary(lang, runId)) out(line);
     return Object.assign({}, result, {
       code: result.code || null,
       runId,
@@ -993,9 +993,9 @@ function createAgent(opts) {
           action: gate.action,
           riskLevel: gate.riskLevel,
           params: gateStep ? gateStep.params : undefined,
-          policyVersion: horus.kernel.policyVersion
+          policyVersion: horus.authority.policyVersion
         });
-        const record = horus.kernel.grantApproval({
+        const record = await horus.authority.grantApproval({
           taskId: run.taskId,
           action: gate.action,
           riskLevel: gate.riskLevel,
@@ -1054,7 +1054,7 @@ function createAgent(opts) {
         action: null,
         riskLevel: null,
         params: null,
-        policyVersion: horus.kernel.policyVersion,
+        policyVersion: horus.authority.policyVersion,
         operation: 'grant-standing',
         subjectId: req.id,
         subject: {
@@ -1062,7 +1062,7 @@ function createAgent(opts) {
           budget: req.budget, expiresAt: req.expiresAt
         }
       });
-      const grant = horus.kernel.grantStandingGrant({
+      const grant = await horus.authority.grantStandingGrant({
         id: req.id,
         capability: req.capability,
         actions: req.actions,
@@ -2219,6 +2219,7 @@ const { createMemoryService } = require('src/memory.js');
 const { createIntentEngine, createPlanningEngine } = require('src/intent.js');
 const { TASK_TRANSITIONS, TERMINAL_TASK_STATES, RISK_TABLE } = require('src/contracts.js');
 const { traceSteps } = require('src/provenance.js');
+const { createAuthorityFacade } = require('src/authority-facade.js');
 
 // One trace per step, and no invention. A step the caller did not trace gets null, and the kernel
 // refuses it when it names a destination: a trace that nobody computed is not a clean one, it is a
@@ -2245,11 +2246,16 @@ function createHorus(opts) {
     humanPublicKeyPem: options.humanPublicKeyPem || null,
     humanKeyFingerprint: options.humanKeyFingerprint || null
   });
+  // The one shape the rest of the pipeline calls, whether the authority is this process's kernel or
+  // the authority process over a socket. Everything below uses `authority`, not `kernel`.
+  const authority = options.authority || (options.authorityClient
+    ? createAuthorityFacade({ client: options.authorityClient, facts: options.authorityFacts })
+    : createAuthorityFacade({ kernel }));
   const verification = options.verification || createVerificationEngine({ now });
   // The human's signer, when the host has one. The kernel is synchronous; this is where an
   // asynchronous passphrase prompt becomes a statement the kernel can verify.
   const signStatement = typeof options.signStatement === 'function' ? options.signStatement : null;
-  const gateway = createExecutionGateway({ registry, kernel, ledger, verification, now, store: options.gatewayStore || null });
+  const gateway = createExecutionGateway({ registry, authority, ledger, verification, now, store: options.gatewayStore || null });
   // The one handoff: after this the registry can no longer produce a ticket, and the gateway can.
   if (registry && typeof registry.bindGateway === 'function') registry.bindGateway(gateway);
   const orchestrator = createOrchestrator({ gateway, ledger });
@@ -2338,7 +2344,7 @@ function createHorus(opts) {
     // What the plan was assessed with is what a resume re-assesses with: a task that waited at the
     // gate must not come back to a different answer because its trace was dropped in between.
     task.provenance = provenance;
-    const assessment = kernel.assessPlan({
+    const assessment = await authority.assessPlan({
       taskId: task.id, steps: plan.steps, advisory: req.advisory, provenance
     });
     task.assessments = assessment.assessments;
@@ -2379,7 +2385,9 @@ function createHorus(opts) {
     return authorizeAndRun(task, req.authority);
   }
 
-  async function authorizeAndRun(task, authority) {
+  // `callerAuthority` is the human's authority object for this run; `authority` (the outer name) is
+  // the facade. They used to share a name, and the shadowing cost a statement its policy version.
+  async function authorizeAndRun(task, callerAuthority) {
     let capsule;
     try {
       // The human's signature names this plan. A run under a standing grant does not need one: the
@@ -2393,15 +2401,15 @@ function createHorus(opts) {
           agentId: task.agentId,
           capability: null,
           steps: task.plan.steps,
-          policyVersion: kernel.policyVersion
+          policyVersion: authority.policyVersion
         });
         if (signed && signed.statement) statement = Object.assign({}, signed.statement, { signature: signed.signature });
       }
-      capsule = kernel.authorize({
+      capsule = await authority.authorize({
         taskId: task.id,
         agentId: task.agentId,
         steps: task.plan.steps,
-        authority,
+        authority: callerAuthority,
         statement,
         capability: task.capability,
         provenance: tracesFor(task.plan.steps, task.provenance),
@@ -2461,11 +2469,11 @@ function createHorus(opts) {
     return authorizeAndRun(task, req.authority);
   }
 
-  function rejectTask(input) {
+  async function rejectTask(input) {
     const req = input || {};
     const task = getTask(req.taskId);
     if (TERMINAL_TASK_STATES.includes(task.state)) return { status: task.state, taskId: task.id };
-    kernel.rejectApproval({ taskId: task.id, action: req.action, reason: req.reason, authority: req.authority });
+    await authority.rejectApproval({ taskId: task.id, action: req.action, reason: req.reason, authority: req.authority });
     transition(task, 'REJECTED', { reason: req.reason || 'rejected by the owner' });
     return { status: 'REJECTED', taskId: task.id };
   }
@@ -2483,6 +2491,7 @@ function createHorus(opts) {
   return {
     userId, ledger, registry, policy, risk, kernel, verification, gateway,
     orchestrator, aocs, memory, intentEngine, planningEngine,
+    authority,
     runTask, resumeTask, rejectTask, viewTask, getTask, RISK_TABLE
   };
 }
@@ -8443,8 +8452,12 @@ function createExecutionGateway(opts) {
   // The registry hands the minter over with bindGateway, once, at construction. Until that happens
   // this gateway cannot present a ticket, so every execute is refused rather than running unguarded.
   let mintTicket = null;
-  const kernel = options.kernel;                 // used ONLY for publicKey + live isRevoked / isAgentQuarantined
-  const kernelPublicKey = options.kernelPublicKey || (kernel && kernel.publicKey);
+  const kernel = options.kernel;                 // kept for callers that still pass it; see authority below
+  // The authority, not the kernel: over the seam this is the client, and the four live checks below
+  // are questions to the other side of it. `publicKey` stays a property, because a verifier only
+  // needs the public half and the signature check stays here.
+  const authority = options.authority || kernel;
+  const kernelPublicKey = options.kernelPublicKey || (authority && authority.publicKey);
   const ledger = options.ledger;
   const verification = options.verification;
   const now = options.now || (() => new Date());
@@ -8629,18 +8642,18 @@ function createExecutionGateway(opts) {
     }
 
     // 3. revocation - live, from the kernel, at this moment
-    const revoked = typeof kernel.isRevoked === 'function' ? kernel.isRevoked(capsule.id) : true;
+    const revoked = typeof authority.isRevoked === 'function' ? await authority.isRevoked(capsule.id) : true;
     if (revoked) return refuse('CAPSULE_REVOKED', 'capsule is revoked; revocation wins over any earlier authorization', ctx);
-    const quarantined = typeof kernel.isAgentQuarantined === 'function' ? kernel.isAgentQuarantined(capsule.agentId) : true;
-    if (quarantined) return refuse('AGENT_QUARANTINED', 'agent state is ' + kernel.agentState(capsule.agentId), ctx);
+    const quarantined = typeof authority.isAgentQuarantined === 'function' ? await authority.isAgentQuarantined(capsule.agentId) : true;
+    if (quarantined) return refuse('AGENT_QUARANTINED', 'agent state is ' + await authority.agentState(capsule.agentId), ctx);
 
     // 3b. the approvals behind the capsule, checked again now. A policy grant revoked, expired or
     // exhausted after the capsule was signed used to leave the capsule fully runnable: the grant was
     // only ever looked at when the approval was issued.
-    if (typeof kernel.recheckApproval === 'function') {
+    if (typeof authority.recheckApproval === 'function') {
       for (const ref of capsule.approvals || []) {
         if (ref.action !== action) continue;
-        const grantCheck = kernel.recheckApproval(ref, action, params);
+        const grantCheck = await authority.recheckApproval(ref, action, params);
         if (grantCheck.ok !== true) {
           return refuse(grantCheck.code || 'POLICY_GRANT_REFUSED', grantCheck.reason || 'the policy grant behind the approval no longer covers this step', ctx);
         }
@@ -9192,6 +9205,100 @@ function createPlanningEngine() {
 }
 
 module.exports = { createIntentEngine, createPlanningEngine, RULES_AR, RULES_EN };
+
+  });
+  define("src/authority-facade.js", function (module, exports, require) {
+'use strict';
+// One shape for the authority, whichever side of the seam it is on.
+//
+// The agent used to call the kernel object directly. It now calls this: the same method names, all
+// async, so a call site does not care whether the answer came from an object in this process or
+// from the authority process over a socket. The read-only facts that a call site needs to build a
+// statement (the public key, the policy version, the human fingerprint, the clock) stay synchronous
+// properties, because they are not secrets and a signature needs them before it can be built.
+//
+// Two kinds:
+//   in-process - a kernel object here. Used by the tests and by the demo, and by nothing the node
+//                build ships once stage 3 lands.
+//   socket     - an authority client handed in by the caller. Every method is one op, and every
+//                failure is a refusal. Nothing here opens a socket: the client is injected, so this
+//                file stays part of the runtime-agnostic core.
+const port = require('src/crypto-port.js');
+
+function inProcess(kernel) {
+  const call = (name) => async (...args) => kernel[name](...args);
+  return {
+    kind: 'in-process',
+    publicKey: kernel.publicKey,
+    publicKeyPem: kernel.publicKeyPem,
+    policyVersion: kernel.policyVersion,
+    humanKeyFingerprint: kernel.humanKeyFingerprint,
+    now: kernel.now,
+    assessPlan: call('assessPlan'),
+    authorize: call('authorize'),
+    permit: call('permit'),
+    grantApproval: call('grantApproval'),
+    rejectApproval: call('rejectApproval'),
+    grantStandingGrant: call('grantStandingGrant'),
+    revokeStandingGrant: call('revokeStandingGrant'),
+    listStandingGrants: call('listStandingGrants'),
+    standingCoverage: call('standingCoverage'),
+    setAgentState: call('setAgentState'),
+    agentState: call('agentState'),
+    isAgentQuarantined: call('isAgentQuarantined'),
+    isRevoked: call('isRevoked'),
+    recheckApproval: call('recheckApproval'),
+    attest: call('attest'),
+    revoke: call('revoke'),
+    // The kernel itself, for the in-process case only: the authority process and the tests use it,
+    // and stage 3 is what stops the node build from handing it out.
+    kernel
+  };
+}
+
+function overSocket(client, facts) {
+  const call = (op, pick) => async (...args) => {
+    const payload = pick ? pick(...args) : args[0];
+    return client.callOrThrow(op, payload);
+  };
+  return {
+    kind: 'socket',
+    client,
+    publicKey: port.publicKeyFromPem(facts.publicKeyPem),
+    publicKeyPem: facts.publicKeyPem,
+    policyVersion: facts.policyVersion,
+    humanKeyFingerprint: facts.humanKeyFingerprint,
+    now: facts.now || (() => new Date()),
+    assessPlan: call('assess'),
+    authorize: call('authorize'),
+    permit: call('permit'),
+    grantApproval: call('approve'),
+    rejectApproval: call('reject'),
+    grantStandingGrant: call('grant-standing'),
+    revokeStandingGrant: call('revoke-standing'),
+    listStandingGrants: call('standing-grants'),
+    standingCoverage: call('standing-coverage'),
+    setAgentState: (agentId, state, input) => client.callOrThrow('set-agent-state', Object.assign({}, input || {}, { agentId, state })),
+    agentState: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).state,
+    isAgentQuarantined: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).quarantined,
+    isRevoked: async (capsuleId) => (await client.callOrThrow('revoked', { capsuleId })).revoked,
+    recheckApproval: (ref, action, params) => client.callOrThrow('recheck-approval', { ref, action, params }),
+    attest: call('attest'),
+    revoke: (capsuleId, input) => client.callOrThrow('revoke', Object.assign({}, input || {}, { capsuleId })),
+    kernel: null
+  };
+}
+
+// facts: {publicKeyPem, policyVersion, humanKeyFingerprint, now} - read once from the authority at
+// connect time (the ping op carries the public key) so a call site can build a statement.
+function createAuthorityFacade(opts) {
+  const options = opts || {};
+  if (options.kernel) return inProcess(options.kernel);
+  if (options.client) return overSocket(options.client, options.facts || {});
+  throw new Error('createAuthorityFacade: a kernel or a client is required');
+}
+
+module.exports = { createAuthorityFacade };
 
   });
   define("web/model.none.js", function (module, exports, require) {

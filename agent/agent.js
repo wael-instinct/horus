@@ -315,7 +315,7 @@ function createAgent(opts) {
     return lines;
   }
 
-  function ledgerSummary(lang, runId) {
+  async function ledgerSummary(lang, runId) {
     // The chain a person should read is the whole one, across every run, not just this process's
     // slice of it, so this asks the journal when there is one.
     const before = horus.ledger.verify();
@@ -323,7 +323,7 @@ function createAgent(opts) {
     // from: the kernel attests the head and length, and anyone with the public key in the file can
     // check it. The attestation event itself lands after this prefix, which is why the export is a
     // prefix of the chain rather than all of it.
-    const attestation = horus.kernel.attest({
+    const attestation = await horus.authority.attest({
       what: 'run-export',
       head: before.head,
       length: before.length,
@@ -424,7 +424,7 @@ function createAgent(opts) {
         riskLevel: gate.riskLevel
       });
       if (!yes) {
-        horus.rejectTask({ taskId: run.taskId, action: gate.action, reason: 'refused at the terminal', authority: ctx.authority });
+        await horus.rejectTask({ taskId: run.taskId, action: gate.action, reason: 'refused at the terminal', authority: ctx.authority });
         out(t(ctx.lang, 'refused'));
         return { status: 'REJECTED', taskId: run.taskId, results: [], refusedAction: gate.action };
       }
@@ -436,9 +436,9 @@ function createAgent(opts) {
         action: gate.action,
         riskLevel: gate.riskLevel,
         params: gate.params || (step ? step.params : undefined),
-        policyVersion: horus.kernel.policyVersion
+        policyVersion: horus.authority.policyVersion
       });
-      const record = horus.kernel.grantApproval({
+      const record = await horus.authority.grantApproval({
         taskId: run.taskId,
         action: gate.action,
         riskLevel: gate.riskLevel,
@@ -455,7 +455,7 @@ function createAgent(opts) {
   }
 
   async function runUnattendedStage(ctx) {
-    const coverage = horus.kernel.standingCoverage({
+    const coverage = await horus.authority.standingCoverage({
       capability: ctx.capability,
       steps: ctx.steps,
       provenance: ctx.provenance
@@ -601,7 +601,7 @@ function createAgent(opts) {
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
         noteTrace(result);
         if (result.status === 'REJECTED' || result.status === 'REFUSED') {
-          return finish(lang, runId, planner, result, trace);
+          return await finish(lang, runId, planner, result, trace);
         }
         gathered = collectResults(result.results, stage1.steps);
       }
@@ -621,17 +621,17 @@ function createAgent(opts) {
         };
         const result = unattended ? await runUnattendedStage(ctx) : await runInteractiveStage(ctx);
         noteTrace(result);
-        return finish(lang, runId, planner, result, trace);
+        return await finish(lang, runId, planner, result, trace);
       }
       if (stage1 && stage1.steps.length === 0) {
         out(t(lang, 'plan_empty') + ' (NO_STEPS)');
-        return finish(lang, runId, planner, { status: 'FAILED', code: 'NO_STEPS', results: [] }, trace);
+        return await finish(lang, runId, planner, { status: 'FAILED', code: 'NO_STEPS', results: [] }, trace);
       }
-      return finish(lang, runId, planner, { status: 'COMPLETED', results: [] }, trace);
+      return await finish(lang, runId, planner, { status: 'COMPLETED', results: [] }, trace);
     } catch (err) {
       const code = errorCodeOf(err);
       out(errorText(lang, code, String(err && err.message ? err.message : err)) + ' (' + code + ')');
-      return finish(lang, runId, planner, { status: 'FAILED', code, reason: String(err && err.message ? err.message : err), results: [] }, trace);
+      return await finish(lang, runId, planner, { status: 'FAILED', code, reason: String(err && err.message ? err.message : err), results: [] }, trace);
     }
   }
 
@@ -649,11 +649,11 @@ function createAgent(opts) {
     return collected;
   }
 
-  function finish(lang, runId, planner, result, trace) {
+  async function finish(lang, runId, planner, result, trace) {
     const seen = trace || { executed: [], failed: [] };
     out('');
     out(t(lang, 'status_line', { status: result.status + (STATUS_GLOSS[result.status] ? ' · ' + STATUS_GLOSS[result.status][lang] : '') }));
-    for (const line of ledgerSummary(lang, runId)) out(line);
+    for (const line of await ledgerSummary(lang, runId)) out(line);
     return Object.assign({}, result, {
       code: result.code || null,
       runId,
@@ -722,9 +722,9 @@ function createAgent(opts) {
           action: gate.action,
           riskLevel: gate.riskLevel,
           params: gateStep ? gateStep.params : undefined,
-          policyVersion: horus.kernel.policyVersion
+          policyVersion: horus.authority.policyVersion
         });
-        const record = horus.kernel.grantApproval({
+        const record = await horus.authority.grantApproval({
           taskId: run.taskId,
           action: gate.action,
           riskLevel: gate.riskLevel,
@@ -783,7 +783,7 @@ function createAgent(opts) {
         action: null,
         riskLevel: null,
         params: null,
-        policyVersion: horus.kernel.policyVersion,
+        policyVersion: horus.authority.policyVersion,
         operation: 'grant-standing',
         subjectId: req.id,
         subject: {
@@ -791,7 +791,7 @@ function createAgent(opts) {
           budget: req.budget, expiresAt: req.expiresAt
         }
       });
-      const grant = horus.kernel.grantStandingGrant({
+      const grant = await horus.authority.grantStandingGrant({
         id: req.id,
         capability: req.capability,
         actions: req.actions,

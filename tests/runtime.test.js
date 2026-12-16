@@ -71,7 +71,10 @@ module.exports = [
         .filter((f) => fs.readFileSync(f, 'utf8').includes("require('./crypto-port')"))
         .map((f) => path.relative(SRC, f))
         .sort();
-      a.equal(portImporters.join(','), 'canonical.js,gateway.js,kernel.js,keys.js,pipeline.js,statement.js');
+      // authority-facade.js is on the list because it turns the authority's public key PEM into a
+      // key object for the gateway's signature check. It uses the port's public half only, and
+      // only the kernel still imports keys.js.
+      a.equal(portImporters.join(','), 'authority-facade.js,canonical.js,gateway.js,kernel.js,keys.js,pipeline.js,statement.js');
 
       const adapterImporters = files
         .filter((f) => fs.readFileSync(f, 'utf8').includes("require('./adapters/crypto.node')"))

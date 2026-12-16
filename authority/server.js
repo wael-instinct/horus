@@ -146,6 +146,23 @@ function createAuthorityServer(opts) {
       if (!agentId) throw new Error('STATE_NO_AGENT: state names an agent');
       return { agentId, state: kernel.agentState(agentId), quarantined: kernel.isAgentQuarantined(agentId) };
     },
+    revoked: (req) => ({ revoked: kernel.isRevoked(String(req.capsuleId || '')) }),
+    'agent-state': (req) => {
+      const agentId = String(req.agentId || '');
+      if (!agentId) throw new Error('STATE_NO_AGENT: state names an agent');
+      return { agentId, state: kernel.agentState(agentId), quarantined: kernel.isAgentQuarantined(agentId) };
+    },
+    'recheck-approval': (req) => kernel.recheckApproval(req.ref, req.action, req.params),
+    'grant-standing': (req) => kernel.grantStandingGrant(Object.assign({}, req, { authority: undefined })),
+    'revoke-standing': (req) => kernel.revokeStandingGrant(Object.assign({}, req, { authority: undefined })),
+    'standing-grants': () => ({ grants: kernel.listStandingGrants() }),
+    'standing-coverage': (req) => ({ rows: kernel.standingCoverage(req) }),
+    'set-agent-state': (req) => kernel.setAgentState(String(req.agentId || ''), String(req.state || ''), {
+      by: req.by, reason: req.reason, statement: req.statement
+    }),
+    attest: (req) => kernel.attest({
+      what: req.what, head: req.head, length: req.length, at: req.at, block: req.block
+    }),
     revoke: (req) => kernel.revoke(String(req.capsuleId || ''), {
       reason: req.reason, statement: req.statement, taskId: req.taskId
     }),

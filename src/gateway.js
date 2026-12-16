@@ -37,8 +37,12 @@ function createExecutionGateway(opts) {
   // The registry hands the minter over with bindGateway, once, at construction. Until that happens
   // this gateway cannot present a ticket, so every execute is refused rather than running unguarded.
   let mintTicket = null;
-  const kernel = options.kernel;                 // used ONLY for publicKey + live isRevoked / isAgentQuarantined
-  const kernelPublicKey = options.kernelPublicKey || (kernel && kernel.publicKey);
+  const kernel = options.kernel;                 // kept for callers that still pass it; see authority below
+  // The authority, not the kernel: over the seam this is the client, and the four live checks below
+  // are questions to the other side of it. `publicKey` stays a property, because a verifier only
+  // needs the public half and the signature check stays here.
+  const authority = options.authority || kernel;
+  const kernelPublicKey = options.kernelPublicKey || (authority && authority.publicKey);
   const ledger = options.ledger;
   const verification = options.verification;
   const now = options.now || (() => new Date());
@@ -223,18 +227,18 @@ function createExecutionGateway(opts) {
     }
 
     // 3. revocation - live, from the kernel, at this moment
-    const revoked = typeof kernel.isRevoked === 'function' ? kernel.isRevoked(capsule.id) : true;
+    const revoked = typeof authority.isRevoked === 'function' ? await authority.isRevoked(capsule.id) : true;
     if (revoked) return refuse('CAPSULE_REVOKED', 'capsule is revoked; revocation wins over any earlier authorization', ctx);
-    const quarantined = typeof kernel.isAgentQuarantined === 'function' ? kernel.isAgentQuarantined(capsule.agentId) : true;
-    if (quarantined) return refuse('AGENT_QUARANTINED', 'agent state is ' + kernel.agentState(capsule.agentId), ctx);
+    const quarantined = typeof authority.isAgentQuarantined === 'function' ? await authority.isAgentQuarantined(capsule.agentId) : true;
+    if (quarantined) return refuse('AGENT_QUARANTINED', 'agent state is ' + await authority.agentState(capsule.agentId), ctx);
 
     // 3b. the approvals behind the capsule, checked again now. A policy grant revoked, expired or
     // exhausted after the capsule was signed used to leave the capsule fully runnable: the grant was
     // only ever looked at when the approval was issued.
-    if (typeof kernel.recheckApproval === 'function') {
+    if (typeof authority.recheckApproval === 'function') {
       for (const ref of capsule.approvals || []) {
         if (ref.action !== action) continue;
-        const grantCheck = kernel.recheckApproval(ref, action, params);
+        const grantCheck = await authority.recheckApproval(ref, action, params);
         if (grantCheck.ok !== true) {
           return refuse(grantCheck.code || 'POLICY_GRANT_REFUSED', grantCheck.reason || 'the policy grant behind the approval no longer covers this step', ctx);
         }

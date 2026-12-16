@@ -203,7 +203,7 @@ module.exports = [
         text: 'ابحث واكتب تقرير وابعته', query: 'q', path: '/tasks/t1/r.md', content: 'c', to: 'a@b.c', subject: 's', body: 'b'
       }));
       a.equal(run.status, 'PENDING_APPROVAL');
-      const rejected = h.horus.rejectTask({ taskId: run.taskId, action: 'email.send', reason: 'المستخدم رفض', authority: h.authority });
+      const rejected = await h.horus.rejectTask({ taskId: run.taskId, action: 'email.send', reason: 'المستخدم رفض', authority: h.authority });
       a.equal(rejected.status, 'REJECTED');
       a.equal(h.calls.search + h.calls.write + h.calls.send, 0, 'nothing ran');
       a.ok(h.horus.ledger.list().some((e) => e.type === 'approval.rejected'));

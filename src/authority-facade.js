@@ -1,0 +1,91 @@
+'use strict';
+// One shape for the authority, whichever side of the seam it is on.
+//
+// The agent used to call the kernel object directly. It now calls this: the same method names, all
+// async, so a call site does not care whether the answer came from an object in this process or
+// from the authority process over a socket. The read-only facts that a call site needs to build a
+// statement (the public key, the policy version, the human fingerprint, the clock) stay synchronous
+// properties, because they are not secrets and a signature needs them before it can be built.
+//
+// Two kinds:
+//   in-process - a kernel object here. Used by the tests and by the demo, and by nothing the node
+//                build ships once stage 3 lands.
+//   socket     - an authority client handed in by the caller. Every method is one op, and every
+//                failure is a refusal. Nothing here opens a socket: the client is injected, so this
+//                file stays part of the runtime-agnostic core.
+const port = require('./crypto-port');
+
+function inProcess(kernel) {
+  const call = (name) => async (...args) => kernel[name](...args);
+  return {
+    kind: 'in-process',
+    publicKey: kernel.publicKey,
+    publicKeyPem: kernel.publicKeyPem,
+    policyVersion: kernel.policyVersion,
+    humanKeyFingerprint: kernel.humanKeyFingerprint,
+    now: kernel.now,
+    assessPlan: call('assessPlan'),
+    authorize: call('authorize'),
+    permit: call('permit'),
+    grantApproval: call('grantApproval'),
+    rejectApproval: call('rejectApproval'),
+    grantStandingGrant: call('grantStandingGrant'),
+    revokeStandingGrant: call('revokeStandingGrant'),
+    listStandingGrants: call('listStandingGrants'),
+    standingCoverage: call('standingCoverage'),
+    setAgentState: call('setAgentState'),
+    agentState: call('agentState'),
+    isAgentQuarantined: call('isAgentQuarantined'),
+    isRevoked: call('isRevoked'),
+    recheckApproval: call('recheckApproval'),
+    attest: call('attest'),
+    revoke: call('revoke'),
+    // The kernel itself, for the in-process case only: the authority process and the tests use it,
+    // and stage 3 is what stops the node build from handing it out.
+    kernel
+  };
+}
+
+function overSocket(client, facts) {
+  const call = (op, pick) => async (...args) => {
+    const payload = pick ? pick(...args) : args[0];
+    return client.callOrThrow(op, payload);
+  };
+  return {
+    kind: 'socket',
+    client,
+    publicKey: port.publicKeyFromPem(facts.publicKeyPem),
+    publicKeyPem: facts.publicKeyPem,
+    policyVersion: facts.policyVersion,
+    humanKeyFingerprint: facts.humanKeyFingerprint,
+    now: facts.now || (() => new Date()),
+    assessPlan: call('assess'),
+    authorize: call('authorize'),
+    permit: call('permit'),
+    grantApproval: call('approve'),
+    rejectApproval: call('reject'),
+    grantStandingGrant: call('grant-standing'),
+    revokeStandingGrant: call('revoke-standing'),
+    listStandingGrants: call('standing-grants'),
+    standingCoverage: call('standing-coverage'),
+    setAgentState: (agentId, state, input) => client.callOrThrow('set-agent-state', Object.assign({}, input || {}, { agentId, state })),
+    agentState: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).state,
+    isAgentQuarantined: async (agentId) => (await client.callOrThrow('agent-state', { agentId })).quarantined,
+    isRevoked: async (capsuleId) => (await client.callOrThrow('revoked', { capsuleId })).revoked,
+    recheckApproval: (ref, action, params) => client.callOrThrow('recheck-approval', { ref, action, params }),
+    attest: call('attest'),
+    revoke: (capsuleId, input) => client.callOrThrow('revoke', Object.assign({}, input || {}, { capsuleId })),
+    kernel: null
+  };
+}
+
+// facts: {publicKeyPem, policyVersion, humanKeyFingerprint, now} - read once from the authority at
+// connect time (the ping op carries the public key) so a call site can build a statement.
+function createAuthorityFacade(opts) {
+  const options = opts || {};
+  if (options.kernel) return inProcess(options.kernel);
+  if (options.client) return overSocket(options.client, options.facts || {});
+  throw new Error('createAuthorityFacade: a kernel or a client is required');
+}
+
+module.exports = { createAuthorityFacade };
