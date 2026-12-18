@@ -1217,6 +1217,25 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
   }
 
   // ---------- the one send that really leaves the page ----------
+  // A planner that has not seen the results yet writes a placeholder like "[summary]". The
+  // message that lands on his phone has to be real, so build it from what the search returned,
+  // and rewrite the step before the gate is shown so he approves the exact text.
+  function composeNotify(text) {
+    var t = String(text || '').trim();
+    var placeholder = /\[(summary|ملخص|results?|نتائج)\]/i.test(t) || t.length < 15;
+    if (!placeholder) return t;
+    var lines = ['HORUS · ' + clip(LIVE.query || 'مهمتك', 70)];
+    if (LIVE.results.length) {
+      LIVE.results.slice(0, 3).forEach(function (r, i) {
+        lines.push((i + 1) + ') ' + clip(r.title, 70));
+      });
+      lines.push('المصدر: ' + (LIVE.provider || 'البحث'));
+    } else {
+      lines.push('مفيش نتايج من البحث.');
+    }
+    return lines.join('\n');
+  }
+
   async function sendTelegram(text) {
     var started = Date.now();
     try {
@@ -1364,6 +1383,12 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
         chars: LIVE.fetch.chars,
         error: LIVE.fetch.error
       }, 'search-service');
+      renderPlan();
+    }
+
+    var notifyStep = state.plan.steps.filter(function (s) { return s.action === 'telegram.notify'; })[0];
+    if (notifyStep) {
+      notifyStep.params.text = composeNotify(notifyStep.params.text);
       renderPlan();
     }
 
