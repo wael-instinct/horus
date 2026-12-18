@@ -651,10 +651,15 @@ var HorusDemo = (function () {
   // ---------- the demo's four tools, one per risk level ----------
   function runTool(action, params, trash) {
     if (action === 'web.search') {
-      return { ok: true, data: { results: [
-        { title: 'سوق وكلاء الذكاء الاصطناعي 2026', url: 'market.example/report' },
-        { title: 'الطلب على أدوات الحوكمة', url: 'market.example/governance' }
-      ] } };
+      // The page fetches real results before the plan runs (see liveSearch) and leaves them here.
+      // A failed search stays a failed search: it is recorded, never replaced with sample data.
+      var live = window.__HORUS_LIVE || {};
+      return { ok: true, data: {
+        query: params.query,
+        provider: live.provider || null,
+        results: (live.results || []).slice(0, 5),
+        error: live.error || null
+      } };
     }
     if (action === 'files.write') {
       return { ok: true, data: { path: params.path, bytes: String(params.content).length } };
@@ -833,7 +838,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
 
     var steps = hits.map(function (h) {
       var r = h.rule, params;
-      if (r.action === 'web.search') params = { query: clip(text, 120) };
+      if (r.action === 'web.search') params = { query: searchQuery(text) };
       else if (r.action === 'files.write') params = { path: '/tasks/' + taskId + '/notes.md', content: clip(text, 200) };
       else if (r.action === 'email.send') {
         params = { to: extractEmail(text) || 'client@example.com', subject: clip(text, 60), body: clip(text, 160) };
@@ -846,7 +851,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     var fellBack = false;
     if (steps.length === 0) {
       fellBack = true;
-      steps = [{ action: 'web.search', risk: 'R0', ar: 'بحث وقراءة', params: { query: clip(text, 120) }, why: null }];
+      steps = [{ action: 'web.search', risk: 'R0', ar: 'بحث وقراءة', params: { query: searchQuery(text) }, why: null }];
     }
     return { steps: steps, hits: hits, fellBack: fellBack };
   }
@@ -1086,6 +1091,56 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
   }
 
   // ---------- the run: his task through the real path ----------
+  // ---------- live search: a real endpoint, called before the plan executes ----------
+  // The gateway runs synchronously, so the network call happens first, its results are held in
+  // window.__HORUS_LIVE, and the web.search tool reads them inside the gateway.
+  var SEARCH_ENDPOINT = 'https://horus-search.waelspre242.workers.dev/';
+  var LIVE = window.__HORUS_LIVE = { query: null, provider: null, results: [], error: null };
+
+  async function liveSearch(query) {
+    LIVE = window.__HORUS_LIVE = { query: query, provider: null, results: [], error: null };
+    try {
+      var res = await fetch(SEARCH_ENDPOINT + '?q=' + encodeURIComponent(query) + '&limit=5',
+        { headers: { accept: 'application/json' } });
+      var data = await res.json();
+      LIVE.provider = data.provider || null;
+      LIVE.results = (data.results || []).map(function (r) {
+        return { title: r.title, url: r.url, snippet: r.snippet };
+      });
+      if (!LIVE.results.length) {
+        LIVE.error = (data.attempts || []).map(function (a) {
+          return a.provider + ':' + (a.error || a.status);
+        }).join(' | ') || 'no results';
+      }
+    } catch (err) {
+      LIVE.error = String((err && err.message) || err);
+    }
+    return LIVE;
+  }
+
+  // The plan carries the whole sentence; a search engine wants the subject of it.
+  function searchQuery(text) {
+    var q = String(text || '')
+      .replace(/^\s*(ابحث\s*لي|ابحث|دور\s*لي|دور|فتش|search|find|look up|research)\s*(عن|علي|على|في|for|about)?\s*/i, '')
+      .replace(/\s+(وابعت|وأرسل|وارسل|وابعته|then send|and send)\b[\s\S]*$/i, '')
+      .trim();
+    return clip(q || text, 120);
+  }
+
+  function resultsBlock() {
+    if (!LIVE.results.length) return '';
+    var rows = LIVE.results.slice(0, 5).map(function (r) {
+      return '<div style="margin:8px 0;text-align:right">' +
+        '<a href="' + esc(r.url) + '" target="_blank" rel="noopener" style="color:#8fe9dc;font-weight:600">' + esc(r.title) + '</a>' +
+        '<div style="color:#b9c2c9;font-size:12px;margin-top:2px">' + esc(clip(r.snippet || '', 130)) + '</div>' +
+        '<div style="color:#7d8a93;font-size:11px;direction:ltr;text-align:left">' + esc(String(r.url).slice(0, 64)) + '</div>' +
+        '</div>';
+    }).join('');
+    return '<div style="margin-top:10px;border-top:1px solid rgba(255,255,255,.12);padding-top:8px">' +
+      '<div style="color:#cfe;font-size:12px;margin-bottom:4px">النتايج الحقيقية من ' + esc(LIVE.provider || '') + ':</div>' +
+      rows + '</div>';
+  }
+
   async function run() {
     if (state.running) return;
     var raw = ($('taskInput').value || '').trim();
@@ -1125,6 +1180,19 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     await sleep(300);
 
     log('task.planned', { steps: state.plan.steps.map(function (s) { return { action: s.action, risk: s.risk }; }) }, 'planning-engine');
+
+    var searchStep = state.plan.steps.filter(function (s) { return s.action === 'web.search'; })[0];
+    if (searchStep) {
+      await liveSearch(searchStep.params.query);
+      log('search.live', {
+        query: searchStep.params.query,
+        endpoint: SEARCH_ENDPOINT,
+        provider: LIVE.provider,
+        results: LIVE.results.length,
+        error: LIVE.error
+      }, 'search-service');
+    }
+
     setStage('assess');
     await sleep(280);
 
@@ -1240,7 +1308,13 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
         finishRun('عدّل مهمتك وشغّل تاني');
         return;
       }
-      setStep(i, 'ok', 'تم · تحقق ' + out.verification.level + ' نجح');
+      var stepNote = 'تم · تحقق ' + out.verification.level + ' نجح';
+      if (s.action === 'web.search') {
+        stepNote = LIVE.results.length
+          ? LIVE.results.length + ' نتيجة حقيقية · ' + LIVE.provider
+          : 'مفيش نتايج · ' + clip(LIVE.error || 'endpoint', 40);
+      }
+      setStep(i, 'ok', stepNote);
       setStage('execute');
       await sleep(180);
     }
@@ -1256,7 +1330,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     banner('green', 'مهمتك خلصت واتسجلت',
       'الخطة نفذت عبر بوابة واحدة، والتحقق نجح في كل خطوة، والسجل فيه ' + '<span class="mono">' + n + '</span>' +
       ' حدثاً مترابطاً، والحوادث الأمنية ' + '<span class="mono">' + incidents + '</span>.' +
-      ' المس أي حدث في السجل تشوف اللي جواه. وتحت: جرّب تكسر الكبسولة أو تعدّل سجلاً قديماً.');
+      ' المس أي حدث في السجل تشوف اللي جواه. وتحت: جرّب تكسر الكبسولة أو تعدّل سجلاً قديماً.' + resultsBlock());
     finishRun('شغّل تاني');
     try { $('banner').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
     try { if (navigator.vibrate) navigator.vibrate([12, 40, 12]); } catch (e) {}
