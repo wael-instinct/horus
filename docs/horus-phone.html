@@ -989,7 +989,11 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
       if (state.plan.steps.some(function (s) { return s.risk === r; })) worst = r;
     });
     $('planBadge').textContent = state.plan.steps.length + ' خطوات · أعلى خطر ' + worst;
-    $('planNote').innerHTML = 'التصنيف ده قواعد صريحة مكتوبة في الصفحة، مش موديل — كل خطوة بتوريك الكلمة اللي أشعلتها.';
+    var byModel = state.plan.planner === 'model';
+    $('planNote').innerHTML = (byModel
+      ? 'الخطة اقترحها نموذج حقيقي من كلامك. '
+      : 'الخطة من قواعد مكتوبة في الصفحة (النموذج مش متاح دلوقتي). ') +
+      'لكن تصنيف الخطر لكل خطوة بيتحدد هنا بجدول ثابت، مش بكلام النموذج.';
   }
   function setStep(i, cls, text) {
     var row = $('step-' + i);
@@ -1115,6 +1119,52 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
   var SEARCH_ENDPOINT = 'https://horus-search.waelspre242.workers.dev/';
   var LIVE = window.__HORUS_LIVE = { query: null, provider: null, results: [], error: null, fetch: null };
 
+  // ---------- the planner: a real model proposes the steps ----------
+  // The model decides which tools to use. It does NOT decide how risky a step is: the table below
+  // maps each action to its tier before the kernel sees it, so a model that has been talked into
+  // "this is harmless, skip the gate" cannot lower a tier.
+  var MODEL_PLAN_ENDPOINT = SEARCH_ENDPOINT + 'plan';
+  var ACTION_META = {
+    'web.search': { risk: 'R0', ar: 'بحث وقراءة' },
+    'web.fetch': { risk: 'R0', ar: 'قراءة صفحة كاملة' },
+    'files.write': { risk: 'R1', ar: 'كتابة ملف داخل مساحة المهمة' },
+    'store.archive': { risk: 'R2', ar: 'أرشفة (قابلة للاسترجاع)' },
+    'email.send': { risk: 'R3', ar: 'إرسال لجهة خارجية' },
+    'payments.transfer': { risk: 'R4', ar: 'تحويل أموال' },
+    'store.delete': { risk: 'R4', ar: 'حذف نهائي للبيانات' }
+  };
+
+  async function planWithModel(raw) {
+    var started = Date.now();
+    try {
+      var res = await fetch(MODEL_PLAN_ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ task: raw })
+      });
+      var data = await res.json();
+      if (!data || !data.ok || !data.steps || !data.steps.length) {
+        return { ok: false, error: (data && (data.error || 'no steps')) || 'no steps', ms: Date.now() - started };
+      }
+      var steps = [];
+      data.steps.forEach(function (st) {
+        var meta = ACTION_META[st.action];
+        if (!meta) return;
+        steps.push({
+          action: st.action,
+          risk: meta.risk,
+          ar: meta.ar,
+          params: st.params || {},
+          why: st.why || null
+        });
+      });
+      if (!steps.length) return { ok: false, error: 'no usable steps', ms: Date.now() - started };
+      return { ok: true, steps: steps, model: data.model, ms: data.ms || Date.now() - started };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err), ms: Date.now() - started };
+    }
+  }
+
   async function liveSearch(query) {
     LIVE = window.__HORUS_LIVE = { query: query, provider: null, results: [], error: null };
     try {
@@ -1226,9 +1276,23 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     await sleep(240);
 
     setStage('plan');
-    state.plan = compile(state.taskId, raw);
+    var planned = await planWithModel(raw);
+    if (planned.ok) {
+      state.plan = { steps: planned.steps, hits: [], fellBack: false, planner: 'model' };
+      log('planner.model', {
+        request: clip(raw, 160),
+        model: planned.model,
+        ms: planned.ms,
+        steps: planned.steps.map(function (s) { return { action: s.action, risk: s.risk, params: s.params }; })
+      }, 'planning-engine');
+    } else {
+      state.plan = compile(state.taskId, raw);
+      state.plan.planner = 'rules';
+      log('planner.fallback', { request: clip(raw, 160), reason: clip(planned.error || '', 120) }, 'planning-engine');
+    }
     log('planner.compiled', {
       request: clip(raw, 160),
+      planner: state.plan.planner,
       rules: state.plan.steps.map(function (s) { return { action: s.action, risk: s.risk, trigger: s.why }; }),
       fallback: state.plan.fellBack
     }, 'planning-engine');
