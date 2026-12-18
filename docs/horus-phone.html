@@ -1018,6 +1018,17 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     if (st) st.textContent = text || '';
   }
 
+  // For anything that leaves the page, the gate shows the exact words, not a summary of them.
+  function gateFullText(action, p) {
+    var text = null;
+    if (action === 'telegram.notify' && p.text) text = String(p.text);
+    if (action === 'email.send' && p.body) text = 'الموضوع: ' + String(p.subject || '') + '\n\n' + String(p.body);
+    if (!text) return '';
+    return '<div style="margin-top:6px;padding:8px;border-radius:8px;background:rgba(0,0,0,.25);' +
+      'font-size:12.5px;line-height:1.5;white-space:pre-wrap;direction:auto;text-align:start">' +
+      esc(text).replace(/\n/g, '<br>') + '</div>';
+  }
+
   function renderGate(missing) {
     var box = $('gateWhy');
     box.innerHTML = missing.map(function (mm) {
@@ -1025,7 +1036,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
       return '<div class="gatebox pulse">' +
         '<div class="gq"><span class="badge ' + mm.risk + '">' + mm.risk + '</span> <b>' + (s.ar || mm.action) + '</b><br>' +
         '<span style="color:#c9b48c;font-size:12.5px">' + mm.reason + '</span></div>' +
-        '<div class="gp"><span class="mono">' + mm.action + '</span><br>' + esc(paramSummary(mm.action, s.params || {})) + '</div>' +
+        '<div class="gp"><span class="mono">' + mm.action + '</span><br>' + esc(paramSummary(mm.action, s.params || {})) + gateFullText(mm.action, s.params || {}) + '</div>' +
         '</div>';
     }).join('') + '<div style="color:var(--muted);font-size:12px">لو وافقت، الموافقة بتتسجل باسمك في السجل، والكبسولة بتتولد بالموافقة دي جواها. لو رفضت، مفيش كبسولة ومفيش ولا استدعاء أداة.</div>';
     $('gateCard').classList.remove('hidden');
