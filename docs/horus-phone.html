@@ -1223,16 +1223,16 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
   function composeNotify(text) {
     var t = String(text || '').trim();
     var placeholder = /\[(summary|ملخص|results?|نتائج)\]/i.test(t) || t.length < 15;
-    if (!placeholder) return t;
-    var lines = ['HORUS · ' + clip(LIVE.query || 'مهمتك', 70)];
-    if (LIVE.results.length) {
-      LIVE.results.slice(0, 3).forEach(function (r, i) {
-        lines.push((i + 1) + ') ' + clip(r.title, 70));
-      });
-      lines.push('المصدر: ' + (LIVE.provider || 'البحث'));
-    } else {
-      lines.push('مفيش نتايج من البحث.');
+    if (placeholder) t = 'HORUS · ' + clip(LIVE.query || 'مهمتك', 70);
+    if (!LIVE.results.length) {
+      return t + (placeholder ? '\nمفيش نتايج من البحث.' : '');
     }
+    if (/\n1\)/.test(t)) return t;
+    var lines = [t];
+    LIVE.results.slice(0, 3).forEach(function (r, i) {
+      lines.push((i + 1) + ') ' + clip(r.title, 70));
+    });
+    lines.push('المصدر: ' + (LIVE.provider || 'البحث'));
     return lines.join('\n');
   }
 
