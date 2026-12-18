@@ -1383,7 +1383,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
       if (s.action === 'web.search') {
         stepNote = LIVE.results.length
           ? LIVE.results.length + ' نتيجة حقيقية · ' + LIVE.provider
-          : 'مفيش نتايج · ' + clip(LIVE.error || 'endpoint', 40);
+          : 'مفيش نتايج من أي مصدر · التفاصيل في السجل';
       }
       if (s.action === 'web.fetch') {
         var f = LIVE.fetch || {};
