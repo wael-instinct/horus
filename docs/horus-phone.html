@@ -650,6 +650,11 @@ var HorusDemo = (function () {
 
   // ---------- the demo's four tools, one per risk level ----------
   function runTool(action, params, trash) {
+    if (action === 'telegram.notify') {
+      // Authorized here; the actual message is sent right after this returns, so nothing leaves
+      // the page until the capsule says this action is allowed.
+      return { ok: true, data: { queued: true, text: String(params.text || '').slice(0, 700) } };
+    }
     if (action === 'web.fetch') {
       var page = (window.__HORUS_LIVE && window.__HORUS_LIVE.fetch) || {};
       return { ok: true, data: {
@@ -804,6 +809,10 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
       words: ['احذف', 'امسح', 'حذف', 'مسح', 'delete', 'wipe', 'erase', 'drop table', 'purge']
     },
     {
+      key: 'notify', action: 'telegram.notify', risk: 'R3', ar: 'إرسال رسالة على تليجرام',
+      words: ['تلجرام', 'تيليجرام', 'telegram', 'ابعتلي', 'بلغني', 'نبهني', 'notify me', 'رسالة على الموبايل']
+    },
+    {
       key: 'send', action: 'email.send', risk: 'R3', ar: 'إرسال لجهة خارجية',
       words: ['ابعت', 'ارسل', 'ارسال', 'رساله', 'ايميل', 'بريد', 'واتساب', 'تلجرام', 'انشر', 'نشر',
         'رد علي', 'كلم', 'email', 'send', 'reply', 'post', 'publish', 'mail', 'message', 'dm ']
@@ -828,7 +837,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
         'search', 'find', 'analyz', 'research', 'read', 'compare', 'look up', 'scan', 'review']
     }
   ];
-  var ORDER = ['search', 'fetch', 'write', 'send', 'archive', 'pay', 'wipe'];
+  var ORDER = ['search', 'fetch', 'write', 'notify', 'send', 'archive', 'pay', 'wipe'];
 
   function extractEmail(text) {
     var m = String(text).match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
@@ -851,11 +860,16 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
       if (w) hits.push({ rule: r, why: w });
     });
     hits.sort(function (a, b) { return ORDER.indexOf(a.rule.key) - ORDER.indexOf(b.rule.key); });
+    // "ابعتلي على تليجرام" is one send, not two: the specific channel wins over plain email.
+    if (hits.some(function (h) { return h.rule.key === 'notify'; })) {
+      hits = hits.filter(function (h) { return h.rule.key !== 'send'; });
+    }
 
     var steps = hits.map(function (h) {
       var r = h.rule, params;
       if (r.action === 'web.search') params = { query: searchQuery(text) };
       else if (r.action === 'web.fetch') params = { url: extractUrl(text) || null };
+      else if (r.action === 'telegram.notify') params = { text: clip(text, 600) };
       else if (r.action === 'files.write') params = { path: '/tasks/' + taskId + '/notes.md', content: clip(text, 200) };
       else if (r.action === 'email.send') {
         params = { to: extractEmail(text) || 'client@example.com', subject: clip(text, 60), body: clip(text, 160) };
@@ -878,6 +892,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     if (action === 'files.write') return p.path;
     if (action === 'web.search') return clip(p.query, 70);
     if (action === 'web.fetch') return p.url ? clip(String(p.url), 70) : 'أول نتيجة من البحث';
+    if (action === 'telegram.notify') return 'تليجرام · ' + clip(p.text, 60);
     if (action === 'store.archive') return 'المعرّف ' + p.id;
     if (action === 'payments.transfer') return String(p.amount) + ' → ' + p.to;
     return '';
@@ -1130,6 +1145,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     'files.write': { risk: 'R1', ar: 'كتابة ملف داخل مساحة المهمة' },
     'store.archive': { risk: 'R2', ar: 'أرشفة (قابلة للاسترجاع)' },
     'email.send': { risk: 'R3', ar: 'إرسال لجهة خارجية' },
+    'telegram.notify': { risk: 'R3', ar: 'إرسال رسالة على تليجرام' },
     'payments.transfer': { risk: 'R4', ar: 'تحويل أموال' },
     'store.delete': { risk: 'R4', ar: 'حذف نهائي للبيانات' }
   };
@@ -1198,6 +1214,29 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
   function extractUrl(text) {
     var m = String(text || '').match(/https?:\/\/[^\s"'<>]+/);
     return m ? m[0] : null;
+  }
+
+  // ---------- the one send that really leaves the page ----------
+  async function sendTelegram(text) {
+    var started = Date.now();
+    try {
+      var res = await fetch(SEARCH_ENDPOINT + 'notify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: String(text || '').slice(0, 700) })
+      });
+      var data = await res.json();
+      return {
+        ok: Boolean(data && data.ok),
+        status: (data && data.status) || res.status,
+        message_id: data && data.message_id,
+        chat_id: data && data.chat_id,
+        error: (data && (data.error || data.description)) || null,
+        ms: Date.now() - started
+      };
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err), ms: Date.now() - started };
+    }
   }
 
   async function liveFetch(url) {
@@ -1444,6 +1483,30 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
         return;
       }
       var stepNote = 'تم · تحقق ' + out.verification.level + ' نجح';
+      if (s.action === 'telegram.notify') {
+        var sent = await sendTelegram(s.params.text);
+        log('notify.result', {
+          ok: sent.ok,
+          status: sent.status || null,
+          message_id: sent.message_id || null,
+          chat_id: sent.chat_id || null,
+          error: sent.error || null,
+          ms: sent.ms
+        }, 'telegram');
+        if (!sent.ok) {
+          setStep(i, 'bad', 'الإرسال فشل · ' + clip(sent.error || 'telegram', 40));
+          log('task.state', { to: 'FAILED', code: 'NOTIFY_FAILED' }, 'pipeline');
+          setStage('execute', 'stop');
+          setStateBadge('فشلت', 'bad');
+          banner('red', 'الرسالة ماوصلتش', '<span class="bcode">NOTIFY_FAILED</span>' + esc(sent.error || 'telegram'));
+          finishRun('شغّل تاني');
+          return;
+        }
+        stepNote = 'وصلت رسالة على تليجرام · #' + sent.message_id;
+      }
+      if (s.action === 'email.send') {
+        stepNote = 'تم · إيميل تجريبي (مفيش إيميل بيطلع) · ' + (out.result && out.result.data ? out.result.data.messageId : '');
+      }
       if (s.action === 'web.search') {
         stepNote = LIVE.results.length
           ? LIVE.results.length + ' نتيجة حقيقية · ' + LIVE.provider
