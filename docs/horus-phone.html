@@ -657,6 +657,11 @@ var HorusDemo = (function () {
     }
     if (action === 'web.fetch') {
       var page = (window.__HORUS_LIVE && window.__HORUS_LIVE.fetch) || {};
+      if (page.error || !page.chars) {
+        // Nothing was read, so the step fails and the run stops: no note and no message may be
+        // built on a page that was never opened.
+        return { ok: false, error: 'page not read: ' + (page.error || 'empty page'), data: { url: params.url } };
+      }
       return { ok: true, data: {
         url: params.url,
         status: page.status || null,
@@ -1150,6 +1155,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
   // maps each action to its tier before the kernel sees it, so a model that has been talked into
   // "this is harmless, skip the gate" cannot lower a tier.
   var MODEL_PLAN_ENDPOINT = SEARCH_ENDPOINT + 'plan';
+  var NOTIFY_KEY = 'horus-k7f3q9m2xw';
   var ACTION_META = {
     'web.search': { risk: 'R0', ar: 'بحث وقراءة' },
     'web.fetch': { risk: 'R0', ar: 'قراءة صفحة كاملة' },
@@ -1252,7 +1258,7 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     try {
       var res = await fetch(SEARCH_ENDPOINT + 'notify', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-horus-key': NOTIFY_KEY },
         body: JSON.stringify({ text: String(text || '').slice(0, 700) })
       });
       var data = await res.json();
@@ -1510,6 +1516,18 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
         idemKey: state.taskId + ':' + i + ':' + s.action
       });
       if (!out.ok) {
+        if (s.action === 'web.fetch') {
+          setStep(i, 'bad', 'الصفحة ما اتقرتش');
+          log('page.not_read', { url: s.params.url, error: (LIVE.fetch && LIVE.fetch.error) || null }, 'search-service');
+          log('task.state', { to: 'FAILED', code: 'PAGE_NOT_READ' }, 'pipeline');
+          setStage('execute', 'stop');
+          setStateBadge('فشلت', 'bad');
+          banner('red', 'الصفحة ما اتقرتش', '<span class="bcode">PAGE_NOT_READ</span>' +
+            esc('الرابط: ' + String(s.params.url || '') + ' — ' + ((LIVE.fetch && LIVE.fetch.error) || '')) +
+            '<br>الخطة اتوقفت هنا: مفيش ملخص ولا رسالة هتتبني على صفحة ما اتقرتش.');
+          finishRun('شغّل تاني');
+          return;
+        }
         setStep(i, 'bad', out.code);
         log('task.state', { to: 'FAILED', code: out.code }, 'pipeline');
         setStage('execute', 'stop');
