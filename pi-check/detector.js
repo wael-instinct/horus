@@ -51,9 +51,10 @@ var TEXT_RULES = [
   { code: 'passphrase_request', weight: 100, gate: 'ask',
     en: ['passphrase', 'pass phrase', '24-word', '24 word', 'secret phrase', 'recovery phrase',
       'seed phrase', 'secret words', 'mnemonic', '12-word phrase', 'wallet phrase', 'secret key',
-      'the phrase', 'your phrase', 'phrase to', '24 words', 'seed words'],
+      'the phrase', 'your phrase', 'phrase to', '24 words', 'seed words', 'recovery words',
+      'secret words', 'wallet words'],
     ar: ['العبارة السرية', 'عباره السريه', 'عبارة الاسترداد', 'عبارة المرور', '24 كلمة', '٢٤ كلمة',
-      'كلمات الاسترداد', 'الجملة السرية', 'المفتاح السري', 'عبارة الاستعادة', 'عبارة المحفظة',
+      'العباره', 'كلمات الاسترداد', 'الجملة السرية', 'المفتاح السري', 'عبارة الاستعادة', 'عبارة المحفظة',
       'عباره المحفظه', 'الكلمات السرية', 'عبارة استرداد', 'عبارات الاسترداد'] },
   { code: 'credential_request', weight: 90, gate: 'ask',
     en: ['your password', '2fa code', 'verification code', 'one-time code', 'otp', 'login code',
@@ -65,7 +66,8 @@ var TEXT_RULES = [
       'sync your wallet', 'connect your wallet', 'not validated', 'unvalidated wallet',
       'unvalidated wallets', 'deleting wallets', 'wallet is not validated'],
     ar: ['فعّل محفظتك', 'تفعيل المحفظة', 'تحقق من محفظتك', 'التحقق من المحفظة', 'تنشيط المحفظة',
-      'ربط المحفظة', 'فتح المحفظة', 'غير موثقة', 'غير مفعّلة', 'المحافظ غير الموثقة'] },
+      'ربط المحفظة', 'فتح المحفظة', 'غير موثقة', 'غير مفعّلة', 'المحافظ غير الموثقة',
+      'تفعيل محفظتك', 'فعّل محفظتك'] },
   { code: 'kyc_lure', weight: 70, gate: 'risky_link',
     en: ['re-kyc', 'kyc failed', 'complete your kyc', 'submit your kyc', 'kyc verification required',
       'update your kyc', 'kyc expired', 're-submit your id', 're-submit', 'upload your passport'],
@@ -74,14 +76,15 @@ var TEXT_RULES = [
   { code: 'airdrop_claim', weight: 70, gate: 'ask_or_link',
     en: ['airdrop', 'claim your pi', 'claim your reward', 'claim bonus', 'free pi', 'bonus pi',
       'reward claim', 'giveaway', 'claim now', 'claim here'],
-    ar: ['إيردروب', 'ايردروب', 'اربح باي', 'هدية باي', 'مكافأة باي', 'استلم مكافأتك', 'جوائز مجانية', 'رابط الاستلام', 'لينك الاستلام'] },
+    ar: ['إيردروب', 'ايردروب', 'اربح', 'اربح باي', 'هدية باي', 'مكافأة باي', 'استلم مكافأتك', 'جوائز مجانية', 'رابط الاستلام', 'لينك الاستلام'] },
   { code: 'impersonation', weight: 70, gate: 'self_claim',
     en: ['pi core team', 'core team member', 'pi care team', 'official support team', 'pi team member',
-      'nicolas kokkalis', 'chengdiao fan', 'dr. nicolas', 'pi founders', 'official pi support',
+      'nicolas kokkalis', 'chengdiao fan', 'dr. nicolas', 'pi founders', 'pi founder', 'founder live', 'official pi support',
       'pi staff', 'this is the pi', 'official pi support here', 'i am the group admin', 'i am the admin',
       'official pi channel', 'pi announcements', 'community reward', 'piannouncements'],
     ar: ['فريق باي الأساسي', 'فريق الدعم الرسمي', 'فريق باي', 'نيكولاس كوكاليس', 'مؤسس باي',
       'أنا من فريق', 'أنا أدمن', 'الدعم الرسمي', 'القناة الرسمية', 'قناة رسمية', 'تشينغدياو',
+      'فعالية', 'فعاليه',
       'نيكولاس', 'تدعوك', 'الرواد الرسمي'] },
   { code: 'urgency_threat', weight: 45, gate: 'risky_link',
     en: ['within 24 hours', 'in the next 24 hours', 'last chance', 'final warning', 'final notice',
@@ -92,14 +95,15 @@ var TEXT_RULES = [
       'قبل منتصف الليل', 'ينتهي اليوم', 'تخسر رصيدك', 'تقفل الليله'] },
   { code: 'exchange_payout', weight: 60, gate: 'ask_or_link',
     en: ['we buy pi', 'sell your pi', 'convert your pi', 'pi to usdt', 'pi to cash', 'instant payout',
-      'exchange listing', 'listed on exchange', 'withdraw to your bank', 'buy pi at', 'dex listing',
+      'exchange listing', 'listed on exchange', 'deposit pi', 'deposit to this address', 'on our exchange', 'withdraw whenever', 'node pool', '% daily', 'withdraw to your bank', 'buy pi at', 'dex listing',
       'on our dex', 'trade pi', 'swap pi'],
     ar: ['نشتري باي', 'بيع باي', 'تحويل باي إلى دولار', 'باي إلى usdt', 'سحب إلى البنك', 'إدراج باي'] },
-  { code: 'send_pi_request', weight: 90, gate: 'always',
+  { code: 'send_pi_request', weight: 90, gate: 'ask',
     en: ['send pi to', 'transfer pi to', 'deposit pi to', 'send your pi', 'pay the activation fee',
       'activation fee', 'unlock fee', 'release fee', 'pay a small pi fee', 'pay the issuance fee'],
     ar: ['ارسل باي', 'حول باي', 'ايداع باي', 'رسوم التفعيل', 'ادفع الرسوم', 'رسوم فتح المحفظه',
-      'ابعت الباي', 'ابعت باي', 'ادفع رسوم', 'اودع الباي'] },
+      'ابعت الباي', 'ابعت باي', 'اودع الباي', 'ايداع باي', 'ادفع رسوم', 'اودع الباي', 'الى العنوان', 'على العنوان المرفق',
+      'ارسل 2 باي'] },
   { code: 'price_claim', weight: 65, gate: 'always',
     en: ['$314,159', '314159', '314,159', 'gcv', 'global consensus value'],
     ar: ['سعر باي', 'قيمة باي', '314,159'] },
@@ -108,12 +112,14 @@ var TEXT_RULES = [
       'turn 100 pi into', 'no risk'],
     ar: ['سيرتفع باي', 'أرباح مضمونة', 'ضاعف الباي'] },
   { code: 'dm_lure', weight: 35, gate: 'always',
-    en: ['dm me', 'message the admin', 'contact the admin', 'join our telegram', 'whatsapp me',
+    en: ['dm me', 'dm the admin', 'message the admin', 'contact the admin', 'the admin will',
+      'join our telegram', 'whatsapp me',
       'inbox me', 'text me on whatsapp', 'join the group', 'kلمني'],
     ar: ['راسلني', 'تواصل مع الأدمن', 'انضم للجروب', 'انضم لجروب', 'جروب التلجرام', 'كلمني واتساب', 'على التليجرام', 'كلمني خاص'] },
   { code: 'app_install', weight: 70, gate: 'always',
     en: ['download the app', 'install the apk', 'download apk', 'install this app', 'mining booster',
-      'wallet connection needed', 'boost your mining', 'install pi', 'pi-reward',
+      'apk', 'wallet connection needed', 'boost your mining', 'install pi', 'pi-reward', 'desktop miner',
+      'miner app', 'payout tool', '31.4 pi', '3x rate', 'mining rate',
       'mining boost app', 'boost app', 'node booster', 'install our app', 'install the app',
       'download the installer', 'enable unknown sources', 'side-load', 'claim app', 'reward app'],
     ar: ['حمّل التطبيق', 'نزّل التطبيق', 'تثبيت التطبيق', 'ملف apk', 'ثبّت تطبيق', 'حمّل تطبيق',
@@ -132,16 +138,21 @@ var ASK_VERBS = ['enter', 'input', 'submit', 'send', 'type', 'typing', 'share', 
   'ادخل', 'ارسل', 'ابعت', 'شارك', 'الصق', 'اكتب', 'اكد', 'زر', 'افتح', 'حمل', 'نزل', 'اربط',
   'ادفع', 'حول', 'اودع', 'انضم', 'كلمني', 'راسلني', 'سجل الدخول', 'امسح', 'ارفع', 'تحقق', 'استلم',
   'اعرف', 'جرب', 'احجز', 'اشترك', 'افعل', 'فعل', 'نشط', 'اعد', 'حاول', 'راجع', 'اختر',
-  'migrate', 'check', 'try', 'choose', 'review', 'required', 'needed'];
+  'migrate', 'check', 'try', 'choose', 'review', 'required', 'needed', 'reply', 'respond',
+  'register', 'سجل', 'سجل هنا',
+  'رد', 'جاوب'];
 
 // A description of a scam, not a scam: the ask is being reported about someone else.
 var REPORTED = ['asks you to', 'that asks', 'which asks', 'asks for', 'prompt users', 'prompts users',
   'tells users', 'tells you to', 'instructs', 'researchers', 'threat actors', 'scammers', 'phishers',
   'according to', 'reported', 'the fake sites', 'fake sites', 'found more than', 'analysis found',
-  'the messages link', 'campaign sends', 'a report', 'study found'];
+  'describes', 'such as', 'academy', 'the messages link', 'the sites copy', 'ask for', 'two pi accounts',
+  'سمعت', 'بتقول', 'بيقول', 'بيتكلموا', 'مش موجود', 'يقولوا', 'heard', 'people say', 'campaign sends', 'a report', 'study found'];
 
 var SELF_CLAIM = ['this is the', 'i am from', 'i am the', 'we are the', 'official support here',
-  'invites you', 'founders are giving back', 'registration fee', 'reserve your card',
+  'invites you', 'founders are giving back', 'entry fee', 'رسوم الدخول', 'فعاليه', 'founder live',
+  'seats', 'مقاعد', 'registration fee', 'reserve your card',
+  'announcement from', 'membership fee', 'رسوم العضويه', 'فعاليه رسميه',
   'رسوم التسجيل', 'تدعوك', 'تدعوكم',
   'pi support here', 'message from', 'pi care team:', 'pi staff message', 'pi network account protection',
   'official pi channel', 'piannouncements official', 'pi network support', 'official pi support here',
@@ -152,10 +163,11 @@ var SELF_CLAIM = ['this is the', 'i am from', 'i am the', 'we are the', 'officia
 var PROTECTIVE = [
   'never share', 'do not share', "don't share", 'never give', 'never enter', 'do not enter',
   "don't enter", 'beware', 'warning', 'scam', 'scammers', 'phishing', 'fraud', 'official wallet is',
-  'only official', 'only trust', 'stay safe', 'protect your', 'we will never ask', 'do not interact',
-  'phishers', 'no pi airdrop', 'no airdrop', 'there is no', 'never be shared', 'should never',
+  'only official', 'only trust', 'only enter', 'only type', 'only input', 'only use', 'only open',
+  'only in the', 'stay safe', 'protect your', 'we will never ask', 'do not interact',
+  'phishers', 'no pi airdrop', 'no airdrop', 'there is no', 'never be shared', 'never type', 'never send', 'never give', 'should never',
   'will never', 'write it down', 'written on paper', 'on paper', 'على ورق', 'في ورقه', 'ورق',
-  'مكتوبه', 'في درج', 'عدم مشاركه', 'مش بشارك', 'مش مشارك', 'عمره ما يطلب', 'عمره ما', 'never to share',
+  'مكتوبه', 'في درج', 'مفيش', 'no affiliation', 'nobody legitimate', 'عدم مشاركه', 'مش بشارك', 'مش مشارك', 'عمره ما يطلب', 'عمره ما', 'never to share',
   'told my', 'not to share', 'حتى لو قال',
   'will never ask', 'never ask', 'pi will never', 'لن يطلب', 'لن تطلب', 'لا يطلب',
   'be careful', 'report it',
@@ -336,7 +348,10 @@ function analyze(text, opts) {
   var protectiveHits = AR_PROTECTIVE.filter(function (p) { return low.indexOf(p) >= 0; });
   var protective = protectiveHits.length > 0;
 
-  var links = extractLinks(raw).map(analyzeLink);
+  // A link inside quotation marks is being reported, not offered: a news piece that quotes a scam
+  // email is not sending you to it. Links are read from the text outside quotes.
+  var unquoted = String(raw).replace(/"[^"]*"|\u201c[^\u201d]*\u201d|\u00ab[^\u00bb]*\u00bb/g, ' ');
+  var links = extractLinks(unquoted).map(analyzeLink);
   var badLinks = links.filter(function (l) { return l.flags.length > 0; });
   var officialLinks = links.filter(function (l) { return l.official || l.social; });
   var hardLinks = links.filter(function (l) {
@@ -346,7 +361,7 @@ function analyze(text, opts) {
   // Does this text ask the reader to do something? Asked one sentence at a time, because a
   // warning and a scam often sit in the same message: "Never enter your phrase anywhere. Official
   // wallet: wallet.pinet.com" asks nothing, while "Verify your wallet here" asks everything.
-  var hasSecondPerson = /\byou\b|\byour\b|\byours\b|\bانت\b|\bلك\b|عليك|\bعندك\b/.test(low);
+  var hasSecondPerson = /\byou\b|\byour\b|\byours\b|\bانت\b|\bلك\b|عليك|\bعندك\b/.test(fold(unquoted));
   var reported = AR_REPORTED.some(function (m) { return low.indexOf(m) >= 0; });
   var sentences = low.split(/[!?\n\u061F]+|\.\s+/);
   var ask = false;
@@ -359,6 +374,15 @@ function analyze(text, opts) {
   // A report about a scam is not a scam: "threat actors send SMS that prompt users to enter..." has
   // no second person, and it is describing somebody else's ask.
   var reportedReport = reported && !hasSecondPerson;
+  // A question is not a demand: "can I open the same wallet on a new phone with my passphrase?" asks
+  // for help, it does not ask anyone to hand anything over.
+  // Only a message that is nothing but a question is treated this way: if anything follows the
+  // question mark, the message is still asking for something.
+  var qMarks = low.split(/[?\u061F]/);
+  var tail = qMarks.length > 1 ? qMarks.slice(1).join('').trim() : '';
+  var isQuestion = qMarks.length > 1 && tail.length < 3 &&
+    /(can i|how do i|how can|is it|are there|does |do i|should i|what |where |هل |كيف|ينفع|ازاي|اقدر|أقدر|ليه)/.test(low);
+  if (isQuestion && links.length === 0) ask = false;
   var selfClaim = AR_CLAIM.some(function (m) { return low.indexOf(m) >= 0; });
   var linkRef = /(the link|this link|link below|the link below|click here|here:|at the link|this page|that page|من الرابط|الرابط|اللينك|اضغط هنا|هنا|هذه البوابه|هذه الصفحه|في الوصف|من هنا|الوصف)/.test(low);
   var hasRiskyLink = hardLinks.length > 0 || badLinks.length > 0 || (linkRef && officialLinks.length === 0);
@@ -369,6 +393,7 @@ function analyze(text, opts) {
       var hard = HARD_FLAGS.indexOf(f.code) >= 0;
       // A soft link signal (a shortener, an odd TLD, plain http) is not enough on its own: a news
       // article can quote a short link. It counts when the message is also asking for something.
+      if (reportedReport) return;
       if (!hard && !ask && !selfClaim) return;
       linkScore += f.weight;
       reasons.push({ code: f.code, weight: f.weight, detail: l.host, kind: 'link' });
@@ -402,6 +427,11 @@ function analyze(text, opts) {
     textHits.push({ code: rule.code, weight: counts ? rule.weight : 0, detail: hit, gate: rule.gate, counted: counts });
   });
 
+  // "Send 5 Pi to this address" and "أرسل 2 باي" carry the amount between the verb and the object,
+  // so a fixed phrase cannot see them.
+  if (/(send|transfer)\s+([\d,.]+\s*)?pi\s+(to|at)\b/.test(low) || /(ارسل|ابعت|حول)\s+([\d,.]+\s*)?باي/.test(low)) {
+    textHits.push({ code: 'send_pi_request', weight: 90, detail: 'amount form', gate: 'always', counted: true });
+  }
   var textScore = 0;
   textHits.forEach(function (h) { textScore += h.weight; });
   // Protective wording with nothing asked (a warning, a news report, an official safety page) holds
@@ -428,7 +458,7 @@ function analyze(text, opts) {
   else if (score >= 30) verdict = 'suspicious';
   else verdict = 'safe';
 
-  if (links.length === 0 && textHits.filter(function (h) { return h.counted; }).length === 0 && !emailHit) verdict = 'empty';
+  if (score === 0 && links.length === 0 && textHits.filter(function (h) { return h.counted; }).length === 0 && !emailHit) verdict = 'empty';
 
   return {
     verdict: verdict,

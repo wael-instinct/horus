@@ -119,7 +119,9 @@ var BENIGN2 = [
   { src: 'S2', text: 'Support portal: https://minepi.com/support/ - Community wiki: https://minepi.com/wiki' },
   { src: 'S1', text: 'Pi Wallet safety: https://minepi.com/blog/pi-wallet-safety/' },
   { src: 'S13', text: 'The warning was circulated through official Pi channels and amplified by community leaders.' },
-  { src: 'S9', text: 'Scammers pose as trusted figures and post fake steps. Remember: never share your passphrase.' }
+  { src: 'S9', text: 'Scammers pose as trusted figures and post fake steps. Remember: never share your passphrase.' },
+  { src: 'S1', text: 'Only enter your passphrase in wallet.pinet.com inside the Pi Browser. Never share it.' },
+  { src: 'S1', text: 'Type your passphrase only in the Pi Wallet app. Anything else that asks is a phishing site.' }
 ];
 
 var BENIGN2_TEXTS = [

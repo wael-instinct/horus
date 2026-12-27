@@ -1,0 +1,2887 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>حورس — فحص الاحتيال على باي | HORUS Pi Scam Check</title>
+<meta name="description" content="افحص أي رابط أو رسالة تخص باي قبل ما تفتحها. الفحص بيتم على جهازك، من غير إنترنت ومن غير ما بياناتك تطلع منه.">
+<meta name="theme-color" content="#0d1117">
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#131a23; --panel2:#18212c; --line:#243040;
+    --text:#e8eef6; --muted:#93a3b8; --danger:#ff5d5d; --warn:#ffb454; --ok:#3ddc97; --accent:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic",sans-serif;
+    line-height:1.6;-webkit-text-size-adjust:100%}
+  body{padding:16px 14px 40px;max-width:720px;margin:0 auto}
+  header{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#a78bfa,#3ddc97);
+    display:flex;align-items:center;justify-content:center;font-weight:800;color:#0b0f14;font-size:15px}
+  h1{font-size:18px;margin:0;font-weight:700}
+  .sub{color:var(--muted);font-size:12.5px;margin:0 0 14px}
+  .lang{position:absolute;top:14px;inset-inline-end:14px}
+  button{font:inherit;cursor:pointer;border-radius:12px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--text);padding:11px 14px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#12121a;font-weight:700}
+  button.ghost{background:transparent}
+  button:disabled{opacity:.5}
+  textarea{width:100%;min-height:120px;background:var(--panel);color:var(--text);border:1px solid var(--line);
+    border-radius:14px;padding:12px;font:inherit;resize:vertical}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:14px}
+  .verdict{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px}
+  .dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto}
+  .danger .dot{background:var(--danger)} .suspicious .dot{background:var(--warn)}
+  .safe .dot{background:var(--ok)} .empty .dot{background:var(--muted)}
+  .score{height:6px;background:#0b0f14;border-radius:6px;overflow:hidden;margin:10px 0 4px}
+  .score i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+  ul.reasons{margin:8px 0 0;padding-inline-start:18px}
+  ul.reasons li{margin-bottom:6px;font-size:14px}
+  .code{color:var(--muted);font-size:11.5px;font-family:ui-monospace,monospace}
+  .link{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px;font-size:13px;word-break:break-all}
+  .link b{display:block;font-size:12px;margin-bottom:2px}
+  .muted{color:var(--muted);font-size:13px}
+  .badge{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--muted)}
+  .modal{position:fixed;inset:0;background:rgba(4,7,11,.78);display:none;align-items:flex-end;z-index:50}
+  .modal.on{display:flex}
+  .sheet{background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;
+    padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:720px;margin:0 auto}
+  .sheet h2{margin:0 0 8px;font-size:16px}
+  .kv{font-size:13.5px;margin:6px 0}
+  .kv span{color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+  .mono{font-family:ui-monospace,monospace;font-size:11.5px}
+  details summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:10px}
+  .hidden{display:none}
+  footer{color:var(--muted);font-size:12px;margin-top:22px;line-height:1.7}
+</style>
+</head>
+<body>
+<button class="lang ghost" id="langBtn">EN</button>
+<header>
+  <div class="logo">ح</div>
+  <div>
+    <h1 data-t="title">حورس — فحص الاحتيال على باي</h1>
+    <p class="sub" data-t="sub">الصق رابط أو رسالة، واعرف قبل ما تفتحها. الفحص على جهازك، من غير إنترنت.</p>
+  </div>
+</header>
+
+<div class="card">
+  <textarea id="input" data-t="placeholder" placeholder="الصق هنا الرسالة أو الرابط اللي وصلك..."></textarea>
+  <div class="row">
+    <button class="primary" id="checkBtn" data-t="check">افحص</button>
+    <button id="pasteBtn" data-t="paste">الصق من الحافظة</button>
+    <button class="ghost" id="clearBtn" data-t="clear">مسح</button>
+  </div>
+</div>
+
+<div id="result" class="hidden"></div>
+
+<div class="card">
+  <div class="row" style="margin:0;justify-content:space-between;align-items:center">
+    <strong data-t="logTitle">سجل الفحص</strong>
+    <span class="badge" id="chainBadge">—</span>
+  </div>
+  <p class="muted" data-t="logHint" style="margin:6px 0 0">كل فحص وكل موافقة بتتسجل في سلسلة تجزئة مربوطة، تعديل أي سطر فيها بيبان.</p>
+  <div class="row">
+    <button class="ghost" id="logBtn" data-t="logShow">اعرض السجل</button>
+    <button class="ghost" id="exportBtn" data-t="logExport">تصدير السجل</button>
+  </div>
+  <div id="logBox" class="hidden" style="margin-top:10px;overflow-x:auto"></div>
+</div>
+
+<details class="card">
+  <summary data-t="safeTitle">إيه اللي لازم تعرفه عن باي (من صفحة السلامة الرسمية)</summary>
+  <ul class="reasons" data-t="safeList">
+    <li>العبارة السرية بتتكتب في مكان واحد بس: wallet.pinet.com جوه متصفح باي.</li>
+    <li>فريق باي مش بيطلب العبارة السرية ولا كلمة المرور ولا رمز التحقق، ومش بيتصل بحد.</li>
+    <li>مفيش إيردروب لباي، وأي حد بيقول استلم إيردروب بيطلب منك محفظتك.</li>
+    <li>المواقع الرسمية: wallet.pinet.com، kyc.pinet.com، chat.pinet.com، minepi.com، develop.pinet.com.</li>
+    <li>باي مجاني في التعدين، فأي حد بيطلب فلوس أو باي عشان «يفعّل» أو «يرحّل» محفظتك مش تابع لباي.</li>
+  </ul>
+  <p class="muted" style="margin-top:8px">المصادر: minepi.com/safety و minepi.com/blog/pi-wallet-safety و minepi.com/safety-notice-02-21-2025.</p>
+</details>
+
+<details class="card">
+  <summary data-t="limitTitle">حدود الأداة (بصراحة)</summary>
+  <p class="muted" data-t="limits">
+    الفحص قواعد محلية على النص والرابط، مش ذكاء اصطناعي ومش خدمة سحابية. بيمسك الأنماط المعروفة والمواقع اللي اتوثقت في قوائم النصب، ومش بيضمن إنه يمسك كل حاجة جديدة. القرار النهائي ليك: العبارة السرية متتكتبش في أي مكان غير wallet.pinet.com جوه متصفح باي. السجل محفوظ على جهازك في المتصفح، وده دليل عبث مش حماية.
+  </p>
+</details>
+
+<footer>
+  <div data-t="footer">حورس — أداة فحص مجانية لرواد باي. مفيش إعلانات، مفيش تتبع، مفيش طلبات دفع.</div>
+</footer>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h2 id="mTitle" data-t="approveTitle">تأكيد</h2>
+    <div id="mBody"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="mYes" data-t="approveYes">أوافق</button>
+      <button id="mNo" data-t="approveNo">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function (global) {
+  'use strict';
+  var defs = {};
+  var cache = {};
+  function define(id, fn) { defs[id] = fn; }
+  function require(id) {
+    if (cache[id]) return cache[id].exports;
+    var module = cache[id] = { exports: {} };
+    var fn = defs[id]; if (!fn) throw new Error('BROWSER_BUILD_MODULE_MISSING: ' + id);
+    fn(module, module.exports, require);
+    return module.exports;
+  }
+  define("pi-check/entry.js", function (module, exports, require) {
+'use strict';
+// The page's entry point. It bundles the HORUS core's ledger and browser crypto port with the
+// checker, so the log the page writes is the same hash-chained ledger the CLI writes: same
+// computeHash, same verifyChain, same append-time tail check. Nothing here re-implements a chain.
+var detector = require('pi-check/detector.js');
+var storage = require('agent/storage.js');
+var persistence = require('agent/persistence.js');
+var ledgerModule = require('src/ledger.js');
+
+var LEDGER_FILE = '/workspace/pi-check/ledger.jsonl';
+var LOCK_FILE = '/workspace/pi-check/ledger.lock';
+
+var journal = persistence.createJournal({ file: LEDGER_FILE, lock: LOCK_FILE });
+var ledger = ledgerModule.createLedger({ journal: journal, now: function () { return new Date(); } });
+
+function append(type, data) {
+  try {
+    return { ok: true, event: ledger.append({ type: type, actor: 'pi-check', data: data }) };
+  } catch (err) {
+    return { ok: false, code: err && err.code ? err.code : 'LEDGER_ERROR', message: String(err && err.message ? err.message : err) };
+  }
+}
+
+function analyze(text) {
+  var result = detector.analyze(text);
+  append('check', {
+    verdict: result.verdict,
+    score: result.score,
+    reasons: result.reasons.filter(function (r) { return r.weight > 0; }).map(function (r) { return r.code; }),
+    hosts: result.links.map(function (l) { return l.host; }),
+    textLength: String(text || '').length
+  });
+  return result;
+}
+
+// The approval gate. Anything that would leave the page - opening a link, sharing a report - is
+// recorded here first with what exactly was approved, so the log answers "what did I allow" and not
+// only "what did the page decide".
+function approve(what, detail) {
+  return append('approval', { action: what, detail: String(detail || '').slice(0, 300) });
+}
+
+function refuse(what, detail) {
+  return append('refusal', { action: what, detail: String(detail || '').slice(0, 300) });
+}
+
+function chain() {
+  return ledger.verifyChain();
+}
+
+function events() {
+  return ledger.list().map(function (e) {
+    return { seq: e.seq, ts: e.ts, type: e.type, data: e.data, hash: e.hash };
+  });
+}
+
+module.exports = {
+  analyze: analyze,
+  approve: approve,
+  refuse: refuse,
+  chain: chain,
+  events: events,
+  storagePersistent: storage.persistent === true,
+  version: '1.0.0'
+};
+
+  });
+  define("pi-check/detector.js", function (module, exports, require) {
+'use strict';
+// The checker itself: pure functions, no network, no DOM, no randomness.
+// Every rule names the published source it comes from (see SOURCES in corpus.js).
+// Same file runs in Node (tests) and in the page (bundle), so a test result is a page result.
+
+var OFFICIAL_HOSTS = [
+  'minepi.com', 'www.minepi.com', 'support.minepi.com', 'blockexplorer.minepi.com',
+  'api.minepi.com', 'app-cdn.minepi.com', 'cdn.minepi.com',
+  'pinet.com', 'pi.email', 'picoreteam.org', 'wallet.pinet.com', 'kyc.pinet.com', 'chat.pinet.com', 'fireside.pinet.com',
+  'brainstorm.pinet.com', 'mine.pinet.com', 'develop.pinet.com', 'ecosystem.pinet.com'
+];
+var OFFICIAL_BRANDS = ['minepi.com', 'pinet.com'];
+var OFFICIAL_SOCIAL = [
+  'twitter.com/picoreteam', 'x.com/picoreteam', 't.me/pi_announcements', 't.me/piannouncements',
+  'facebook.com/picoreteam', 'instagram.com/pi_network', 'youtube.com/c/picoreteam',
+  'coinmarketcap.com/currencies/pi-network'
+];
+// A hard link signal is a fact that convicts on its own: a published scam host, a lookalike, an
+// obfuscated host, a raw IP, an installer. A soft one (shortener, odd TLD, http) needs the text.
+var HARD_FLAGS = ['published_scam_host', 'userinfo_trick', 'punycode_host', 'non_ascii_host',
+  'ip_host', 'lookalike_official_domain', 'official_name_as_subdomain', 'installer_download'];
+
+var SHORTENERS = ['bit.ly', 'tinyurl.com', 't.co', 'is.gd', 'cutt.ly', 'rebrand.ly', 'shorturl.at',
+  'ow.ly', 'buff.ly', 'rb.gy', 'tiny.cc', 'bit.do', 'clck.ru', 'v.gd', 's.id', 'lnkd.in',
+  't.ly', 'shorturl.gg', 'shorte.st', 'adf.ly', 'bl.ink', 'tr.im'];
+// Hostnames and addresses published as scams by PiNet.help's list, plus two from the reported
+// cases in this corpus. A published indicator is not a guess: it is a fact about that name.
+var KNOWN_SCAM_HOSTS = ['pi-mypage.com','piteamcore.com','picash.network','pigiggle.com','pinets.help',
+  'piexchangetrading.com','exchange-activate.cc','pi2days.us','piopened.net','dapps-portal.org',
+  'p2pppinetwork.click','openpi.us','pimineapp.com','bonuspi.com','bonuspi.net','pi6th.net',
+  'piblockchain.us','piopen.net','piunlocked.net','piearn.net','piminex.com','minepinetworkusa.web.app',
+  'pifounders.com','pinetworkauth.onrender.com','pinetzone.com','pievent.us','crowdfundpi.com',
+  'pinet-id.com','pinetusa.web.app','claim-pinettworks.com','pi-unlocking.com','paymentrecieveoptions.com',
+  'pinetworkupdater.site','pinosnetwork.com','pinethelp.com','piwalletdrop.com','pay.optionalhub.com',
+  'pinetpi.org','picoresmainnet.team','pi-workers.com'];
+var KNOWN_SCAM_EMAILS = ['c.shorter.69612@mail.ru','r.fraser.92166@mail.ru','pinetwork36@hey.com',
+  'piassistbot@gmail.com'];
+
+var BAD_TLDS = ['.top', '.xyz', '.click', '.icu', '.buzz', '.cfd', '.sbs', '.lol', '.cyou',
+  '.monster', '.quest', '.tk', '.ml', '.ga', '.cf', '.gq', '.work', '.rest', '.fit', '.loan',
+  '.support', '.services', '.site', '.online', '.store', '.shop', '.app.link', '.web.app', '.onrender.com'];
+
+// Text signals. `gate` says what has to be true before a keyword counts, because a keyword on its
+// own is not evidence: an official safety page and a scam use the same words.
+//   always     the words are the ask (an install, a payment demand, a fixed fake price)
+//   ask        the text has to ask the reader to do something
+//   risky_link the text has to point somewhere unverified (a bad link, or "click the link")
+//   ask_or_link either of the two
+//   self_claim the text claims to be an official person or team
+var TEXT_RULES = [
+  { code: 'passphrase_request', weight: 100, gate: 'ask',
+    en: ['passphrase', 'pass phrase', '24-word', '24 word', 'secret phrase', 'recovery phrase',
+      'seed phrase', 'secret words', 'mnemonic', '12-word phrase', 'wallet phrase', 'secret key',
+      'the phrase', 'your phrase', 'phrase to', '24 words', 'seed words', 'recovery words',
+      'secret words', 'wallet words'],
+    ar: ['العبارة السرية', 'عباره السريه', 'عبارة الاسترداد', 'عبارة المرور', '24 كلمة', '٢٤ كلمة',
+      'العباره', 'كلمات الاسترداد', 'الجملة السرية', 'المفتاح السري', 'عبارة الاستعادة', 'عبارة المحفظة',
+      'عباره المحفظه', 'الكلمات السرية', 'عبارة استرداد', 'عبارات الاسترداد'] },
+  { code: 'credential_request', weight: 90, gate: 'ask',
+    en: ['your password', '2fa code', 'verification code', 'one-time code', 'otp', 'login code',
+      'enter your password', 'confirm your password'],
+    ar: ['كلمة المرور', 'رمز التحقق', 'رمز الدخول', 'كود التحقق', 'الرمز السري'] },
+  { code: 'wallet_validation_scam', weight: 80, gate: 'ask_or_link',
+    en: ['validate your wallet', 'wallet validation', 'validate wallet', 'verify your wallet',
+      'wallet verification', 'activate your wallet', 'unlock your wallet', 'wallet unlock',
+      'sync your wallet', 'connect your wallet', 'not validated', 'unvalidated wallet',
+      'unvalidated wallets', 'deleting wallets', 'wallet is not validated'],
+    ar: ['فعّل محفظتك', 'تفعيل المحفظة', 'تحقق من محفظتك', 'التحقق من المحفظة', 'تنشيط المحفظة',
+      'ربط المحفظة', 'فتح المحفظة', 'غير موثقة', 'غير مفعّلة', 'المحافظ غير الموثقة',
+      'تفعيل محفظتك', 'فعّل محفظتك'] },
+  { code: 'kyc_lure', weight: 70, gate: 'risky_link',
+    en: ['re-kyc', 'kyc failed', 'complete your kyc', 'submit your kyc', 'kyc verification required',
+      'update your kyc', 'kyc expired', 're-submit your id', 're-submit', 'upload your passport'],
+    ar: ['أكمل التحقق', 'التحقق من الهوية مطلوب', 'فشل التحقق', 'أعد التحقق', 'تحديث بيانات التحقق',
+      'أعد إرسال', 'ارفع جواز'] },
+  { code: 'airdrop_claim', weight: 70, gate: 'ask_or_link',
+    en: ['airdrop', 'claim your pi', 'claim your reward', 'claim bonus', 'free pi', 'bonus pi',
+      'reward claim', 'giveaway', 'claim now', 'claim here'],
+    ar: ['إيردروب', 'ايردروب', 'اربح', 'اربح باي', 'هدية باي', 'مكافأة باي', 'استلم مكافأتك', 'جوائز مجانية', 'رابط الاستلام', 'لينك الاستلام'] },
+  { code: 'impersonation', weight: 70, gate: 'self_claim',
+    en: ['pi core team', 'core team member', 'pi care team', 'official support team', 'pi team member',
+      'nicolas kokkalis', 'chengdiao fan', 'dr. nicolas', 'pi founders', 'pi founder', 'founder live', 'official pi support',
+      'pi staff', 'this is the pi', 'official pi support here', 'i am the group admin', 'i am the admin',
+      'official pi channel', 'pi announcements', 'community reward', 'piannouncements'],
+    ar: ['فريق باي الأساسي', 'فريق الدعم الرسمي', 'فريق باي', 'نيكولاس كوكاليس', 'مؤسس باي',
+      'أنا من فريق', 'أنا أدمن', 'الدعم الرسمي', 'القناة الرسمية', 'قناة رسمية', 'تشينغدياو',
+      'فعالية', 'فعاليه',
+      'نيكولاس', 'تدعوك', 'الرواد الرسمي'] },
+  { code: 'urgency_threat', weight: 45, gate: 'risky_link',
+    en: ['within 24 hours', 'in the next 24 hours', 'last chance', 'final warning', 'final notice',
+      'closes tonight', 'ended for your account', 'or your pi is',
+      'act now', 'your pi will be burned', 'will be burned', 'account suspended', 'account will be closed',
+      'before midnight', 'expires today', 'urgent action', 'or lose your balance', 'is forfeited'],
+    ar: ['خلال 24 ساعه', 'اخر فرصه', 'انذار اخير', 'سيتم حرق', 'سيتم اغلاق حسابك', 'اجراء عاجل',
+      'قبل منتصف الليل', 'ينتهي اليوم', 'تخسر رصيدك', 'تقفل الليله'] },
+  { code: 'exchange_payout', weight: 60, gate: 'ask_or_link',
+    en: ['we buy pi', 'sell your pi', 'convert your pi', 'pi to usdt', 'pi to cash', 'instant payout',
+      'exchange listing', 'listed on exchange', 'deposit pi', 'deposit to this address', 'on our exchange', 'withdraw whenever', 'node pool', '% daily', 'withdraw to your bank', 'buy pi at', 'dex listing',
+      'on our dex', 'trade pi', 'swap pi'],
+    ar: ['نشتري باي', 'بيع باي', 'تحويل باي إلى دولار', 'باي إلى usdt', 'سحب إلى البنك', 'إدراج باي'] },
+  { code: 'send_pi_request', weight: 90, gate: 'ask',
+    en: ['send pi to', 'transfer pi to', 'deposit pi to', 'send your pi', 'pay the activation fee',
+      'activation fee', 'unlock fee', 'release fee', 'pay a small pi fee', 'pay the issuance fee'],
+    ar: ['ارسل باي', 'حول باي', 'ايداع باي', 'رسوم التفعيل', 'ادفع الرسوم', 'رسوم فتح المحفظه',
+      'ابعت الباي', 'ابعت باي', 'اودع الباي', 'ايداع باي', 'ادفع رسوم', 'اودع الباي', 'الى العنوان', 'على العنوان المرفق',
+      'ارسل 2 باي'] },
+  { code: 'price_claim', weight: 65, gate: 'always',
+    en: ['$314,159', '314159', '314,159', 'gcv', 'global consensus value'],
+    ar: ['سعر باي', 'قيمة باي', '314,159'] },
+  { code: 'price_talk', weight: 30, gate: 'risky_link',
+    en: ['pi price will', 'pi will reach', 'guaranteed profit', 'double your pi', 'pi is worth $',
+      'turn 100 pi into', 'no risk'],
+    ar: ['سيرتفع باي', 'أرباح مضمونة', 'ضاعف الباي'] },
+  { code: 'dm_lure', weight: 35, gate: 'always',
+    en: ['dm me', 'dm the admin', 'message the admin', 'contact the admin', 'the admin will',
+      'join our telegram', 'whatsapp me',
+      'inbox me', 'text me on whatsapp', 'join the group', 'kلمني'],
+    ar: ['راسلني', 'تواصل مع الأدمن', 'انضم للجروب', 'انضم لجروب', 'جروب التلجرام', 'كلمني واتساب', 'على التليجرام', 'كلمني خاص'] },
+  { code: 'app_install', weight: 70, gate: 'always',
+    en: ['download the app', 'install the apk', 'download apk', 'install this app', 'mining booster',
+      'apk', 'wallet connection needed', 'boost your mining', 'install pi', 'pi-reward', 'desktop miner',
+      'miner app', 'payout tool', '31.4 pi', '3x rate', 'mining rate',
+      'mining boost app', 'boost app', 'node booster', 'install our app', 'install the app',
+      'download the installer', 'enable unknown sources', 'side-load', 'claim app', 'reward app'],
+    ar: ['حمّل التطبيق', 'نزّل التطبيق', 'تثبيت التطبيق', 'ملف apk', 'ثبّت تطبيق', 'حمّل تطبيق',
+      'أداة النود', 'تعزيز التعدين'] },
+  { code: 'migration_lure', weight: 55, gate: 'ask_or_link',
+    en: ['migration deadline', 'migrate now', 'complete migration', 'grace period ends',
+      'migration closing', 'second migration', 'migration window', 'complete the migration'],
+    ar: ['مهله الترحيل', 'رحل الان', 'اكمل الترحيل', 'انتهاء فتره السماح', 'نافذه الترحيل', 'الترحيل الثاني'] }
+];
+
+// Words that make a text an ask rather than a description.
+var ASK_VERBS = ['enter', 'input', 'submit', 'send', 'type', 'typing', 'share', 'paste', 'give',
+  'provide', 'confirm', 'visit', 'open the', 'open this', 'open your', 'claim', 'connect', 'download', 'install', 'click', 'dm',
+  'inbox', 'join', 'pay', 'deposit', 'transfer', 'forward', 'fill', 'log in', 'sign in', 'scan',
+  're-submit', 'validate', 'verify', 'activate', 'unlock', 'sync', 'trade', 'approve',
+  'ادخل', 'ارسل', 'ابعت', 'شارك', 'الصق', 'اكتب', 'اكد', 'زر', 'افتح', 'حمل', 'نزل', 'اربط',
+  'ادفع', 'حول', 'اودع', 'انضم', 'كلمني', 'راسلني', 'سجل الدخول', 'امسح', 'ارفع', 'تحقق', 'استلم',
+  'اعرف', 'جرب', 'احجز', 'اشترك', 'افعل', 'فعل', 'نشط', 'اعد', 'حاول', 'راجع', 'اختر',
+  'migrate', 'check', 'try', 'choose', 'review', 'required', 'needed', 'reply', 'respond',
+  'register', 'سجل', 'سجل هنا',
+  'رد', 'جاوب'];
+
+// A description of a scam, not a scam: the ask is being reported about someone else.
+var REPORTED = ['asks you to', 'that asks', 'which asks', 'asks for', 'prompt users', 'prompts users',
+  'tells users', 'tells you to', 'instructs', 'researchers', 'threat actors', 'scammers', 'phishers',
+  'according to', 'reported', 'the fake sites', 'fake sites', 'found more than', 'analysis found',
+  'describes', 'such as', 'academy', 'the messages link', 'the sites copy', 'ask for', 'two pi accounts',
+  'سمعت', 'بتقول', 'بيقول', 'بيتكلموا', 'مش موجود', 'يقولوا', 'heard', 'people say', 'campaign sends', 'a report', 'study found'];
+
+var SELF_CLAIM = ['this is the', 'i am from', 'i am the', 'we are the', 'official support here',
+  'invites you', 'founders are giving back', 'entry fee', 'رسوم الدخول', 'فعاليه', 'founder live',
+  'seats', 'مقاعد', 'registration fee', 'reserve your card',
+  'announcement from', 'membership fee', 'رسوم العضويه', 'فعاليه رسميه',
+  'رسوم التسجيل', 'تدعوك', 'تدعوكم',
+  'pi support here', 'message from', 'pi care team:', 'pi staff message', 'pi network account protection',
+  'official pi channel', 'piannouncements official', 'pi network support', 'official pi support here',
+  'أنا من', 'أنا أدمن', 'أنا أدمن الجروب', 'الدعم الرسمي', 'رسالة من', 'القناة الرسمية'];
+
+// Protective language: a warning or a news report quotes the same words a scam uses.
+// These do not make a message safe on their own; they only stop a bare keyword from convicting it.
+var PROTECTIVE = [
+  'never share', 'do not share', "don't share", 'never give', 'never enter', 'do not enter',
+  "don't enter", 'beware', 'warning', 'scam', 'scammers', 'phishing', 'fraud', 'official wallet is',
+  'only official', 'only trust', 'only enter', 'only type', 'only input', 'only use', 'only open',
+  'only in the', 'stay safe', 'protect your', 'we will never ask', 'do not interact',
+  'phishers', 'no pi airdrop', 'no airdrop', 'there is no', 'never be shared', 'never type', 'never send', 'never give', 'should never',
+  'will never', 'write it down', 'written on paper', 'on paper', 'على ورق', 'في ورقه', 'ورق',
+  'مكتوبه', 'في درج', 'مفيش', 'no affiliation', 'nobody legitimate', 'عدم مشاركه', 'مش بشارك', 'مش مشارك', 'عمره ما يطلب', 'عمره ما', 'never to share',
+  'told my', 'not to share', 'حتى لو قال',
+  'will never ask', 'never ask', 'pi will never', 'لن يطلب', 'لن تطلب', 'لا يطلب',
+  'be careful', 'report it',
+  'لا تشارك', 'لا تعطي', 'لا تدخل', 'احذر', 'تحذير', 'نصب', 'احتيال', 'تصيد', 'لا أحد يطلب',
+  'الموقع الرسمي فقط', 'احمِ محفظتك'
+];
+
+function norm(text) { return String(text || '').toLowerCase(); }
+
+// A verb matches as a word, not as a fragment: "installers" is not "install".
+function matchesVerb(sentence, verb) {
+  if (!/^[a-z]/.test(verb)) return sentence.indexOf(verb) >= 0;
+  return new RegExp('(^|[^a-z])' + verb + '(s|es|ed|ing)?([^a-z]|$)').test(sentence);
+}
+
+// The Arabic tables are written the way people type. The text is folded before it is compared, so
+// the tables are folded with the same function once, at load.
+TEXT_RULES.forEach(function (rule) { rule.ar = rule.ar.map(function (t) { return foldAr(t); }); });
+var AR_PROTECTIVE = PROTECTIVE.map(function (t) { return foldAr(t); });
+var AR_ASK = ASK_VERBS.map(function (t) { return foldAr(t); });
+var AR_CLAIM = SELF_CLAIM.map(function (t) { return foldAr(t); });
+var AR_REPORTED = REPORTED.map(function (t) { return foldAr(t); });
+
+
+
+// Arabic matching needs one form: the same word is written with or without diacritics, and with
+// alef/ya/ta variants, so both the text and the rule terms are folded before they are compared.
+function foldAr(text) {
+  return String(text || '')
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[\u0623\u0625\u0622]/g, '\u0627')
+    .replace(/\u0649/g, '\u064A')
+    .replace(/\u0629/g, '\u0647');
+}
+function fold(text) { return foldAr(norm(text)); }
+
+function levenshtein(a, b) {
+  var m = a.length, n = b.length, i, j, prev, cur;
+  if (!m) return n;
+  if (!n) return m;
+  prev = new Array(n + 1);
+  for (j = 0; j <= n; j++) prev[j] = j;
+  for (i = 1; i <= m; i++) {
+    cur = [i];
+    for (j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+// Extract candidate URLs and bare domains from a pasted message.
+function extractLinks(text) {
+  var src = String(text || '');
+  var out = [];
+  var seen = {};
+  var re = /(https?:\/\/[^\s<>"'()]+|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:\/[^\s<>"'()]*)?|www\.[^\s<>"'()]+|[\w\u0080-\uffff][\w\u0080-\uffff-]{0,62}(?:\.[\w\u0080-\uffff-]{1,63})+(?:\/[^\s<>"'()]*)?)/gi;
+  var m;
+  while ((m = re.exec(src)) !== null) {
+    var raw = m[0].replace(/[.,;:!?)]+$/, '');
+    var isIp = /^(https?:\/\/)?\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(raw);
+    if (!isIp && !/\.([a-z]{2,}|xn--[a-z0-9]+)/i.test(raw) && !/^https?:\/\//i.test(raw)) continue;
+    if (/\s/.test(raw)) continue;
+    // "نسخ.الرابط" style words are not links: a real host label has no space and the TLD is Latin.
+    if (!isIp && !/\.(com|net|org|io|app|site|online|xyz|top|click|info|co|me|cc|us|help|pro|buzz|icu|link|live|shop|store|team|support|website|space|fun|life|world|network|email|tech|sbs|cfd|lol|cyou|monster|quest|rest|work|fit|loan|services|cloud|page|dev|ai|so|to|tv|ws|vip|win|bid|trade|date|review|stream|download|racing|party|science|gdn|mom|asia|in|ru|cn|kr|de|uk|fr|br|tr|eg|sa|ae|pk|id|vn|ph|ng|ke|za|mx|ar|es|it|nl|pl|se|no|fi|dk|ch|at|be|ie|pt|gr|cz|ro|hu|bg|hr|sk|si|lt|lv|ee|ua|by|kz|ir|iq|jo|lb|ma|dz|tn|ly|sd|ye|om|qa|kw|bh)(\/|$|\?|#)/i.test(raw)) continue;
+    var key = raw.toLowerCase();
+    if (seen[key]) continue;
+    seen[key] = true;
+    out.push(raw);
+  }
+  return out;
+}
+
+function parseUrl(raw) {
+  var s = String(raw).trim();
+  var scheme = 'http';
+  var explicitScheme = false;
+  var rest = s;
+  var sm = /^(https?):\/\//i.exec(s);
+  if (sm) { scheme = sm[1].toLowerCase(); explicitScheme = true; rest = s.slice(sm[0].length); }
+  var hasUserinfo = false;
+  var userinfo = '';
+  var slash = rest.indexOf('/');
+  var authority = slash >= 0 ? rest.slice(0, slash) : rest;
+  var path = slash >= 0 ? rest.slice(slash) : '/';
+  var at = authority.lastIndexOf('@');
+  if (at >= 0) { hasUserinfo = true; userinfo = authority.slice(0, at); authority = authority.slice(at + 1); }
+  var host = authority;
+  var port = '';
+  var colon = authority.lastIndexOf(':');
+  if (colon > 0 && /^\d+$/.test(authority.slice(colon + 1))) { host = authority.slice(0, colon); port = authority.slice(colon + 1); }
+  host = host.toLowerCase().replace(/\.$/, '');
+  return { raw: s, scheme: scheme, explicitScheme: explicitScheme, host: host, path: path, port: port, hasUserinfo: hasUserinfo, userinfo: userinfo };
+}
+
+function hostLabels(host) { return host ? host.split('.') : []; }
+
+function isOfficialHost(host) {
+  if (!host) return false;
+  if (OFFICIAL_HOSTS.indexOf(host) >= 0) return true;
+  return OFFICIAL_HOSTS.some(function (h) { return host === h || host.endsWith('.' + h) && OFFICIAL_HOSTS.indexOf(h) >= 0 && h.indexOf('minepi.com') >= 0; });
+}
+
+function isOfficialSocial(parsed) {
+  var host = parsed.host.replace(/^www\./, '');
+  var full = (host + parsed.path).toLowerCase().replace(/\/+$/, '');
+  return OFFICIAL_SOCIAL.some(function (s) { return full === s || full === s + '/' || full.indexOf(s + '?') === 0; });
+}
+
+// Does the host merely borrow a Pi name?
+function mentionsPi(host) {
+  var h = host.replace(/-/g, '').replace(/\./g, '');
+  return /pi(net|network|core|coin|wallet|mine|miner|chain|browser|app|team|kyc|open|mainnet)/.test(h) ||
+    /(^|[^a-z])(pi|pinet|picoin)([^a-z]|$)/.test(host);
+}
+
+function looksLikeOfficial(host) {
+  return OFFICIAL_BRANDS.some(function (brand) {
+    var base = brand.split('.')[0];
+    var labels = hostLabels(host);
+    for (var i = 0; i < labels.length; i++) {
+      if (labels[i] === brand || labels[i] === base) return brand;
+      if (levenshtein(labels[i], base) <= 1 && labels[i].length > 2) return brand;
+      if (levenshtein(labels[i], brand) <= 2 && labels[i].indexOf('.') < 0 && labels[i].length > 4) return brand;
+    }
+    return null;
+  });
+}
+
+function analyzeLink(raw) {
+  var p = parseUrl(raw);
+  var flags = [];
+  var host = p.host;
+  if (!host) return { url: raw, host: host, flags: [{ code: 'unparsable_link', weight: 40 }] };
+
+  if (KNOWN_SCAM_HOSTS.some(function (h) { return host === h || host.endsWith('.' + h); })) {
+    flags.push({ code: 'published_scam_host', weight: 120 });
+  }
+  if (p.hasUserinfo) flags.push({ code: 'userinfo_trick', weight: 95 });
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.indexOf('[') === 0) flags.push({ code: 'ip_host', weight: 90 });
+  if (host.indexOf('xn--') >= 0) flags.push({ code: 'punycode_host', weight: 95 });
+  if (/[^\x00-\x7f]/.test(host)) flags.push({ code: 'non_ascii_host', weight: 95 });
+  if (SHORTENERS.indexOf(host) >= 0) flags.push({ code: 'shortened_link', weight: 55 });
+  if (BAD_TLDS.some(function (t) { return host.endsWith(t); })) flags.push({ code: 'risky_tld', weight: 45 });
+  if (/\.(apk|exe|msi|dmg|scr|bat)$/i.test(p.path)) flags.push({ code: 'installer_download', weight: 90 });
+
+  var labels = hostLabels(host);
+  // official name used as a subdomain label: wallet.pinet.com.evil.tld
+  if (!isOfficialHost(host)) {
+    for (var i = 1; i < labels.length - 1; i++) {
+      if (labels[i] === 'pinet' && labels[i + 1] === 'com') { flags.push({ code: 'official_name_as_subdomain', weight: 95 }); break; }
+      if (labels[i] === 'minepi' && labels[i + 1] === 'com') { flags.push({ code: 'official_name_as_subdomain', weight: 95 }); break; }
+    }
+  }
+
+  var official = isOfficialHost(host);
+  var social = isOfficialSocial(p);
+
+  if (!official && !social) {
+    var brand = looksLikeOfficial(host);
+    if (brand && !official) flags.push({ code: 'lookalike_official_domain', weight: 90 });
+    else if (mentionsPi(host)) flags.push({ code: 'unofficial_pi_domain', weight: 60 });
+  }
+  if (official && p.explicitScheme && p.scheme === 'http') flags.push({ code: 'official_name_on_http', weight: 50 });
+  if (p.explicitScheme && p.scheme === 'http' && !official) flags.push({ code: 'no_https', weight: 25 });
+
+  return { url: raw, host: host, path: p.path, official: official, social: social, flags: flags };
+}
+
+function analyze(text, opts) {
+  var options = opts || {};
+  var raw = String(text || '');
+  var low = fold(raw);
+  var reasons = [];
+  var score = 0;
+
+  var protectiveHits = AR_PROTECTIVE.filter(function (p) { return low.indexOf(p) >= 0; });
+  var protective = protectiveHits.length > 0;
+
+  // A link inside quotation marks is being reported, not offered: a news piece that quotes a scam
+  // email is not sending you to it. Links are read from the text outside quotes.
+  var unquoted = String(raw).replace(/"[^"]*"|\u201c[^\u201d]*\u201d|\u00ab[^\u00bb]*\u00bb/g, ' ');
+  var links = extractLinks(unquoted).map(analyzeLink);
+  var badLinks = links.filter(function (l) { return l.flags.length > 0; });
+  var officialLinks = links.filter(function (l) { return l.official || l.social; });
+  var hardLinks = links.filter(function (l) {
+    return l.flags.some(function (f) { return HARD_FLAGS.indexOf(f.code) >= 0; });
+  });
+
+  // Does this text ask the reader to do something? Asked one sentence at a time, because a
+  // warning and a scam often sit in the same message: "Never enter your phrase anywhere. Official
+  // wallet: wallet.pinet.com" asks nothing, while "Verify your wallet here" asks everything.
+  var hasSecondPerson = /\byou\b|\byour\b|\byours\b|\bانت\b|\bلك\b|عليك|\bعندك\b/.test(fold(unquoted));
+  var reported = AR_REPORTED.some(function (m) { return low.indexOf(m) >= 0; });
+  var sentences = low.split(/[!?\n\u061F]+|\.\s+/);
+  var ask = false;
+  for (var si = 0; si < sentences.length; si++) {
+    var sent = sentences[si];
+    if (!sent) continue;
+    if (AR_PROTECTIVE.some(function (pr) { return sent.indexOf(pr) >= 0; })) continue;
+    if (AR_ASK.some(function (v) { return matchesVerb(sent, v); })) { ask = true; break; }
+  }
+  // A report about a scam is not a scam: "threat actors send SMS that prompt users to enter..." has
+  // no second person, and it is describing somebody else's ask.
+  var reportedReport = reported && !hasSecondPerson;
+  // A question is not a demand: "can I open the same wallet on a new phone with my passphrase?" asks
+  // for help, it does not ask anyone to hand anything over.
+  // Only a message that is nothing but a question is treated this way: if anything follows the
+  // question mark, the message is still asking for something.
+  var qMarks = low.split(/[?\u061F]/);
+  var tail = qMarks.length > 1 ? qMarks.slice(1).join('').trim() : '';
+  var isQuestion = qMarks.length > 1 && tail.length < 3 &&
+    /(can i|how do i|how can|is it|are there|does |do i|should i|what |where |هل |كيف|ينفع|ازاي|اقدر|أقدر|ليه)/.test(low);
+  if (isQuestion && links.length === 0) ask = false;
+  var selfClaim = AR_CLAIM.some(function (m) { return low.indexOf(m) >= 0; });
+  var linkRef = /(the link|this link|link below|the link below|click here|here:|at the link|this page|that page|من الرابط|الرابط|اللينك|اضغط هنا|هنا|هذه البوابه|هذه الصفحه|في الوصف|من هنا|الوصف)/.test(low);
+  var hasRiskyLink = hardLinks.length > 0 || badLinks.length > 0 || (linkRef && officialLinks.length === 0);
+
+  var linkScore = 0;
+  links.forEach(function (l) {
+    l.flags.forEach(function (f) {
+      var hard = HARD_FLAGS.indexOf(f.code) >= 0;
+      // A soft link signal (a shortener, an odd TLD, plain http) is not enough on its own: a news
+      // article can quote a short link. It counts when the message is also asking for something.
+      if (reportedReport) return;
+      if (!hard && !ask && !selfClaim) return;
+      linkScore += f.weight;
+      reasons.push({ code: f.code, weight: f.weight, detail: l.host, kind: 'link' });
+    });
+  });
+  score += linkScore;
+
+  var emailHit = KNOWN_SCAM_EMAILS.some(function (mail) { return low.indexOf(mail) >= 0; });
+  if (emailHit) {
+    score += 90;
+    reasons.push({ code: 'published_scam_email', weight: 90, detail: 'a published scam address', kind: 'text' });
+  }
+
+  function gatePass(gate) {
+    if (gate === 'always') return true;
+    if (reportedReport) return false;
+    if (gate === 'ask') return ask;
+    if (gate === 'risky_link') return hasRiskyLink;
+    if (gate === 'ask_or_link') return ask || hasRiskyLink;
+    if (gate === 'self_claim') return selfClaim || (ask && hasRiskyLink);
+    return false;
+  }
+
+  var textHits = [];
+  TEXT_RULES.forEach(function (rule) {
+    var hit = null;
+    for (var i = 0; i < rule.en.length; i++) if (low.indexOf(rule.en[i]) >= 0) { hit = rule.en[i]; break; }
+    if (!hit) for (var j = 0; j < rule.ar.length; j++) if (low.indexOf(rule.ar[j]) >= 0) { hit = rule.ar[j]; break; }
+    if (!hit) return;
+    var counts = gatePass(rule.gate);
+    textHits.push({ code: rule.code, weight: counts ? rule.weight : 0, detail: hit, gate: rule.gate, counted: counts });
+  });
+
+  // "Send 5 Pi to this address" and "أرسل 2 باي" carry the amount between the verb and the object,
+  // so a fixed phrase cannot see them.
+  if (/(send|transfer)\s+([\d,.]+\s*)?pi\s+(to|at)\b/.test(low) || /(ارسل|ابعت|حول)\s+([\d,.]+\s*)?باي/.test(low)) {
+    textHits.push({ code: 'send_pi_request', weight: 90, detail: 'amount form', gate: 'always', counted: true });
+  }
+  var textScore = 0;
+  textHits.forEach(function (h) { textScore += h.weight; });
+  // Protective wording with nothing asked (a warning, a news report, an official safety page) holds
+  // the text contribution down. It cannot cancel a dangerous link: that is a fact about the link.
+  if (protective && !ask) textScore = Math.min(20, Math.round(textScore * 0.25));
+  textHits.forEach(function (h) { reasons.push({ code: h.code, weight: h.weight, detail: h.detail, kind: 'text', gate: h.gate }); });
+  score += textScore;
+
+  // Combinations that are worse than their parts.
+  var codes = textHits.filter(function (h) { return h.counted; }).map(function (h) { return h.code; });
+  if (codes.indexOf('airdrop_claim') >= 0 && hasRiskyLink) { score += 40; reasons.push({ code: 'airdrop_with_link', weight: 40, kind: 'combo' }); }
+  if (codes.indexOf('urgency_threat') >= 0 && hasRiskyLink) { score += 25; reasons.push({ code: 'urgency_with_risky_link', weight: 25, kind: 'combo' }); }
+  if (codes.indexOf('impersonation') >= 0 && hasRiskyLink) { score += 30; reasons.push({ code: 'impersonation_with_link', weight: 30, kind: 'combo' }); }
+  if (codes.indexOf('kyc_lure') >= 0 && hasRiskyLink) { score += 20; reasons.push({ code: 'kyc_with_risky_link', weight: 20, kind: 'combo' }); }
+  if (codes.indexOf('migration_lure') >= 0 && hasRiskyLink) { score += 20; reasons.push({ code: 'migration_with_risky_link', weight: 20, kind: 'combo' }); }
+  if (codes.indexOf('passphrase_request') >= 0 && hasRiskyLink) { score += 30; reasons.push({ code: 'passphrase_with_link', weight: 30, kind: 'combo' }); }
+  // A Stellar-format wallet address in a message that asks for a transfer.
+  if (/\bG[A-Z2-7]{55}\b/.test(raw) && (codes.indexOf('send_pi_request') >= 0 || /(send|transfer|deposit|أرسل|حوّل)/i.test(raw))) {
+    score += 60; reasons.push({ code: 'wallet_address_with_transfer_ask', weight: 60, kind: 'combo' });
+  }
+
+  var verdict;
+  if (score >= 80) verdict = 'danger';
+  else if (score >= 30) verdict = 'suspicious';
+  else verdict = 'safe';
+
+  if (score === 0 && links.length === 0 && textHits.filter(function (h) { return h.counted; }).length === 0 && !emailHit) verdict = 'empty';
+
+  return {
+    verdict: verdict,
+    score: score,
+    reasons: reasons,
+    links: links,
+    ask: ask,
+    protective: protective,
+    officialLinks: officialLinks.map(function (l) { return l.url; })
+  };
+}
+
+module.exports = {
+  analyze: analyze,
+  analyzeLink: analyzeLink,
+  extractLinks: extractLinks,
+  parseUrl: parseUrl,
+  isOfficialHost: isOfficialHost,
+  levenshtein: levenshtein,
+  OFFICIAL_HOSTS: OFFICIAL_HOSTS,
+  TEXT_RULES: TEXT_RULES
+};
+
+  });
+  define("agent/storage.js", function (module, exports, require) {
+'use strict';
+// The storage seam for the agent layer. Tools, the approval queue and the ledger export all go
+// through this file, and this file binds a runtime. A browser build replaces the one require
+// below with an implementation over memory or IndexedDB; nothing else in agent/ changes.
+//
+// Contract: sep, resolve, dirname, basename, isAbsolute, relative, cwd, exists, readText,
+// writeText, mkdirp, remove, list, realpath, lstat, asset (a file that ships with the program, not
+// the workspace), plus the four primitives persistence needs: writeTextAtomic,
+// appendLine, withLock and sleepSync (and mtimeMs, size and pid beside them). The path helpers are
+// pure string work; only the I/O methods touch storage.
+const implementation = require('agent/storage.browser.js');
+
+module.exports = implementation;
+
+  });
+  define("agent/persistence.js", function (module, exports, require) {
+'use strict';
+// Where HORUS keeps what has to survive the process.
+//
+// One obvious location, next to the workspace, and nothing else:
+//
+//   <workspace>/state/ledger.jsonl   the audit chain: one JSON event per line, one chain for
+//                                    every run this workspace has ever done
+//   <workspace>/state/grants.json    the standing grants, with scope, conditions, budget, spent
+//                                    uses and expiry
+//   <workspace>/state/schedule.json  the registered tasks and when they run
+//   <workspace>/state/*.lock         a directory each, taken while a file is read-modify-written
+//
+// No database, no service, no dependency: a file, an atomic rename for a whole-file rewrite, and
+// a single appended line for a ledger event. The defaults are `<workspace>/state`; `--workspace`
+// moves the workspace, and the state moves with it.
+//
+// Two properties this module exists to hold:
+//   1. The chain is one chain. A journal append re-reads the head from the file while holding the
+//      lock, so two processes cannot both write "event 41" on top of the same "event 40".
+//   2. A file that does not parse is an error, never an empty set. Losing a grants file must not
+//      quietly turn a standing approval into "no grants" and it must not turn it into "all
+//      grants" either; both are wrong, so the caller gets an exception and fails closed.
+const storage = require('agent/storage.js');
+const { GENESIS } = require('src/ledger.js');
+
+const STATE_DIR = 'state';
+
+function statePaths(workspace) {
+  const dir = storage.resolve(workspace, STATE_DIR);
+  return {
+    dir,
+    ledger: storage.resolve(dir, 'ledger.jsonl'),
+    grants: storage.resolve(dir, 'grants.json'),
+    approvals: storage.resolve(dir, 'approvals.json'),
+    gateway: storage.resolve(dir, 'gateway.json'),
+    schedule: storage.resolve(dir, 'schedule.json'),
+    clock: storage.resolve(dir, 'clock.json'),
+    anchors: storage.resolve(dir, 'anchors'),
+    nonces: storage.resolve(dir, 'nonces.json'),
+    ledgerLock: storage.resolve(dir, 'ledger.lock'),
+    stateLock: storage.resolve(dir, 'state.lock')
+  };
+}
+
+function parseJsonFile(file, what) {
+  const text = storage.readText(file);
+  try {
+    return JSON.parse(text);
+  } catch (err) {
+    throw new Error('STATE_CORRUPT: ' + what + ' at ' + file + ' is not JSON (' + String(err && err.message) + ')');
+  }
+}
+
+// A whole-file JSON state: read it, hand it to a function, write the result back under a lock.
+// Used for the grants and the schedule, which are small enough that a full rewrite is simpler and
+// safer than a patch format.
+// Clearing the state must not destroy the record. The ledger is moved aside into
+// state/archive/<timestamp>.jsonl, the live file starts empty, and the caller writes a
+// state.cleared event as the first event of the new chain carrying the old head. Both chains then
+// verify on their own, and the link between them is a hash written into both directions: the old
+// chain's last hash is inside the new chain's first event.
+function rotateLedger(workspace) {
+  const paths = statePaths(workspace);
+  const result = { archivedTo: null, previousHead: null, events: 0 };
+  if (!storage.exists(paths.ledger)) return result;
+  const text = storage.readText(paths.ledger);
+  const lines = text.split('\n').filter((line) => line.trim() !== '');
+  result.events = lines.length;
+  if (lines.length > 0) {
+    let last = null;
+    try {
+      last = JSON.parse(lines[lines.length - 1]);
+    } catch (err) {
+      throw new Error('STATE_CORRUPT: the ledger cannot be archived because its last line is not JSON');
+    }
+    result.previousHead = last && last.hash ? last.hash : null;
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const archiveDir = storage.resolve(paths.dir, 'archive');
+  storage.mkdirp(archiveDir);
+  const archivePath = storage.resolve(archiveDir, stamp + '.jsonl');
+  // Copy, then empty the live file. The archive is written first so a crash between the two
+  // leaves the chain duplicated rather than lost.
+  storage.writeText(archivePath, text);
+  // The checkpoint belongs to the chain it counted, so it goes with it. Left behind, it tells the
+  // new chain it is shorter than the checkpoint and the fresh ledger refuses to append anything -
+  // which is how clearing the state after a checkpoint used to leave a workspace that could not
+  // record its own state.cleared event.
+  const checkpointPath = paths.ledger + '.checkpoint.json';
+  if (storage.exists(checkpointPath)) {
+    storage.writeText(archivePath + '.checkpoint.json', storage.readText(checkpointPath));
+    storage.remove(checkpointPath);
+    result.archivedCheckpoint = storage.relative(workspace, archivePath + '.checkpoint.json');
+  }
+  storage.writeText(paths.ledger, '');
+  result.archivedTo = storage.relative(workspace, archivePath);
+  return result;
+}
+
+function createJsonState(opts) {
+  const options = opts || {};
+  const file = options.file;
+  const lockPath = options.lock;
+  const what = options.what || storage.basename(file);
+  const empty = options.empty || (() => ({}));
+  if (!file) throw new Error('createJsonState: file required');
+  if (!lockPath) throw new Error('createJsonState: lock required');
+  storage.mkdirp(storage.dirname(file));
+
+  function read() {
+    if (!storage.exists(file)) return empty();
+    return parseJsonFile(file, what);
+  }
+
+  function write(value) {
+    storage.writeTextAtomic(file, JSON.stringify(value, null, 2) + '\n');
+    return value;
+  }
+
+  // read-modify-write, serialised across processes. The held lock is checked once more before the
+  // write: if another process broke it and took the file, this caller is no longer the one inside
+  // and it must not write on top of a decision it never saw.
+  function update(mutator) {
+    return storage.withLock(lockPath, (held) => {
+      const next = mutator(read());
+      if (held && typeof held.stillHeld === 'function' && !held.stillHeld()) {
+        throw new Error('LOCK_LOST: ' + lockPath + ' was taken by another process before the write');
+      }
+      write(next);
+      return next;
+    });
+  }
+
+  return { file, read, write, update };
+}
+
+// The journal is the ledger's file. The ledger owns what an event is and how it hashes; this only
+// knows how to keep one line per event and how to hand out the head under a lock.
+function createJournal(opts) {
+  const options = opts || {};
+  const file = options.file;
+  const lockPath = options.lock;
+  if (!file) throw new Error('createJournal: file required');
+  if (!lockPath) throw new Error('createJournal: lock required');
+  storage.mkdirp(storage.dirname(file));
+
+  function readAll() {
+    if (!storage.exists(file)) return [];
+    const text = storage.readText(file);
+    const lines = text.split('\n');
+    const events = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      let event;
+      try {
+        event = JSON.parse(line);
+      } catch (err) {
+        throw new Error('STATE_CORRUPT: ledger line ' + (i + 1) + ' in ' + file + ' is not JSON');
+      }
+      events.push(event);
+    }
+    return events;
+  }
+
+  function head() {
+    const events = readAll();
+    if (events.length === 0) return { seq: 0, hash: GENESIS };
+    const last = events[events.length - 1];
+    return { seq: last.seq, hash: last.hash };
+  }
+
+  // The last line as it is on disk right now, without reading the rest of the file. The ledger
+  // recomputes that line's hash from its own fields, which is what catches an edit to the newest
+  // event while the process is running. A line too long for the tail window falls back to a full
+  // read, so a big event is never mistaken for corruption; a damaged line still throws.
+  function tail() {
+    if (!storage.exists(file)) return { seq: 0, hash: GENESIS, event: null };
+    let line = null;
+    try {
+      line = storage.readLastLine(file);
+    } catch (err) {
+      line = null;
+    }
+    if (!line) return { seq: 0, hash: GENESIS, event: null };
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch (err) {
+      const rows = readAll();
+      event = rows.length > 0 ? rows[rows.length - 1] : null;
+      if (!event) return { seq: 0, hash: GENESIS, event: null };
+    }
+    return { seq: event.seq, hash: event.hash, event };
+  }
+
+  // makeEvent(seq, prevHash) -> the event to store. The head is read inside the lock, so the
+  // sequence number and the previous hash always belong to the line that was actually last.
+  function append(makeEvent) {
+    return storage.withLock(lockPath, (held) => {
+      const current = head();
+      const event = makeEvent(current.seq + 1, current.hash);
+      if (held && typeof held.stillHeld === 'function' && !held.stillHeld()) {
+        throw new Error('LOCK_LOST: ' + lockPath + ' was taken by another process before the append');
+      }
+      storage.appendLine(file, JSON.stringify(event));
+      return event;
+    });
+  }
+
+  // The spill file: events that happened but could not be appended, written beside the ledger so
+  // the next open can put them in the chain instead of losing them. One JSON line each, no hash -
+  // an event that is not in the chain yet has no position to hash.
+  function pendingFile() {
+    return file + '.pending.jsonl';
+  }
+
+  function spill(payload) {
+    storage.appendLine(pendingFile(), JSON.stringify(payload));
+    return { ok: true, file: pendingFile() };
+  }
+
+  function readPending() {
+    const target = pendingFile();
+    if (!storage.exists(target)) return [];
+    const text = storage.readText(target);
+    const rows = [];
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (!line) continue;
+      try {
+        rows.push(JSON.parse(line));
+      } catch (err) {
+        throw new Error('STATE_CORRUPT: the spill file ' + target + ' line ' + (i + 1) + ' is not JSON');
+      }
+    }
+    return rows;
+  }
+
+  function clearPending() {
+    const target = pendingFile();
+    if (storage.exists(target)) storage.writeText(target, '');
+  }
+
+  // The spill file as raw lines, one per pending event, in the order they were written. Kept beside
+  // readPending so a reconciler can remove exactly the lines it appended instead of emptying the
+  // file, which would erase an event spilled while it was working.
+  function readPendingRaw() {
+    const target = pendingFile();
+    if (!storage.exists(target)) return [];
+    return storage.readText(target).split('\n').filter((line) => line.trim() !== '');
+  }
+
+  // Remove one line that has been appended, by content, from whatever the file holds now. A line
+  // spilled while the reconciler was working is not touched: rewriting the file from the list read
+  // at the start is exactly how that event used to be erased.
+  function dropPending(line) {
+    const target = pendingFile();
+    if (!storage.exists(target)) return { ok: true, kept: 0 };
+    const lines = storage.readText(target).split('\n').filter((one) => one.trim() !== '');
+    const index = lines.indexOf(String(line));
+    if (index >= 0) lines.splice(index, 1);
+    if (lines.length === 0) {
+      storage.remove(target);
+      return { ok: true, kept: 0 };
+    }
+    storage.writeTextAtomic(target, lines.join('\n') + '\n');
+    return { ok: true, kept: lines.length };
+  }
+
+  // The checkpoint: how far the chain had got, written by the owner when they say so. It is the
+  // only thing that can tell a deleted tail from a chain that simply ends there, because a shorter
+  // chain still verifies perfectly on its own.
+  function checkpointFile() {
+    return file + '.checkpoint.json';
+  }
+
+  function writeCheckpoint(value) {
+    storage.writeTextAtomic(checkpointFile(), JSON.stringify(value, null, 2) + '\n');
+    return { ok: true, file: checkpointFile() };
+  }
+
+  function readCheckpoint() {
+    const target = checkpointFile();
+    if (!storage.exists(target)) return null;
+    const text = storage.readText(target);
+    try {
+      return JSON.parse(text);
+    } catch (err) {
+      throw new Error('STATE_CORRUPT: the checkpoint ' + target + ' is not JSON');
+    }
+  }
+
+  return { file, readAll, head, tail, append, pendingFile, spill, readPending, readPendingRaw, dropPending, clearPending, checkpointFile, writeCheckpoint, readCheckpoint };
+}
+
+// The standing grants, as the kernel's own records. The kernel loads them at construction and
+// saves the whole set after every change, so a grant created in one process is the same object in
+// the next one: same scope, same conditions, same budget, same spent uses, same expiry.
+// One exclusive lock, shared by everything that has to check and then act on a JSON file: the
+// grants file and the gateway counters. It is a file whose content is the holder's token, created
+// with link(2) so the content exists the instant the path does; a lock left by a dead process is
+// broken by renaming it and comparing what moved with what was judged; a live holder's lock is put
+// back rather than deleted; and every critical section checks that the lock is still its own before
+// it writes.
+function createExclusiveLock(opts) {
+  const options = opts || {};
+  const lockFile = options.lockFile;
+  // Test-only seam: called with the lock path at the exact moment between the ownership judgement
+  // and the rename that breaks the lock. Nothing in production sets it; the concurrency test uses it
+  // to force the interleaving instead of hoping timing produces it.
+  const onBeforeBreak = typeof options.onBeforeBreak === 'function' ? options.onBeforeBreak : null;
+  const what = options.what || 'this file';
+  const lockSupport = storage.exclusiveLockSupport || 'none';
+  const staleMs = Number.isFinite(options.staleMs) ? options.staleMs : 30000;
+  const hardMaxMs = Number.isFinite(options.hardMaxMs) ? options.hardMaxMs : 10 * 60 * 1000;
+  const maxWaitMs = Number.isFinite(options.maxWaitMs) ? options.maxWaitMs : 5000;
+
+  function readLockText() {
+    try {
+      return storage.readText(lockFile);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function readLockHolder() {
+    const text = readLockText();
+    if (!text) return null;
+    try {
+      const parsed = JSON.parse(text);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  // A lock is abandoned when it is old AND the process that wrote it is not running.
+  // Age alone is not enough: a live holder that is slow is not dead.
+  // The pid alone is not enough either: pids are reused, so an old lock whose pid now belongs to an
+  // unrelated process would look alive for ever. Hence the absolute bound, which wins over both.
+  function abandonment(holder, ageMs) {
+    if (ageMs === null) return { abandoned: false, reason: 'the lock is already gone' };
+    if (ageMs >= hardMaxMs) return { abandoned: true, reason: 'older than the absolute bound of ' + hardMaxMs + 'ms' };
+    if (ageMs < staleMs) return { abandoned: false, reason: 'younger than ' + staleMs + 'ms' };
+    if (!holder || !holder.pid) return { abandoned: true, reason: 'old and the holder cannot be read' };
+    if (typeof storage.pidAlive !== 'function') return { abandoned: false, reason: 'this runtime cannot tell whether a pid is alive' };
+    const alive = storage.pidAlive(holder.pid);
+    if (!alive || alive.known === false) return { abandoned: false, reason: 'cannot tell whether pid ' + holder.pid + ' is alive' };
+    if (alive.alive) return { abandoned: false, reason: 'pid ' + holder.pid + ' is alive' };
+    return { abandoned: true, reason: 'old and pid ' + holder.pid + ' is gone' };
+  }
+
+  // Breaking a lock is a rename to a unique name, never an unlink: two processes can decide at the
+  // same moment that the same lock is abandoned, and rename is atomic, so exactly one of them wins
+  // the move. The loser gets ENOENT and simply tries for the lock again.
+  //
+  // The move proves we took *a* lock, not that we took the one we judged abandoned. A lock created
+  // after that judgement belongs to a live holder, and running beside it is the double spend this
+  // section exists to prevent, so what moved is compared with what was judged: if they differ, the
+  // live lock goes back and this caller retries.
+  function breakLock(expectedText) {
+    if (onBeforeBreak) onBeforeBreak({ lockFile, expectedText });
+    const unique = lockFile + '.broken-' + storage.pid() + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    try {
+      storage.rename(lockFile, unique);
+    } catch (err) {
+      return { ok: false, reason: 'another process moved it first (' + String(err && err.code ? err.code : err) + ')' };
+    }
+    let movedText = null;
+    try { movedText = storage.readText(unique); } catch (err) { movedText = null; }
+    if (expectedText !== null && movedText !== null && movedText !== expectedText) {
+      // Putting it back is a link, not a rename: a rename would replace whatever is at the path now,
+      // including a lock another process has taken since the move. If the link fails the path is
+      // taken, and the displaced holder's own guard is what stops it writing.
+      try {
+        storage.link(unique, lockFile);
+        try { storage.remove(unique); } catch (err) { /* the link carried the content */ }
+        return { ok: false, reason: 'the lock changed between the judgement and the break; it was put back' };
+      } catch (err) {
+        try { storage.remove(unique); } catch (ignored) { /* already gone */ }
+        return { ok: false, reason: 'the lock changed under the break and could not be put back (' + String(err && err.code ? err.code : err) + ')' };
+      }
+    }
+    try { storage.remove(unique); } catch (err) { /* the rename already took it out of the way */ }
+    return { ok: true };
+  }
+
+  function withExclusive(fn) {
+    const startedAt = Date.now();
+    const token = JSON.stringify({ pid: storage.pid(), at: new Date().toISOString(), what });
+    for (;;) {
+      const attempt = storage.createExclusive(lockFile, token);
+      if (attempt.ok) {
+        // The fence. Between taking the lock and writing the file, another process may have judged
+        // this lock abandoned and broken it. If the lock is no longer ours, this caller is not the
+        // one inside any more, and it must neither write nor release somebody else's lock.
+        const guard = () => readLockText() === token;
+        try {
+          return fn(guard);
+        } finally {
+          // Released in a finally: a throw inside the section cannot leave the lock behind.
+          try { if (guard()) storage.remove(lockFile); } catch (err) { /* already gone */ }
+        }
+      }
+      if (attempt.code !== 'EEXIST') {
+        return { ok: false, code: 'LOCK_UNAVAILABLE', reason: attempt.reason || attempt.code, lockFile };
+      }
+      // mtimeMs is an absolute stamp, so the age is now minus it. Comparing the stamp itself to
+      // staleMs would make every lock look ancient.
+      const stamp = storage.mtimeMs(lockFile);
+      const holderText = readLockText();
+      const verdict = abandonment(readLockHolder(), stamp === null ? null : Date.now() - stamp);
+      if (verdict.abandoned) {
+        breakLock(holderText);
+        continue;
+      }
+      if (Date.now() - startedAt > maxWaitMs) {
+        return { ok: false, code: 'LOCK_TIMEOUT', reason: 'could not take ' + lockFile + ' within ' + maxWaitMs + 'ms (' + verdict.reason + ')', lockFile };
+      }
+      storage.sleepSync(2 + Math.floor(Math.random() * 6));
+    }
+  }
+
+  return { withExclusive, lockFile, lockSupport };
+}
+
+
+// The gateway's counters, on disk: how many uses each capsule has spent, which nonces have been
+// seen, and which idempotency keys have run. They are rebuilt from the ledger at construction,
+// which covers a restart; this file covers the other case, two live processes on one workspace,
+// where each process would otherwise rebuild its own copy at boot and share nothing afterwards.
+function createGatewayStore(opts) {
+  const options = opts || {};
+  const now = options.now || (() => new Date());
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the gateway counters file',
+    empty: () => ({ version: 1, capsules: {}, nonces: {}, idempotency: {} })
+  });
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'the gateway counters',
+    staleMs: options.staleMs,
+    maxWaitMs: options.maxWaitMs
+  });
+
+  function read() {
+    const parsed = state.read();
+    const shaped = parsed && typeof parsed === 'object' ? parsed : {};
+    return {
+      version: 1,
+      capsules: shaped.capsules && typeof shaped.capsules === 'object' ? shaped.capsules : {},
+      nonces: shaped.nonces && typeof shaped.nonces === 'object' ? shaped.nonces : {},
+      idempotency: shaped.idempotency && typeof shaped.idempotency === 'object' ? shaped.idempotency : {}
+    };
+  }
+
+  // One reservation, under the lock: re-read the counters from disk, decide, and record the use
+  // before the caller runs anything. Two live processes therefore cannot both spend one use, and a
+  // key that has already run is refused by the file rather than by one process's memory.
+  function reserve(input) {
+    const req = input || {};
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    let result;
+    try {
+      result = lock.withExclusive((guard) => {
+        const current = read();
+        const seenNonce = current.nonces[req.nonce];
+        if (seenNonce && seenNonce !== req.capsuleId) {
+          return { ok: false, code: 'NONCE_REUSED', reason: 'nonce was already used by capsule ' + seenNonce };
+        }
+        if (current.idempotency[req.key]) {
+          const prior = current.idempotency[req.key];
+          // A key names one call. The same key with another action, another params set or another
+          // capsule is not a replay of this call, and handing back the earlier result would report
+          // an effect that never happened for these params.
+          const mismatch = (prior.action && req.action && prior.action !== req.action) ? 'action'
+            : (prior.paramsHash && req.paramsHash && prior.paramsHash !== req.paramsHash) ? 'params'
+              : (prior.capsuleId && req.capsuleId && prior.capsuleId !== req.capsuleId) ? 'capsule' : null;
+          if (mismatch) {
+            return { ok: false, code: 'IDEMPOTENCY_KEY_REUSED', reason: 'idempotency key ' + req.key + ' was used for a different ' + mismatch };
+          }
+          return { ok: false, code: 'ALREADY_EXECUTED', prior };
+        }
+        const used = Number(current.capsules[req.capsuleId] || 0);
+        if (used >= req.maxUses) {
+          return { ok: false, code: 'MAX_USES_EXHAUSTED', reason: 'maxUses ' + req.maxUses + ' already used', uses: used };
+        }
+        const at = new Date(now()).toISOString();
+        current.capsules[req.capsuleId] = used + 1;
+        current.nonces[req.nonce] = req.capsuleId;
+        current.idempotency[req.key] = {
+          at, action: req.action || null, capsuleId: req.capsuleId,
+          paramsHash: req.paramsHash || null
+        };
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the gateway counters lock was taken by another process before the write' };
+        }
+        state.write(current);
+        return { ok: true, uses: used + 1, at };
+      });
+    } catch (err) {
+      return { ok: false, code: 'GATEWAY_COUNTERS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  // The reservation is taken before the write-ahead intent, so a call that never got as far as
+  // running has to give it back: a key consumed by a call that did not happen would answer the
+  // retry with "already executed" about an effect that does not exist.
+  function release(input) {
+    const req = input || {};
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    let result;
+    try {
+      result = lock.withExclusive((guard) => {
+        const current = read();
+        const used = Number(current.capsules[req.capsuleId] || 0);
+        const next = Math.max(0, used - 1);
+        if (next === 0) delete current.capsules[req.capsuleId]; else current.capsules[req.capsuleId] = next;
+        if (req.key) delete current.idempotency[req.key];
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the gateway counters lock was taken by another process before the write' };
+        }
+        state.write(current);
+        return { ok: true, uses: next };
+      });
+    } catch (err) {
+      return { ok: false, code: 'GATEWAY_COUNTERS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  return { file: state.file, lockFile: lock.lockFile, lockSupport: lock.lockSupport, read, reserve, release };
+}
+
+// Approvals, on disk. A direct approval lives in one process's memory otherwise, which means a
+// second process on the same workspace either cannot see it or keeps its own copy of the use
+// count - and a single-use approval that two processes can each spend once is not single use.
+// consume() is one critical section on the file: lock, re-read, re-check, spend, write.
+function createApprovalStore(opts) {
+  const options = opts || {};
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the approvals file',
+    empty: () => ({ version: 1, approvals: [] })
+  });
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'approvals',
+    onBeforeBreak: options.onBeforeBreak,
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs
+  });
+
+  function load() {
+    const parsed = state.read();
+    if (!parsed || !Array.isArray(parsed.approvals)) {
+      throw new Error('STATE_CORRUPT: the approvals file has no approvals array');
+    }
+    return parsed.approvals;
+  }
+
+  function save(approval) {
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    let result;
+    try {
+      result = lock.withExclusive((guard) => {
+        const current = load();
+        const index = current.findIndex((row) => row && row.id === approval.id);
+        if (index >= 0) current[index] = approval; else current.push(approval);
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the approvals lock was taken by another process before the write' };
+        }
+        state.write({ version: 1, approvals: current });
+        return { ok: true };
+      });
+    } catch (err) {
+      return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  // Is this approval still available for this step? Read-only: nothing is spent.
+  function peek(requirement) {
+    let rows;
+    try {
+      rows = load();
+    } catch (err) {
+      return null;
+    }
+    const nowMs = new Date(requirement.now).getTime();
+    for (const approval of rows) {
+      if (!approval) continue;
+      if (approval.taskId !== requirement.taskId) continue;
+      if (approval.action !== requirement.action) continue;
+      if (approval.riskLevel !== requirement.riskLevel) continue;
+      if (requirement.requiredKind && approval.kind !== requirement.requiredKind) continue;
+      if (approval.usedAt) continue;
+      if (approval.expiresAt && nowMs >= new Date(approval.expiresAt).getTime()) continue;
+      if (approval.paramsHash && approval.paramsHash !== requirement.paramsHash) continue;
+      if ((approval.uses || 0) >= (approval.maxUses || 1)) continue;
+      return approval;
+    }
+    return null;
+  }
+
+  function consume(requirement) {
+    // lockHeld: the caller already holds the state lock and is spending the approvals and the grants
+    // in one critical section. Taking it again here would deadlock against itself.
+    if (requirement && requirement.lockHeld === true) {
+      try {
+        return consumeBody(load(), requirement, null);
+      } catch (err) {
+        return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+      }
+    }
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    let result;
+    try {
+      result = lock.withExclusive((guard) => {
+        const current = load();
+        return consumeBody(current, requirement, guard);
+      });
+    } catch (err) {
+      return { ok: false, code: 'APPROVALS_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+    return result;
+  }
+
+  function consumeBody(current, requirement, guard) {
+        const nowMs = new Date(requirement.now).getTime();
+        const approval = current.find((row) => row && row.id === requirement.id);
+        if (!approval) return { ok: false, code: 'APPROVAL_UNKNOWN' };
+        if (approval.usedAt) return { ok: false, code: 'APPROVAL_SPENT' };
+        if (approval.expiresAt && nowMs >= new Date(approval.expiresAt).getTime()) return { ok: false, code: 'APPROVAL_EXPIRED' };
+        if ((approval.uses || 0) >= (approval.maxUses || 1)) return { ok: false, code: 'APPROVAL_SPENT' };
+        approval.uses = (approval.uses || 0) + 1;
+        if (approval.uses >= (approval.maxUses || 1)) approval.usedAt = new Date(requirement.now).toISOString();
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the approvals lock was taken by another process before the write; nothing was spent' };
+        }
+        state.write({ version: 1, approvals: current });
+        return { ok: true, approval };
+  }
+
+  // Used by the state transaction to put the file back the way it was, under the lock it already
+  // holds. Nothing else may call this: an ordinary write goes through save() or consume().
+  function writeUnderLock(rows) {
+    state.write({ version: 1, approvals: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, save, peek, consume, writeUnderLock, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
+}
+
+function createGrantStore(opts) {
+  const options = opts || {};
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the grants file',
+    empty: () => ({ version: 1, grants: [] })
+  });
+
+  // ---- the spend lock ------------------------------------------------------
+  // Spending a grant is one critical section: lock, re-read the file, re-check capacity, spend,
+  // write through a temp file and a rename, release. Without it two processes each pass the check
+  // against their own copy and each spend the same use.
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'grants',
+    onBeforeBreak: options.onBeforeBreak,
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs
+  });
+  const withExclusive = lock.withExclusive;
+  const lockFile = lock.lockFile;
+  const lockSupport = lock.lockSupport;
+
+  function load() {
+    const parsed = state.read();
+    if (!parsed || !Array.isArray(parsed.grants)) {
+      throw new Error('STATE_CORRUPT: the grants file has no grants array');
+    }
+    return parsed.grants;
+  }
+
+  // The whole set, written under the same lock the spend uses, and merged with what is already on
+  // disk: a use another process recorded must not be lost because this process wrote an older copy
+  // of the same grant.
+  function saveAll(grants) {
+    if (lockSupport === 'none') return state.write({ version: 1, savedAt: new Date().toISOString(), grants: grants });
+    const held = withExclusive((guard) => {
+      const onFile = load();
+      const known = new Map(onFile.map((g) => [g && g.id, g]));
+      const mine = new Set(grants.map((g) => g && g.id));
+      const merged = grants.map((g) => {
+        const disk = g ? known.get(g.id) : null;
+        if (!disk) return g;
+        const diskUses = Array.isArray(disk.uses) ? disk.uses : [];
+        const myUses = Array.isArray(g.uses) ? g.uses : [];
+        // A revocation on disk wins over a copy that was read before it: this process wrote its own
+        // picture of the grant, and the other process's decision to revoke it is not in that picture.
+        const revokedAt = disk.revokedAt || g.revokedAt || null;
+        return Object.assign({}, g, {
+          uses: diskUses.length > myUses.length ? diskUses.slice() : myUses,
+          revokedAt
+        });
+      });
+      // A grant another process created while this one was reading is kept, not dropped by the
+      // whole-file write. Nothing here deletes a grant, so a union loses nothing.
+      for (const disk of onFile) {
+        if (!disk || !disk.id || mine.has(disk.id)) continue;
+        merged.push(disk);
+      }
+      if (typeof guard === 'function' && !guard()) {
+        return { ok: false, code: 'LOCK_LOST', reason: 'the grants lock was taken by another process before the write; nothing was saved', lockFile };
+      }
+      state.write({ version: 1, savedAt: new Date().toISOString(), grants: merged });
+      return { ok: true, grants: merged };
+    });
+    return Object.assign({ lockMode: lockSupport, lockFile: lockFile }, held);
+  }
+
+  // The one place capacity is spent. The mutator gets the grants as they are on disk right now and
+  // returns { ok: true, grants, grant } to write, or { ok: false, code } to leave the file alone.
+  function spend(mutator, opts) {
+    const spendOptions = opts || {};
+    // lockHeld: the caller holds the state lock for a transaction that also spends an approval.
+    if (spendOptions.lockHeld === true) {
+      try {
+        const onFile = load();
+        const decision = mutator(onFile);
+        if (!decision || decision.ok !== true) return decision || { ok: false, code: 'SPEND_FAILED' };
+        state.write({ version: 1, savedAt: new Date().toISOString(), grants: decision.grants });
+        return Object.assign({ lockMode: 'held', lockFile: lockFile }, decision);
+      } catch (err) {
+        return { ok: false, code: 'GRANTS_UNREADABLE', reason: String(err && err.message ? err.message : err), lockMode: 'held', lockFile: lockFile };
+      }
+    }
+    if (lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock', lockMode: 'none' };
+    let result;
+    try {
+      result = withExclusive((guard) => {
+        const onFile = load();
+        const decision = mutator(onFile);
+        if (!decision || decision.ok !== true) return decision || { ok: false, code: 'SPEND_FAILED' };
+        if (typeof guard === 'function' && !guard()) {
+          return { ok: false, code: 'LOCK_LOST', reason: 'the grants lock was taken by another process before the write; nothing was spent', lockFile };
+        }
+        state.write({ version: 1, savedAt: new Date().toISOString(), grants: decision.grants });
+        return decision;
+      });
+    } catch (err) {
+      return { ok: false, code: 'GRANTS_UNREADABLE', reason: String(err && err.message ? err.message : err), lockMode: lockSupport, lockFile: lockFile };
+    }
+    return Object.assign({ lockMode: lockSupport, lockFile: lockFile }, result);
+  }
+
+  // Used by the state transaction to put the file back the way it was, under the lock it holds.
+  function writeUnderLock(rows) {
+    state.write({ version: 1, savedAt: new Date().toISOString(), grants: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, saveAll, spend, writeUnderLock, lockFile, lockSupport };
+}
+
+// The nonces of signed human statements. A nonce is spent once, ever: the file is what makes that
+// true across a restart, and the lock is what makes it true across two processes.
+function createNonceStore(opts) {
+  const options = opts || {};
+  const state = createJsonState({
+    file: options.file,
+    lock: options.lock,
+    what: 'the nonce file',
+    empty: () => ({ version: 1, nonces: [] })
+  });
+  const lock = createExclusiveLock({
+    lockFile: options.exclusiveLock || (state.file + '.lock'),
+    what: 'nonces',
+    onBeforeBreak: options.onBeforeBreak,
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs
+  });
+
+  function load() {
+    const parsed = state.read();
+    if (!parsed || !Array.isArray(parsed.nonces)) throw new Error('STATE_CORRUPT: the nonce file has no nonces array');
+    return parsed.nonces;
+  }
+
+  // A nonce expires with the statement it belongs to, so an expired entry is dropped rather than
+  // kept forever: the file stays small and the check stays about live statements.
+  function prune(rows, nowMs) {
+    return rows.filter((row) => row && row.nonce && (!row.expiresAt || new Date(row.expiresAt).getTime() > nowMs));
+  }
+
+  function consumeBody(current, requirement) {
+    const nowMs = new Date(requirement.now).getTime();
+    const live = prune(current, nowMs);
+    if (live.some((row) => row.nonce === requirement.nonce)) {
+      return { ok: false, code: 'NONCE_REPLAYED', reason: 'this statement was already used' };
+    }
+    live.push({ nonce: requirement.nonce, usedAt: new Date(nowMs).toISOString(), expiresAt: requirement.expiresAt || null, taskId: requirement.taskId || null });
+    state.write({ version: 1, nonces: live });
+    return { ok: true };
+  }
+
+  function consume(requirement) {
+    const req = requirement || {};
+    if (!req.nonce) return { ok: false, code: 'NONCE_MISSING' };
+    if (req.lockHeld === true) {
+      try {
+        return consumeBody(load(), req);
+      } catch (err) {
+        return { ok: false, code: 'NONCES_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+      }
+    }
+    if (lock.lockSupport === 'none') return { ok: false, code: 'LOCK_UNAVAILABLE', reason: 'this runtime has no exclusive lock' };
+    try {
+      return lock.withExclusive(() => consumeBody(load(), req));
+    } catch (err) {
+      return { ok: false, code: 'NONCES_UNREADABLE', reason: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  function writeUnderLock(rows) {
+    state.write({ version: 1, nonces: Array.isArray(rows) ? rows : [] });
+    return { ok: true };
+  }
+
+  return { file: state.file, load, consume, writeUnderLock, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
+}
+
+// One lock, two files. The approvals and the grants are separate files with separate locks, so a plan
+// that spends an approval and then fails to spend a grant used to leave the approval spent. This
+// holds one lock across both, and the caller rolls both files back if a step fails.
+function createStateTransaction(opts) {
+  const options = opts || {};
+  const lock = createExclusiveLock({
+    lockFile: options.lockFile,
+    what: options.what || 'the state transaction',
+    staleMs: options.staleMs,
+    hardMaxMs: options.hardMaxMs,
+    maxWaitMs: options.maxWaitMs,
+    onBeforeBreak: options.onBeforeBreak
+  });
+  function run(fn) {
+    if (lock.lockSupport === 'none') {
+      const err = new Error('TRANSACTION_LOCK_UNAVAILABLE: this runtime has no exclusive lock, so two files cannot be spent as one');
+      err.code = 'TRANSACTION_LOCK_UNAVAILABLE';
+      throw err;
+    }
+    return lock.withExclusive(() => fn());
+  }
+  return { run, lockFile: lock.lockFile, lockSupport: lock.lockSupport };
+}
+
+module.exports = {
+  rotateLedger,
+  createStateTransaction, createNonceStore, STATE_DIR, statePaths, createJsonState, createJournal, createGrantStore, createApprovalStore, createGatewayStore, createExclusiveLock, parseJsonFile };
+
+  });
+  define("src/ledger.js", function (module, exports, require) {
+'use strict';
+// Audit Ledger - append-only, hash chained (prev_hash), section 3 + section 8.
+// There is no update and no delete. Events are frozen. verifyChain is pure so it can be
+// run on an exported copy of the events (which is how tampering is detected).
+//
+// v0.4 - the append itself is checked. Before every append the ledger looks at the last event and
+// recomputes its own hash from its own fields: with a journal that is one small read of the last
+// line (O(1)), and it is done inside the journal's lock, so a second process cannot slip a write in
+// between the check and the append. A mismatch refuses the append with TAIL_MISMATCH and locks the
+// ledger (every later append throws LEDGER_LOCKED) instead of growing a chain it cannot vouch for.
+// 'tail' catches an edit to the newest event; 'full' re-runs the whole verify and also catches a
+// middle edit, at O(n) per append. Neither catches a deletion at the end of the file - that is what
+// a checkpoint is for.
+//
+// v0.3 - one chain across runs. With no journal the ledger is the in-memory chain it has always
+// been. With a journal (agent/persistence.js binds it to state/ledger.jsonl) the chain is read
+// from the file at construction, every append reads the head from the file under a lock and then
+// appends one line, and a chain that does not verify refuses every further append. The last part
+// matters more than it looks: a broken chain that keeps growing looks healthy from the tail, so
+// the ledger stops instead of appending to something it cannot vouch for.
+// v0.8 - the checkpoint writes itself. checkpointEvery (default 50, 0 turns it off) writes one after
+// every N appends, and close() writes one on a clean shutdown, so the interval is a property of the
+// ledger rather than of whoever remembered to ask. A checkpoint write that fails does not fail the
+// append - the event is already in the chain - it is returned and recorded, and the counter is left
+// where it was so the next append retries.
+//
+// What that buys, and what it does not, in one place. An edit or a deletion in the middle of the
+// chain is always caught by the links. A deletion at the end, and a rebuild of the whole chain with
+// every hash recomputed, are caught only against a checkpoint or an anchor. The checkpoint sits
+// beside the chain in the same store, so whoever can rebuild the chain can rewrite the checkpoint
+// with it: it only helps when the checkpoint, or the last hash, is pinned somewhere that writer
+// cannot reach. Nothing here signs an event on its own, and none of it is tamper proofing.
+const { canonical, sha256 } = require('src/canonical.js');
+
+const GENESIS = 'GENESIS';
+
+// A refusal has to be readable by the caller, not parsed out of a string: the gateway has to tell
+// "this event could not be recorded" (TAIL_MISMATCH, LEDGER_LOCKED, LEDGER_CORRUPT) from a bug.
+class LedgerError extends Error {
+  constructor(code, detail) {
+    super(code + (detail ? ': ' + detail : ''));
+    this.name = 'LedgerError';
+    this.code = code;
+    this.detail = detail || null;
+  }
+}
+
+function computeHash(event, prevHash) {
+  return sha256([
+    String(event.seq),
+    String(event.ts),
+    String(event.type),
+    String(event.taskId == null ? '' : event.taskId),
+    String(event.actor == null ? '' : event.actor),
+    canonical(event.data),
+    prevHash
+  ].join('\n'));
+}
+
+// Pure: every row is recomputed from its own fields and the previous hash, so an edit anywhere in
+// the history - this run or an earlier one - fails at the sequence number it was made at.
+//
+// The two numbers in a failure are different things and are easy to confuse:
+//   brokenAt  a 0-based array index: where in the list the problem is
+//   seq       the 1-based sequence number of the event sitting at that index
+// Example: five events, the second one deleted. The list is now four long, index 1 holds the event
+// that used to be third, and the answer is { ok: false, brokenAt: 1, seq: 3, reason: 'sequence_gap' }.
+// A caller that wants "which event" wants seq; a caller that wants "which row of the export" wants
+// brokenAt.
+function verifyEvents(rows) {
+  let prev = GENESIS;
+  for (let i = 0; i < rows.length; i++) {
+    const e = rows[i];
+    if (e.seq !== i + 1) {
+      return { ok: false, brokenAt: i, seq: e.seq, reason: 'sequence_gap', length: rows.length };
+    }
+    if (e.prev_hash !== prev) {
+      return { ok: false, brokenAt: i, seq: e.seq, reason: 'prev_hash_mismatch', length: rows.length };
+    }
+    const expected = computeHash(e, prev);
+    if (expected !== e.hash) {
+      return { ok: false, brokenAt: i, seq: e.seq, reason: 'hash_mismatch', length: rows.length };
+    }
+    prev = e.hash;
+  }
+  return { ok: true, length: rows.length, head: prev };
+}
+
+function createLedger(opts) {
+  const options = opts || {};
+  const now = options.now || (() => new Date());
+  const journal = options.journal || null;
+  // 'tail' (default) checks the last event only; 'full' re-runs verifyEvents on every append.
+  const verifyOnAppend = options.verifyOnAppend === 'full' ? 'full' : 'tail';
+  // How often the chain checkpoints itself. A checkpoint is what makes a deleted tail or a rebuilt
+  // prefix visible at all, and it can only see what it recorded: a chain that never checkpoints has
+  // no answer to either. 0 turns it off, and then nothing here is written automatically.
+  const requestedEvery = Number(options.checkpointEvery);
+  const checkpointEvery = options.checkpointEvery === undefined ? 50
+    : (Number.isFinite(requestedEvery) ? Math.max(0, Math.floor(requestedEvery)) : 50);
+  let sinceCheckpoint = 0;
+  const checkpointFailures = [];
+  let lastCheckpoint = null;
+  let locked = null;          // { code, reason, detail, at } once an append-time check has failed
+  let events = [];
+  let lastHash = GENESIS;
+  let seq = 0;
+  let loadFailure = null;
+
+  if (journal) {
+    try {
+      events = journal.readAll() || [];
+    } catch (err) {
+      events = [];
+      loadFailure = {
+        ok: false, brokenAt: -1, seq: 0, reason: 'unreadable',
+        detail: String(err && err.message ? err.message : err)
+      };
+    }
+    if (!loadFailure) {
+      const check = verifyEvents(events);
+      if (!check.ok) {
+        loadFailure = check;
+      } else if (typeof journal.readCheckpoint === 'function') {
+        // A checkpoint records how far the chain had got. A file that is shorter than that was
+        // truncated, even when what is left verifies perfectly on its own.
+        let recorded = null;
+        try {
+          recorded = journal.readCheckpoint();
+        } catch (err) {
+          recorded = null;
+        }
+        if (recorded && Number(recorded.length) > events.length) {
+          loadFailure = {
+            ok: false, brokenAt: events.length, seq: events.length, reason: 'ledger_truncated',
+            detail: 'the checkpoint records ' + recorded.length + ' events, the file has ' + events.length
+          };
+        } else if (recorded && Number(recorded.length) > 0) {
+          // Same length but a different head: the chain was rebuilt rather than truncated. The
+          // events still hash to each other, so only the checkpoint can see it.
+          const at = events[Number(recorded.length) - 1];
+          if (!at || at.hash !== recorded.head) {
+            loadFailure = {
+              ok: false, brokenAt: Number(recorded.length) - 1, seq: at ? at.seq : null, reason: 'ledger_rewritten',
+              detail: 'the event at the checkpointed length does not hash to the checkpointed head'
+            };
+          }
+        }
+      }
+      if (!loadFailure && events.length > 0) {
+        const last = events[events.length - 1];
+        seq = last.seq;
+        lastHash = last.hash;
+      }
+    }
+  }
+
+  // Is the last event still the event that was written? With a journal this reads one line and
+  // recomputes its hash; an empty file under a ledger that has events is truncation.
+  function tailVerdict() {
+    if (journal) {
+      let last;
+      try {
+        last = journal.tail();
+      } catch (err) {
+        return { ok: false, reason: 'tail_unreadable', detail: String(err && err.message ? err.message : err) };
+      }
+      if (!last || !last.event) {
+        if (seq > 0) return { ok: false, reason: 'tail_missing', detail: 'the file has no events but this ledger has #' + seq };
+        return { ok: true };
+      }
+      const expected = computeHash(last.event, last.event.prev_hash);
+      if (expected !== last.event.hash) {
+        return {
+          ok: false, reason: 'tail_hash_mismatch',
+          detail: 'the last line says ' + String(last.event.hash).slice(0, 12) + ', its own fields hash to ' + expected.slice(0, 12)
+        };
+      }
+      if (last.event.seq < seq) {
+        return { ok: false, reason: 'tail_truncated', detail: 'the file ends at #' + last.event.seq + ' but this ledger has #' + seq };
+      }
+      return { ok: true };
+    }
+    if (events.length === 0) return { ok: true };
+    const last = events[events.length - 1];
+    const expected = computeHash(last, last.prev_hash);
+    if (expected !== last.hash) {
+      return { ok: false, reason: 'tail_hash_mismatch', detail: 'the last event says ' + String(last.hash).slice(0, 12) + ', its own fields hash to ' + expected.slice(0, 12) };
+    }
+    return { ok: true };
+  }
+
+  function fullVerdict() {
+    let rows;
+    try {
+      rows = journal ? journal.readAll() : events;
+    } catch (err) {
+      return { ok: false, reason: 'tail_unreadable', detail: String(err && err.message ? err.message : err) };
+    }
+    const check = verifyEvents(rows);
+    return check.ok ? { ok: true } : { ok: false, reason: check.reason, detail: 'broken at index ' + check.brokenAt + ' (seq ' + check.seq + ')' };
+  }
+
+  function assertAppendable() {
+    if (locked) throw new LedgerError('LEDGER_LOCKED', 'refusing to append after ' + locked.reason + ': ' + (locked.detail || ''));
+    const verdict = verifyOnAppend === 'full' ? fullVerdict() : tailVerdict();
+    if (verdict.ok) return;
+    locked = { code: 'TAIL_MISMATCH', reason: verdict.reason, detail: verdict.detail || null, at: new Date(now()).toISOString() };
+    throw new LedgerError('TAIL_MISMATCH', verdict.reason + ' - ' + (verdict.detail || ''));
+  }
+
+  // One append counted, and the checkpoint written when the count reaches the interval. The count is
+  // left alone when the write fails, so the next append tries again.
+  function countAppend() {
+    sinceCheckpoint += 1;
+    if (checkpointEvery > 0 && sinceCheckpoint >= checkpointEvery) autoCheckpoint();
+  }
+
+  function append(input) {
+    if (!input || typeof input.type !== 'string' || !input.type) {
+      throw new Error('ledger.append: type is required');
+    }
+    if (loadFailure) {
+      throw new Error(
+        'LEDGER_CORRUPT: the persisted chain does not verify (' + loadFailure.reason +
+        ' at #' + loadFailure.seq + '), so nothing is appended to it'
+      );
+    }
+    // A spilled event keeps the time the effect happened, not the time it was finally written.
+    const ts = input.ts ? new Date(input.ts).toISOString() : new Date(now()).toISOString();
+    const build = (seqNo, prevHash) => {
+      const event = {
+        seq: seqNo,
+        ts,
+        type: input.type,
+        taskId: input.taskId == null ? null : input.taskId,
+        actor: input.actor == null ? 'system' : input.actor,
+        data: input.data === undefined ? {} : input.data,
+        prev_hash: prevHash
+      };
+      event.hash = computeHash(event, prevHash);
+      return event;
+    };
+
+    if (journal) {
+      // The sequence number and the previous hash come from the file, read inside the journal's
+      // lock, so a second process appending at the same moment lands on the next number instead
+      // of on top of this one. The tail check runs inside that same lock, on the same line.
+      const event = Object.freeze(journal.append((seqNo, prevHash) => {
+        assertAppendable();
+        return build(seqNo, prevHash);
+      }));
+      events.push(event);
+      seq = event.seq;
+      lastHash = event.hash;
+      countAppend();
+      return event;
+    }
+
+    assertAppendable();
+    seq += 1;
+    const event = build(seq, lastHash);
+    Object.freeze(event);
+    events.push(event);
+    lastHash = event.hash;
+    countAppend();
+    return event;
+  }
+
+  // An effect that happened but could not be appended. With a journal this writes one line beside
+  // the ledger, and the next open puts it in the chain; with no file there is nowhere to put it and
+  // the caller is told so.
+  function spill(input) {
+    if (!journal || typeof journal.spill !== 'function') return { ok: false, reason: 'this ledger has no file to spill to' };
+    const at = new Date(now()).toISOString();
+    try {
+      return journal.spill({
+        type: input.type,
+        taskId: input.taskId == null ? null : input.taskId,
+        actor: input.actor == null ? 'system' : input.actor,
+        data: input.data === undefined ? {} : input.data,
+        ts: input.ts ? new Date(input.ts).toISOString() : at,
+        spilledAt: at
+      });
+    } catch (err) {
+      return { ok: false, reason: String(err && err.message ? err.message : err) };
+    }
+  }
+
+  // Put the spilled events back in the chain, in the order they happened. Runs once, at
+  // construction, and only on a chain that verifies: appending to a broken chain is how a healthy
+  // tail hides a broken middle.
+  function reconcile() {
+    if (!journal || typeof journal.readPending !== 'function') return { ok: true, appended: 0, events: [] };
+    if (loadFailure) return { ok: false, appended: 0, events: [], error: 'the chain does not verify, so nothing was reconciled' };
+    let pending;
+    try {
+      pending = journal.readPending();
+    } catch (err) {
+      return { ok: false, appended: 0, events: [], error: String(err && err.message ? err.message : err) };
+    }
+    if (!pending || pending.length === 0) return { ok: true, appended: 0, events: [] };
+    // Exactly the lines that were appended are removed, one at a time. Emptying the file at the end
+    // erased an event spilled while the reconciler was working, and a failure halfway through left
+    // the earlier lines pending to be appended a second time.
+    const raw = typeof journal.readPendingRaw === 'function' ? journal.readPendingRaw() : null;
+    const appended = [];
+    try {
+      for (let index = 0; index < pending.length; index += 1) {
+        const item = pending[index];
+        appended.push(append({ type: item.type, taskId: item.taskId, actor: item.actor, data: item.data, ts: item.ts }));
+        // The line that was appended leaves the file; anything spilled in the meantime stays.
+        if (raw && typeof journal.dropPending === 'function') journal.dropPending(raw[index]);
+      }
+    } catch (err) {
+      return { ok: false, appended: appended.length, events: appended, error: String(err && err.message ? err.message : err) };
+    }
+    if (!raw) journal.clearPending();
+    return { ok: true, appended: appended.length, events: appended };
+  }
+
+  function list() {
+    return events.slice();
+  }
+
+  function head() {
+    return lastHash;
+  }
+
+  // Check an exported copy of the chain (or this one). Purely the links: it cannot see a deletion
+  // at the end, because a shorter chain is still a chain. Use verify() for the answer that includes
+  // the checkpoint, and compare against an anchor for a chain someone else may have rewritten.
+  function verifyChain(input) {
+    return verifyEvents(input || events);
+  }
+
+  // The whole chain as it stands, including whatever other processes appended since this one
+  // started. This is the check a person should read, because it is the one that covers every run.
+  // With a checkpoint the answer also covers the two things a chain cannot see about itself: a
+  // deleted tail (the file is shorter than the checkpoint) and a rewritten prefix (the event at the
+  // checkpointed length no longer hashes to the checkpointed head). With no checkpoint the result
+  // says anchored: false, because a chain that verifies is not a chain that is intact.
+  function verify() {
+    let result;
+    if (!journal) {
+      result = verifyEvents(events);
+    } else {
+      try {
+        result = verifyEvents(journal.readAll());
+      } catch (err) {
+        result = { ok: false, brokenAt: -1, seq: 0, reason: 'unreadable', detail: String(err && err.message ? err.message : err) };
+      }
+    }
+    if (!journal || typeof journal.readCheckpoint !== 'function') return Object.assign({}, result, { anchored: false });
+
+    let recorded = null;
+    try {
+      recorded = journal.readCheckpoint();
+    } catch (err) {
+      return Object.assign({}, result, { anchored: false, checkpointError: String(err && err.message ? err.message : err) });
+    }
+    if (!recorded) return Object.assign({}, result, { anchored: false });
+
+    const withCheckpoint = Object.assign({}, result, {
+      anchored: true,
+      checkpoint: { length: Number(recorded.length || 0), head: recorded.head || null, at: recorded.at || null }
+    });
+    if (!result.ok) return withCheckpoint;
+
+    const expectedLength = Number(recorded.length || 0);
+    if (expectedLength > result.length) {
+      return Object.assign(withCheckpoint, {
+        ok: false, reason: 'truncated', brokenAt: result.length, seq: result.length,
+        detail: 'the checkpoint records ' + expectedLength + ' events, the chain has ' + result.length
+      });
+    }
+    if (expectedLength > 0) {
+      let rows;
+      try {
+        rows = journal.readAll();
+      } catch (err) {
+        return Object.assign(withCheckpoint, { ok: false, reason: 'unreadable' });
+      }
+      const anchoredEvent = rows[expectedLength - 1];
+      if (!anchoredEvent || anchoredEvent.hash !== recorded.head) {
+        return Object.assign(withCheckpoint, {
+          ok: false, reason: 'rewritten', brokenAt: expectedLength - 1, seq: anchoredEvent ? anchoredEvent.seq : null,
+          detail: 'the event at the checkpointed length does not hash to the checkpointed head'
+        });
+      }
+    }
+    return withCheckpoint;
+  }
+
+  // Record what a checkpoint attempt did. A failure is kept, with its reason, so a caller can see
+  // that the chain has gone longer than the interval without a checkpoint instead of finding out
+  // from a file that was never written.
+  function noteCheckpoint(result) {
+    const at = new Date(now()).toISOString();
+    lastCheckpoint = Object.assign({ at }, result);
+    if (!result.ok) {
+      checkpointFailures.push({ at, reason: result.reason || 'unknown' });
+      if (checkpointFailures.length > 20) checkpointFailures.shift();
+    }
+    return result;
+  }
+
+  // Write the checkpoint: the length and the head of a chain that verifies right now. The counter
+  // resets only when the write succeeded: a failed checkpoint that reset it would push the next
+  // attempt N appends away, and the gap it was supposed to bound would grow with every failure.
+  function checkpoint() {
+    if (!journal || typeof journal.writeCheckpoint !== 'function') return noteCheckpoint({ ok: false, reason: 'this ledger has no file to checkpoint' });
+    const check = verify();
+    if (!check.ok) return noteCheckpoint({ ok: false, reason: 'the chain does not verify, so it was not checkpointed', check });
+    const value = { version: 1, what: 'horus-ledger-checkpoint', length: check.length, head: check.head, at: new Date(now()).toISOString() };
+    let result;
+    try {
+      const written = journal.writeCheckpoint(value);
+      result = { ok: true, length: value.length, head: value.head, at: value.at, file: written.file };
+      sinceCheckpoint = 0;
+    } catch (err) {
+      result = { ok: false, reason: String(err && err.message ? err.message : err) };
+    }
+    return noteCheckpoint(result);
+  }
+
+  // The automatic one. It never throws and never stops the append that triggered it: the event is
+  // already in the chain, and a checkpoint that could not be written is a fact to report, not a
+  // reason to fail the write that succeeded.
+  function autoCheckpoint() {
+    if (checkpointEvery === 0) return null;
+    try {
+      return checkpoint();
+    } catch (err) {
+      return noteCheckpoint({ ok: false, reason: String(err && err.message ? err.message : err) });
+    }
+  }
+
+  // A clean close: the last state of the chain is recorded once, whatever the counter says, so a
+  // process that is shutting down does not leave its last appends outside any checkpoint.
+  function close() {
+    // Turned off is a setting, not a failure: it is reported as such and it is not counted against
+    // the chain in the failure list.
+    if (checkpointEvery === 0) return { ok: false, off: true, reason: 'checkpointing is turned off for this ledger' };
+    return autoCheckpoint();
+  }
+
+  function allEvents() {
+    return journal ? journal.readAll() : events.slice();
+  }
+
+  let reconciled = reconcile();
+
+  // The journal underneath has been rotated: this drops what was loaded from it and starts again at
+  // sequence 1. It is deliberately not "clear": it does not touch the file, it does not archive, and
+  // it says nothing to the chain. Only the authority calls it, from the one operation that does all
+  // three (see clearState in src/kernel.js).
+  function reset() {
+    const previous = { head: lastHash, length: events.length, seq };
+    events = [];
+    lastHash = GENESIS;
+    seq = 0;
+    locked = null;
+    loadFailure = null;
+    sinceCheckpoint = 0;
+    lastCheckpoint = null;
+    reconciled = { ok: true, kept: 0 };
+    return previous;
+  }
+
+  return {
+    reset,
+    append, list, head, verifyChain, verify, allEvents, spill, checkpoint, close, reconcile: () => reconciled,
+    checkpointStatus: () => ({ every: checkpointEvery, since: sinceCheckpoint, last: lastCheckpoint, failures: checkpointFailures.slice() }),
+    get lastCheckpoint() { return lastCheckpoint; },
+    get checkpointEvery() { return checkpointEvery; },
+    get reconciled() { return reconciled; },
+    get pendingFile() { return journal && typeof journal.pendingFile === 'function' ? journal.pendingFile() : null; },
+    get checkpointFile() { return journal && typeof journal.checkpointFile === 'function' ? journal.checkpointFile() : null; },
+    get length() { return events.length; },
+    get persisted() { return Boolean(journal); },
+    get file() { return journal ? journal.file : null; },
+    get corruption() { return loadFailure; },
+    get locked() { return locked; },
+    get verifyOnAppend() { return verifyOnAppend; }
+  };
+}
+
+module.exports = {
+  LedgerError,
+  createLedger,
+  verifyChain: (rows) => createLedger().verifyChain(rows),
+  verifyEvents,
+  computeHash,
+  GENESIS
+};
+
+  });
+  define("agent/storage.browser.js", function (module, exports, require) {
+'use strict';
+// Browser implementation of the storage port. Same contract as agent/storage.node.js, so the tools,
+// the queue, the ledger and the grants keep working with no change above this file.
+//
+// Two backing stores:
+//   localStorage - when the page is served from http(s) or a file the browser allows it. The state
+//                  then survives a reload, which is what makes "a grant you gave once still holds"
+//                  true in a page and not only in a terminal.
+//   memory       - a Map, used when localStorage throws (private mode, some embedded webviews,
+//                  a sandboxed file). The page says which one is in use; nothing pretends.
+//
+// withLock is a plain call: JavaScript in a page is one thread, and there is no second process to
+// interleave with. That is a real difference from the Node adapter, where the lock is a directory.
+// sleepSync does nothing for the same reason.
+
+const PREFIX = 'horus:fs:';
+const SEP = '/';
+const CWD = '/workspace';
+
+const memory = new Map();
+
+const persistent = (function () {
+  try {
+    const store = typeof localStorage !== 'undefined' ? localStorage : null;
+    if (!store) return false;
+    const probe = 'horus:probe';
+    store.setItem(probe, '1');
+    store.removeItem(probe);
+    return true;
+  } catch (err) {
+    return false;
+  }
+})();
+
+function readRaw(path) {
+  if (persistent) {
+    const value = localStorage.getItem(PREFIX + path);
+    return value === null ? undefined : value;
+  }
+  return memory.get(path);
+}
+
+function writeRaw(path, text) {
+  if (persistent) localStorage.setItem(PREFIX + path, text);
+  else memory.set(path, text);
+}
+
+function deleteRaw(path) {
+  if (persistent) localStorage.removeItem(PREFIX + path);
+  else memory.delete(path);
+}
+
+function allPaths() {
+  if (!persistent) return Array.from(memory.keys());
+  const out = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (key && key.indexOf(PREFIX) === 0) out.push(key.slice(PREFIX.length));
+  }
+  return out;
+}
+
+function normalize(path) {
+  const parts = String(path || '').split('/');
+  const out = [];
+  for (const part of parts) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return SEP + out.join(SEP);
+}
+
+module.exports = {
+  name: 'browser',
+  runtime: 'browser',
+  persistent,
+  sep: SEP,
+  resolve(base, rel) {
+    const value = String(rel === undefined || rel === null ? '' : rel);
+    if (value.charAt(0) === SEP) return normalize(value);
+    return normalize(String(base || CWD) + SEP + value);
+  },
+  dirname(path) {
+    const text = String(path || '');
+    const cut = text.lastIndexOf(SEP);
+    return cut <= 0 ? SEP : text.slice(0, cut);
+  },
+  basename(path) {
+    const text = String(path || '');
+    const cut = text.lastIndexOf(SEP);
+    return cut < 0 ? text : text.slice(cut + 1);
+  },
+  isAbsolute(path) {
+    return String(path || '').charAt(0) === SEP;
+  },
+  relative(from, to) {
+    const a = normalize(from).split(SEP).filter(Boolean);
+    const b = normalize(to).split(SEP).filter(Boolean);
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+    const up = a.slice(i).map(() => '..');
+    return up.concat(b.slice(i)).join(SEP) || '';
+  },
+  cwd() {
+    return CWD;
+  },
+  exists(path) {
+    return readRaw(normalize(path)) !== undefined;
+  },
+  // A page store has no links: a key is a key, so the resolved path is the path.
+  realpath(path) {
+    const key = normalize(path);
+    if (readRaw(key) === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
+    return key;
+  },
+  lstat(path) {
+    const key = normalize(path);
+    if (readRaw(key) === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
+    return { isSymbolicLink: false, isDirectory: false, isFile: true, size: String(readRaw(key)).length };
+  },
+  readText(path) {
+    const value = readRaw(normalize(path));
+    if (value === undefined) throw new Error('ENOENT: no such file in the page store: ' + path);
+    return value;
+  },
+  // The page store is one string per key, so the last line is a split. Same contract as the node
+  // adapter: null when there is nothing there.
+  readLastLine(path) {
+    const value = readRaw(normalize(path));
+    if (value === undefined) return null;
+    const lines = String(value).split('\n').filter((line) => line.trim() !== '');
+    return lines.length === 0 ? null : lines[lines.length - 1];
+  },
+  writeText(path, text) {
+    writeRaw(normalize(path), String(text));
+  },
+  writeTextExclusive(path, text) {
+    const key = normalize(path);
+    if (readRaw(key) !== null) {
+      const err = new Error('EEXIST: ' + key + ' already exists');
+      err.code = 'EEXIST';
+      throw err;
+    }
+    writeRaw(key, String(text));
+  },
+  writeTextPrivate(path, text) {
+    // A page has no file modes. Kept so the same code runs; the page says the store is readable by
+    // anyone with the device.
+    writeRaw(normalize(path), String(text));
+  },
+  mkdirp() {
+    // A flat key space has no directories to create. Kept so callers do not have to care.
+    return true;
+  },
+  remove(path) {
+    deleteRaw(normalize(path));
+  },
+  list(path) {
+    const dir = normalize(path);
+    const prefix = dir === SEP ? SEP : dir + SEP;
+    const seen = new Set();
+    for (const full of allPaths()) {
+      if (full.indexOf(prefix) !== 0) continue;
+      const rest = full.slice(prefix.length);
+      if (!rest) continue;
+      seen.add(rest.split(SEP)[0]);
+    }
+    return Array.from(seen);
+  },
+  writeTextAtomic(path, text) {
+    // One thread, one write: there is no reader that can see half of it.
+    writeRaw(normalize(path), String(text));
+    return normalize(path);
+  },
+  appendLine(path, line) {
+    const target = normalize(path);
+    const prior = readRaw(target);
+    writeRaw(target, (prior === undefined ? '' : prior) + String(line) + '\n');
+  },
+  mtimeMs() {
+    return Date.now();
+  },
+
+  // The page store has no cross-process lock: one page is one context, and a second tab is a
+  // different context this code cannot see. The lock below is therefore an in-memory claim that
+  // only serialises this context, and the store reports 'single-context' so the record says so.
+  exclusiveLockSupport: 'single-context',
+  createExclusive(p, contents) {
+    const target = normalize(p);
+    if (readRaw(target) !== undefined) return { ok: false, code: 'EEXIST', path: target };
+    writeRaw(target, String(contents));
+    return { ok: true, path: target };
+  },
+  rename(from, to) {
+    const source = normalize(from);
+    const target = normalize(to);
+    const value = readRaw(source);
+    if (value === undefined) throw new Error('ENOENT: no such key to rename: ' + source);
+    writeRaw(target, value);
+    deleteRaw(source);
+    return target;
+  },
+  link(from, to) {
+    const source = normalize(from);
+    const target = normalize(to);
+    const value = readRaw(source);
+    if (value === undefined) throw new Error('ENOENT: no key to link: ' + source);
+    if (readRaw(target) !== undefined) {
+      const err = new Error('EEXIST: the link target already exists: ' + target);
+      err.code = 'EEXIST';
+      throw err;
+    }
+    writeRaw(target, value);
+    return target;
+  },
+  pidAlive() {
+    return { alive: false, known: false, note: 'a page has no process ids' };
+  },
+  size(path) {
+    const value = readRaw(normalize(path));
+    return value === undefined ? null : value.length;
+  },
+  withLock(lockPath, fn) {
+    return fn();
+  },
+  pid() {
+    return 0;
+  },
+  sleepSync() {
+    return true;
+  }
+};
+
+  });
+  define("src/canonical.js", function (module, exports, require) {
+'use strict';
+// Canonical JSON + SHA-256. Used for signing and for the ledger hash chain.
+const port = require('src/crypto-port.js');
+
+function canonical(value) {
+  if (value === undefined) return 'null';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
+  const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
+  return '{' + keys.map((k) => JSON.stringify(k) + ':' + canonical(value[k])).join(',') + '}';
+}
+
+function sha256(text) {
+  return port.sha256(text);
+}
+
+function shortHash(h) {
+  return typeof h === 'string' ? h.slice(0, 12) : '';
+}
+
+module.exports = { canonical, sha256, shortHash };
+
+  });
+  define("src/crypto-port.js", function (module, exports, require) {
+'use strict';
+// The crypto seam. Everything in src/ that needs a hash, a random id or a signature goes through
+// this file, and this file binds a runtime. Nothing else in src/ imports node:crypto, and nothing
+// else touches a Node byte buffer.
+//
+// Why it exists: the same core should run in Node today and in a browser later without a rewrite.
+// A browser build replaces this one require with an implementation of the same seven functions,
+// written against WebCrypto. docs/runtime-port.md is the contract, including the one honest
+// problem with it: WebCrypto is promise-based and this contract is synchronous, so a browser port
+// either ships a synchronous SHA-256 (the demo page already has one) or the signing path becomes
+// async. Nothing above the kernel would have to change for that.
+const implementation = require('src/adapters/crypto.browser.js');
+
+module.exports = implementation;
+
+  });
+  define("src/adapters/crypto.browser.js", function (module, exports, require) {
+'use strict';
+// Browser implementation of the crypto port. Same seven functions, same synchronous contract, so
+// the whole core runs in a page without a rewrite.
+//
+// Two differences from the Node adapter. Both are deliberate, both are shown in the page itself,
+// and neither is hidden in a comment only a developer would read:
+//
+//   1. SHA-256 is plain JavaScript here. WebCrypto's digest is promise-based and the port is
+//      synchronous, so a promise would force the signing path to become async and change every
+//      caller. A synchronous hash keeps the contract. tests/browser.test.js compares this one with
+//      Node's byte for byte, Arabic text included.
+//
+//   2. The capsule signature is HMAC-SHA256 under a per-page kernel key, not Ed25519. WebCrypto can
+//      do Ed25519, but only asynchronously, and this contract is synchronous. What the signature
+//      proves: the capsule was minted by the kernel object in this page, and a capsule with any
+//      field changed is refused. What it does not prove: that it came from somewhere else, because
+//      the verifying key is the same secret as the signing key. In Node the kernel holds an Ed25519
+//      private key and the gateway only holds the public one, which is the stronger arrangement.
+//      Closing that gap needs the async signing path written down in docs/runtime-port.md.
+//
+// Nothing else changes: the same canonical JSON, the same capsule fields, the same six gateway
+// checks, the same hash-chained ledger.
+
+const K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+
+function rotr(x, n) {
+  return (x >>> n) | (x << (32 - n));
+}
+
+function utf8Bytes(text) {
+  return new TextEncoder().encode(String(text));
+}
+
+function sha256Bytes(bytes) {
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const length = bytes.length;
+  const total = ((length + 9 + 63) >> 6) << 6;
+  const buffer = new Uint8Array(total);
+  buffer.set(bytes);
+  buffer[length] = 0x80;
+  const view = new DataView(buffer.buffer);
+  const bits = length * 8;
+  view.setUint32(total - 8, Math.floor(bits / 4294967296), false);
+  view.setUint32(total - 4, bits >>> 0, false);
+  const w = new Uint32Array(64);
+  for (let offset = 0; offset < total; offset += 64) {
+    let i;
+    for (i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4, false);
+    for (i = 16; i < 64; i += 1) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (i = 0; i < 64; i += 1) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 8; i += 1) {
+    out[i * 4] = (H[i] >>> 24) & 255;
+    out[i * 4 + 1] = (H[i] >>> 16) & 255;
+    out[i * 4 + 2] = (H[i] >>> 8) & 255;
+    out[i * 4 + 3] = H[i] & 255;
+  }
+  return out;
+}
+
+function hmacBytes(keyBytes, messageBytes) {
+  const block = 64;
+  let key = keyBytes;
+  if (key.length > block) key = sha256Bytes(key);
+  const padded = new Uint8Array(block);
+  padded.set(key);
+  const inner = new Uint8Array(block + messageBytes.length);
+  const outer = new Uint8Array(block + 32);
+  for (let i = 0; i < block; i += 1) {
+    inner[i] = padded[i] ^ 0x36;
+    outer[i] = padded[i] ^ 0x5c;
+  }
+  inner.set(messageBytes, block);
+  outer.set(sha256Bytes(inner), block);
+  return sha256Bytes(outer);
+}
+
+function toHex(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 1) out += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+  return out;
+}
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function toBase64(bytes) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < bytes.length;
+    const has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    out += ALPHABET[b0 >> 2];
+    out += ALPHABET[((b0 & 3) << 4) | (b1 >> 4)];
+    out += has1 ? ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += has2 ? ALPHABET[b2 & 63] : '=';
+  }
+  return out;
+}
+
+function hexToBytes(hex) {
+  const text = String(hex || '').replace(/[^0-9a-fA-F]/g, '');
+  const out = new Uint8Array(Math.floor(text.length / 2));
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+function webCrypto() {
+  const source = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : {});
+  if (source.crypto && typeof source.crypto.getRandomValues === 'function') return source.crypto;
+  throw new Error('CRYPTO_UNAVAILABLE: this browser has no crypto.getRandomValues');
+}
+
+module.exports = {
+  name: 'browser',
+  runtime: 'browser',
+  algorithm: 'hmac-sha256',
+  sha256(text) {
+    return toHex(sha256Bytes(utf8Bytes(text)));
+  },
+  randomHex(bytes) {
+    const out = new Uint8Array(Math.max(1, Number(bytes) || 1));
+    webCrypto().getRandomValues(out);
+    return toHex(out);
+  },
+  generateKeyPair() {
+    // One secret, two handles: in a page the verifier and the signer are the same object anyway,
+    // and pretending otherwise would be the fake version of this file.
+    const key = this.randomHex(32);
+    return {
+      publicKey: { alg: 'hmac-sha256', key },
+      privateKey: { alg: 'hmac-sha256', key }
+    };
+  },
+  publicKeyPem(publicKey) {
+    return 'hmac-sha256:' + (publicKey && publicKey.key ? publicKey.key : String(publicKey || ''));
+  },
+  publicKeyFromPem(pem) {
+    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '') };
+  },
+  // In the page the "key" is a shared secret, so exporting it is exporting the MAC key. The page
+  // says so; nothing here pretends otherwise.
+  exportPrivatePem(privateKey) {
+    return 'hmac-sha256:' + (privateKey && privateKey.key ? privateKey.key : '');
+  },
+  importPrivatePem(pem) {
+    return { alg: 'hmac-sha256', key: String(pem || '').replace(/^hmac-sha256:/, '').trim() };
+  },
+  sign(text, privateKey) {
+    const key = hexToBytes(privateKey && privateKey.key ? privateKey.key : '');
+    return toBase64(hmacBytes(key, utf8Bytes(text)));
+  },
+  verify(text, publicKey, signatureBase64) {
+    try {
+      const key = hexToBytes(publicKey && publicKey.key ? publicKey.key : '');
+      const expected = toBase64(hmacBytes(key, utf8Bytes(text)));
+      const given = String(signatureBase64 || '');
+      if (expected.length !== given.length) return false;
+      let same = 0;
+      for (let i = 0; i < expected.length; i += 1) same |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+      return same === 0;
+    } catch (err) {
+      return false;
+    }
+  }
+};
+
+  });
+  global.HorusPi = require("pi-check/entry.js");
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>
+(function () {
+  'use strict';
+  var H = window.HorusPi;
+  var LANG_KEY = 'horus-pi-lang';
+  var lang = 'ar';
+  try { lang = window.localStorage.getItem(LANG_KEY) || 'ar'; } catch (e) { lang = 'ar'; }
+
+  var T = {
+    ar: {
+      title: 'حورس — فحص الاحتيال على باي',
+      sub: 'الصق رابط أو رسالة، واعرف قبل ما تفتحها. الفحص على جهازك، من غير إنترنت.',
+      placeholder: 'الصق هنا الرسالة أو الرابط اللي وصلك...',
+      check: 'افحص', paste: 'الصق من الحافظة', clear: 'مسح',
+      logTitle: 'سجل الفحص', logHint: 'كل فحص وكل موافقة بتتسجل في سلسلة تجزئة مربوطة، تعديل أي سطر فيها بيبان.',
+      logShow: 'اعرض السجل', logExport: 'تصدير السجل',
+      safeTitle: 'إيه اللي لازم تعرفه عن باي (من صفحة السلامة الرسمية)',
+      limitTitle: 'حدود الأداة (بصراحة)',
+      limits: 'الفحص قواعد محلية على النص والرابط، مش ذكاء اصطناعي ومش خدمة سحابية. بيمسك الأنماط المعروفة والمواقع اللي اتوثقت في قوائم النصب، ومش بيضمن إنه يمسك كل حاجة جديدة. القرار النهائي ليك: العبارة السرية متتكتبش في أي مكان غير wallet.pinet.com جوه متصفح باي. السجل محفوظ على جهازك في المتصفح، وده دليل عبث مش حماية.',
+      footer: 'حورس — أداة فحص مجانية لرواد باي. مفيش إعلانات، مفيش تتبع، مفيش طلبات دفع.',
+      approveTitle: 'تأكيد قبل ما تكمل', approveYes: 'أوافق', approveNo: 'إلغاء',
+      vDanger: 'خطر — متفتحش ومتبعتش حاجة', vSuspicious: 'مشبوه — راجع قبل أي خطوة',
+      vSafe: 'مفيش علامات معروفة', vEmpty: 'مفيش حاجة للفحص',
+      score: 'درجة الخطر', reasons: 'الأسباب', links: 'الروابط في الرسالة',
+      official: 'رابط رسمي', unknownLink: 'رابط مش تابع لباي', riskyLink: 'رابط خطر',
+      copy: 'انسخ التقرير', share: 'شارك التقرير', openAnyway: 'افتح الرابط رغم التحذير',
+      approveBody: 'الخطوة دي بتطلع من الصفحة. راجع اللي هيتعمل بالظبط:',
+      chainOk: 'السلسلة سليمة', chainBad: 'السلسلة مكسورة', chainLen: 'عدد السجلات',
+      emptyLog: 'مفيش سجلات لسه.', noLinks: 'مفيش روابط.', copied: 'اتنسخ.',
+      copyBlocked: 'المتصفح منع النسخ. حدد النص وانسخه يدوي.',
+      pasteBlocked: 'المتصفح مش سامح باللصق. الصق يدوي في الخانة.',
+      limitTitle2: '', exported: 'اتصدّر'
+    },
+    en: {
+      title: 'HORUS — Pi scam check',
+      sub: 'Paste a link or a message and see before you open it. Runs on your device, no network.',
+      placeholder: 'Paste the message or link you received...',
+      check: 'Check', paste: 'Paste', clear: 'Clear',
+      logTitle: 'Check log', logHint: 'Every check and every approval is appended to a linked hash chain; an edit to any line shows.',
+      logShow: 'Show log', logExport: 'Export log',
+      safeTitle: 'What you need to know about Pi (from the official Safety Center)',
+      limitTitle: 'Limits (plainly)',
+      limits: 'The check is local rules over the text and the link, not an AI model and not a cloud service. It catches the documented patterns and the hostnames published as scams, and it cannot promise to catch something new. The final call is yours: the passphrase belongs nowhere except wallet.pinet.com inside the Pi Browser. The log lives in this browser on this device: tamper evidence, not protection.',
+      footer: 'HORUS - a free checker for Pi Pioneers. No ads, no tracking, no payment requests.',
+      approveTitle: 'Confirm before continuing', approveYes: 'I approve', approveNo: 'Cancel',
+      vDanger: 'Danger - do not open, do not send anything', vSuspicious: 'Suspicious - check before acting',
+      vSafe: 'No known signals', vEmpty: 'Nothing to check',
+      score: 'Risk score', reasons: 'Reasons', links: 'Links in the message',
+      official: 'official link', unknownLink: 'not a Pi site', riskyLink: 'risky link',
+      copy: 'Copy report', share: 'Share report', openAnyway: 'Open the link anyway',
+      approveBody: 'This step leaves the page. Review exactly what will happen:',
+      chainOk: 'chain verified', chainBad: 'chain broken', chainLen: 'records',
+      emptyLog: 'No records yet.', noLinks: 'No links.', copied: 'Copied.',
+      copyBlocked: 'The browser blocked copying. Select the text and copy it by hand.',
+      pasteBlocked: 'The browser did not allow pasting. Type or paste into the box.',
+      limitTitle2: '', exported: 'Exported'
+    }
+  };
+
+  var REASON_TEXT = {
+    ar: {
+      passphrase_request: 'النص بيطلب العبارة السرية أو كلمات الاسترداد. مفيش سبب مشروع لده.',
+      credential_request: 'النص بيطلب كلمة مرور أو رمز تحقق.',
+      wallet_validation_scam: '«تحقق من محفظتك / فعّلها» خطوة مش موجودة في باي.',
+      kyc_lure: 'بيطلب التحقق من الهوية من رابط مش رسمي.',
+      airdrop_claim: 'بيتكلم عن إيردروب أو مكافأة مجانية. مفيش إيردروب لباي.',
+      impersonation: 'بيدّعي إنه من فريق باي أو الدعم الرسمي.',
+      urgency_threat: 'بيستعجلك أو بيهددك بالحرق أو الإغلاق.',
+      exchange_payout: 'بيع أو شراء باي أو تحويله لكاش من غير منصة معروفة.',
+      send_pi_request: 'بيطلب منك تبعت باي أو تدفع رسوم تفعيل.',
+      price_claim: 'بيتكلم عن سعر GCV أو 314,159 دولار. ده مش سعر رسمي.',
+      price_talk: 'وعود أرباح أو مضاعفة الباي.',
+      dm_lure: 'بيحوّلك لمحادثة خاصة أو جروب.',
+      app_install: 'بيطلب تثبيت تطبيق أو ملف APK.',
+      migration_lure: 'بيستغل الترحيل للشبكة الرئيسية عشان تتحرك بسرعة.',
+      published_scam_host: 'الموقع ده منشور في قوائم مواقع النصب على باي.',
+      published_scam_email: 'الإيميل ده منشور كعنوان نصب على باي.',
+      lookalike_official_domain: 'الدومين بيشبه دومين باي الرسمي لكنه مش هو.',
+      unofficial_pi_domain: 'دومين فيه اسم باي لكنه مش تابع لشبكة باي.',
+      official_name_as_subdomain: 'بيستخدم اسم باي الرسمي جوه دومين تاني.',
+      punycode_host: 'الدومين متشفر بحروف شبيهة عشان يبان زي الأصلي.',
+      non_ascii_host: 'الدومين فيه حروف مش لاتينية، غالبًا لخداعك.',
+      userinfo_trick: 'الرابط فيه خدعة @ بتخلي الشكل يبان غير الحقيقة.',
+      ip_host: 'الرابط بيشاور على عنوان IP مش على موقع معروف.',
+      shortened_link: 'رابط مختصر بيخبي الوجهة الحقيقية.',
+      risky_tld: 'امتداد الدومين مستخدم كتير في النصب.',
+      no_https: 'الرابط مش مؤمّن (http).',
+      installer_download: 'الرابط بينزّل ملف تثبيت.',
+      unparsable_link: 'رابط مش مفهوم.',
+      airdrop_with_link: 'إيردروب + رابط = الطريقة الأشهر لسرقة العبارة السرية.',
+      urgency_with_risky_link: 'استعجال + رابط مش موثوق.',
+      impersonation_with_link: 'ادعاء رسمي + رابط مش رسمي.',
+      kyc_with_risky_link: 'تحقق هوية + رابط مش رسمي.',
+      migration_with_risky_link: 'ترحيل + رابط مش رسمي.',
+      passphrase_with_link: 'طلب العبارة السرية + رابط.',
+      wallet_address_with_transfer_ask: 'عنوان محفظة في رسالة بتطلب تحويل.'
+    },
+    en: {
+      passphrase_request: 'The text asks for a passphrase or recovery words. Nothing legitimate does that.',
+      credential_request: 'The text asks for a password or a verification code.',
+      wallet_validation_scam: '"Validate / activate your wallet" is not a real Pi step.',
+      kyc_lure: 'It asks for identity verification through a link that is not official.',
+      airdrop_claim: 'It offers an airdrop or free reward. Pi has no airdrop.',
+      impersonation: 'It claims to be the Pi team or official support.',
+      urgency_threat: 'It rushes you with a burn or a closure threat.',
+      exchange_payout: 'Buying, selling or cashing out Pi outside a known venue.',
+      send_pi_request: 'It asks you to send Pi or pay an activation fee.',
+      price_claim: 'It quotes GCV or $314,159. That is not an official price.',
+      price_talk: 'Promises of profit or doubling your Pi.',
+      dm_lure: 'It moves you to a private chat or a group.',
+      app_install: 'It asks you to install an app or an APK file.',
+      migration_lure: 'It uses the Mainnet migration to make you act fast.',
+      published_scam_host: 'This hostname is on the published list of Pi scam sites.',
+      published_scam_email: 'This address is published as a Pi scam contact.',
+      lookalike_official_domain: 'The domain imitates an official Pi domain without being it.',
+      unofficial_pi_domain: 'The domain carries a Pi name but is not Pi.',
+      official_name_as_subdomain: 'It puts an official Pi name inside another domain.',
+      punycode_host: 'The domain is encoded with look-alike characters.',
+      non_ascii_host: 'The domain uses non-Latin characters, usually to deceive.',
+      userinfo_trick: 'The link hides its real host behind an @.',
+      ip_host: 'The link points at a raw IP address, not a named site.',
+      shortened_link: 'A short link hides the real destination.',
+      risky_tld: 'This domain ending is common in scams.',
+      no_https: 'The link is not secured (http).',
+      installer_download: 'The link downloads an installer.',
+      unparsable_link: 'Unreadable link.',
+      airdrop_with_link: 'Airdrop plus a link is the most common passphrase theft.',
+      urgency_with_risky_link: 'Urgency plus an unverified link.',
+      impersonation_with_link: 'An official claim plus an unofficial link.',
+      kyc_with_risky_link: 'KYC plus an unofficial link.',
+      migration_with_risky_link: 'Migration plus an unofficial link.',
+      passphrase_with_link: 'A passphrase request plus a link.',
+      wallet_address_with_transfer_ask: 'A wallet address in a message asking for a transfer.'
+    }
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function t(key) { return (T[lang] && T[lang][key]) || key; }
+
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    $('langBtn').textContent = lang === 'ar' ? 'EN' : 'ع';
+    var nodes = document.querySelectorAll('[data-t]');
+    for (var i = 0; i < nodes.length; i++) {
+      var key = nodes[i].getAttribute('data-t');
+      if (T[lang][key]) {
+        if (nodes[i].tagName === 'TEXTAREA') nodes[i].setAttribute('placeholder', T[lang][key]);
+        else nodes[i].textContent = T[lang][key];
+      }
+    }
+    if (lastResult) render(lastResult);
+    refreshChain();
+  }
+
+  var lastResult = null;
+
+  function verdictLabel(v) {
+    if (v === 'danger') return t('vDanger');
+    if (v === 'suspicious') return t('vSuspicious');
+    if (v === 'safe') return t('vSafe');
+    return t('vEmpty');
+  }
+
+  function render(r) {
+    var box = $('result');
+    box.className = 'card ' + r.verdict;
+    box.classList.remove('hidden');
+    var pct = Math.min(100, Math.round(r.score / 2));
+    var html = '<div class="verdict"><span class="dot"></span><span>' + verdictLabel(r.verdict) + '</span></div>';
+    html += '<div class="score"><i style="width:' + pct + '%"></i></div>';
+    html += '<div class="muted">' + t('score') + ': ' + r.score + '</div>';
+
+    var shown = r.reasons.filter(function (x) { return x.weight > 0; });
+    if (shown.length) {
+      html += '<h3 style="font-size:14px;margin:12px 0 0">' + t('reasons') + '</h3><ul class="reasons">';
+      shown.forEach(function (x) {
+        var label = (REASON_TEXT[lang][x.code] || x.code);
+        html += '<li>' + label + ' <span class="code">' + x.code + (x.detail ? ' · ' + String(x.detail).slice(0, 40) : '') + '</span></li>';
+      });
+      html += '</ul>';
+    }
+
+    if (r.links.length) {
+      html += '<h3 style="font-size:14px;margin:14px 0 0">' + t('links') + '</h3>';
+      r.links.forEach(function (l, i) {
+        var cls = l.official ? 'ok' : (l.flags.length ? 'bad' : 'meh');
+        var label = l.official ? t('official') : (l.flags.length ? t('riskyLink') : t('unknownLink'));
+        html += '<div class="link"><b>' + label + ' · <span class="mono">' + l.host + '</span></b>' +
+          '<div class="mono" style="opacity:.8">' + escapeHtml(l.url.slice(0, 160)) + '</div></div>';
+      });
+      if (r.verdict !== 'safe') {
+        html += '<div class="row"><button class="ghost" id="openAnyway" data-i="' + 0 + '">' + t('openAnyway') + '</button></div>';
+      }
+    }
+
+    html += '<div class="row"><button class="ghost" id="copyBtn">' + t('copy') + '</button>' +
+      '<button class="ghost" id="shareBtn">' + t('share') + '</button></div>';
+    box.innerHTML = html;
+
+    var oa = $('openAnyway');
+    if (oa) oa.onclick = function () { askApprove('open_link', r.links[0] ? r.links[0].url : '', function () { window.open(r.links[0].url, '_blank', 'noopener'); }); };
+    $('copyBtn').onclick = function () { askApprove('copy_report', reportText(r), function () { copyText(reportText(r)); }); };
+    $('shareBtn').onclick = function () { askApprove('share_report', reportText(r), function () { shareText(reportText(r)); }); };
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function reportText(r) {
+    var lines = ['HORUS Pi check: ' + verdictLabel(r.verdict) + ' (' + r.score + ')'];
+    r.reasons.filter(function (x) { return x.weight > 0; }).forEach(function (x) {
+      lines.push('- ' + (REASON_TEXT[lang][x.code] || x.code));
+    });
+    if (r.links.length) lines.push('links: ' + r.links.map(function (l) { return l.host; }).join(', '));
+    return lines.join('\n');
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(function () { fallbackCopy(text); });
+    } else fallbackCopy(text);
+  }
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+    } catch (e) { alert(t('copyBlocked')); }
+  }
+  function shareText(text) {
+    if (navigator.share) navigator.share({ text: text }).catch(function () {});
+    else copyText(text);
+  }
+
+  var pending = null;
+  function askApprove(action, detail, run) {
+    pending = { action: action, detail: detail, run: run };
+    $('mBody').innerHTML = '<p class="kv">' + t('approveBody') + '</p>' +
+      '<p class="kv"><span>' + action + '</span></p>' +
+      '<div class="link mono">' + escapeHtml(String(detail).slice(0, 300)) + '</div>';
+    $('modal').classList.add('on');
+  }
+  $('mYes').onclick = function () {
+    $('modal').classList.remove('on');
+    if (!pending) return;
+    H.approve(pending.action, pending.detail);
+    var run = pending.run; pending = null;
+    refreshChain();
+    if (run) run();
+  };
+  $('mNo').onclick = function () {
+    $('modal').classList.remove('on');
+    if (pending) H.refuse(pending.action, pending.detail);
+    pending = null;
+    refreshChain();
+  };
+
+  function refreshChain() {
+    var c = H.chain();
+    var badge = $('chainBadge');
+    badge.textContent = (c.ok ? t('chainOk') : t('chainBad')) + ' · ' + c.length + ' ' + t('chainLen');
+    badge.style.color = c.ok ? 'var(--ok)' : 'var(--danger)';
+    if (!$('logBox').classList.contains('hidden')) showLog();
+  }
+
+  function showLog() {
+    var evs = H.events().slice(-50).reverse();
+    var box = $('logBox');
+    if (!evs.length) { box.innerHTML = '<p class="muted">' + t('emptyLog') + '</p>'; return; }
+    var html = '<table><thead><tr><th>#</th><th>' + (lang === 'ar' ? 'النوع' : 'type') + '</th><th>' +
+      (lang === 'ar' ? 'التفاصيل' : 'detail') + '</th><th>hash</th></tr></thead><tbody>';
+    evs.forEach(function (e) {
+      var d = e.data || {};
+      var detail = d.verdict ? (d.verdict + ' ' + d.score + ' · ' + (d.reasons || []).join(','))
+        : (d.action ? d.action + ' · ' + String(d.detail || '').slice(0, 40) : '');
+      html += '<tr><td>' + e.seq + '</td><td>' + e.type + '</td><td>' + escapeHtml(detail) +
+        '</td><td class="mono">' + String(e.hash || '').slice(0, 10) + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    box.innerHTML = html;
+  }
+
+  $('langBtn').onclick = function () {
+    lang = lang === 'ar' ? 'en' : 'ar';
+    try { window.localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    applyLang();
+  };
+  $('checkBtn').onclick = function () {
+    var text = $('input').value.trim();
+    if (!text) { $('input').focus(); return; }
+    lastResult = H.analyze(text);
+    render(lastResult);
+    refreshChain();
+  };
+  $('pasteBtn').onclick = function () {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(function (v) { $('input').value = v; }).catch(function () { alert(t('pasteBlocked')); });
+    } else alert(t('pasteBlocked'));
+  };
+  $('clearBtn').onclick = function () { $('input').value = ''; $('result').classList.add('hidden'); lastResult = null; };
+  $('logBtn').onclick = function () {
+    var box = $('logBox');
+    box.classList.toggle('hidden');
+    if (!box.classList.contains('hidden')) showLog();
+  };
+  $('exportBtn').onclick = function () {
+    askApprove('export_log', 'JSON', function () {
+      var payload = JSON.stringify({ exportedAt: new Date().toISOString(), chain: H.chain(), events: H.events() }, null, 1);
+      var blob = new Blob([payload], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'horus-pi-log-' + Date.now() + '.json';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    });
+  };
+
+  applyLang();
+  refreshChain();
+})();
+</script>
+</body>
+</html>

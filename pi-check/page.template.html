@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>حورس — فحص الاحتيال على باي | HORUS Pi Scam Check</title>
+<meta name="description" content="افحص أي رابط أو رسالة تخص باي قبل ما تفتحها. الفحص بيتم على جهازك، من غير إنترنت ومن غير ما بياناتك تطلع منه.">
+<meta name="theme-color" content="#0d1117">
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#131a23; --panel2:#18212c; --line:#243040;
+    --text:#e8eef6; --muted:#93a3b8; --danger:#ff5d5d; --warn:#ffb454; --ok:#3ddc97; --accent:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic",sans-serif;
+    line-height:1.6;-webkit-text-size-adjust:100%}
+  body{padding:16px 14px 40px;max-width:720px;margin:0 auto}
+  header{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+  .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#a78bfa,#3ddc97);
+    display:flex;align-items:center;justify-content:center;font-weight:800;color:#0b0f14;font-size:15px}
+  h1{font-size:18px;margin:0;font-weight:700}
+  .sub{color:var(--muted);font-size:12.5px;margin:0 0 14px}
+  .lang{position:absolute;top:14px;inset-inline-end:14px}
+  button{font:inherit;cursor:pointer;border-radius:12px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--text);padding:11px 14px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#12121a;font-weight:700}
+  button.ghost{background:transparent}
+  button:disabled{opacity:.5}
+  textarea{width:100%;min-height:120px;background:var(--panel);color:var(--text);border:1px solid var(--line);
+    border-radius:14px;padding:12px;font:inherit;resize:vertical}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:14px}
+  .verdict{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px}
+  .dot{width:12px;height:12px;border-radius:50%;flex:0 0 auto}
+  .danger .dot{background:var(--danger)} .suspicious .dot{background:var(--warn)}
+  .safe .dot{background:var(--ok)} .empty .dot{background:var(--muted)}
+  .score{height:6px;background:#0b0f14;border-radius:6px;overflow:hidden;margin:10px 0 4px}
+  .score i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+  ul.reasons{margin:8px 0 0;padding-inline-start:18px}
+  ul.reasons li{margin-bottom:6px;font-size:14px}
+  .code{color:var(--muted);font-size:11.5px;font-family:ui-monospace,monospace}
+  .link{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px;font-size:13px;word-break:break-all}
+  .link b{display:block;font-size:12px;margin-bottom:2px}
+  .muted{color:var(--muted);font-size:13px}
+  .badge{font-size:11px;border:1px solid var(--line);border-radius:999px;padding:2px 8px;color:var(--muted)}
+  .modal{position:fixed;inset:0;background:rgba(4,7,11,.78);display:none;align-items:flex-end;z-index:50}
+  .modal.on{display:flex}
+  .sheet{background:var(--panel);border:1px solid var(--line);border-radius:18px 18px 0 0;
+    padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:720px;margin:0 auto}
+  .sheet h2{margin:0 0 8px;font-size:16px}
+  .kv{font-size:13.5px;margin:6px 0}
+  .kv span{color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+  .mono{font-family:ui-monospace,monospace;font-size:11.5px}
+  details summary{cursor:pointer;color:var(--muted);font-size:13px;margin-top:10px}
+  .hidden{display:none}
+  footer{color:var(--muted);font-size:12px;margin-top:22px;line-height:1.7}
+</style>
+</head>
+<body>
+<button class="lang ghost" id="langBtn">EN</button>
+<header>
+  <div class="logo">ح</div>
+  <div>
+    <h1 data-t="title">حورس — فحص الاحتيال على باي</h1>
+    <p class="sub" data-t="sub">الصق رابط أو رسالة، واعرف قبل ما تفتحها. الفحص على جهازك، من غير إنترنت.</p>
+  </div>
+</header>
+
+<div class="card">
+  <textarea id="input" data-t="placeholder" placeholder="الصق هنا الرسالة أو الرابط اللي وصلك..."></textarea>
+  <div class="row">
+    <button class="primary" id="checkBtn" data-t="check">افحص</button>
+    <button id="pasteBtn" data-t="paste">الصق من الحافظة</button>
+    <button class="ghost" id="clearBtn" data-t="clear">مسح</button>
+  </div>
+</div>
+
+<div id="result" class="hidden"></div>
+
+<div class="card">
+  <div class="row" style="margin:0;justify-content:space-between;align-items:center">
+    <strong data-t="logTitle">سجل الفحص</strong>
+    <span class="badge" id="chainBadge">—</span>
+  </div>
+  <p class="muted" data-t="logHint" style="margin:6px 0 0">كل فحص وكل موافقة بتتسجل في سلسلة تجزئة مربوطة، تعديل أي سطر فيها بيبان.</p>
+  <div class="row">
+    <button class="ghost" id="logBtn" data-t="logShow">اعرض السجل</button>
+    <button class="ghost" id="exportBtn" data-t="logExport">تصدير السجل</button>
+  </div>
+  <div id="logBox" class="hidden" style="margin-top:10px;overflow-x:auto"></div>
+</div>
+
+<details class="card">
+  <summary data-t="safeTitle">إيه اللي لازم تعرفه عن باي (من صفحة السلامة الرسمية)</summary>
+  <ul class="reasons" data-t="safeList">
+    <li>العبارة السرية بتتكتب في مكان واحد بس: wallet.pinet.com جوه متصفح باي.</li>
+    <li>فريق باي مش بيطلب العبارة السرية ولا كلمة المرور ولا رمز التحقق، ومش بيتصل بحد.</li>
+    <li>مفيش إيردروب لباي، وأي حد بيقول استلم إيردروب بيطلب منك محفظتك.</li>
+    <li>المواقع الرسمية: wallet.pinet.com، kyc.pinet.com، chat.pinet.com، minepi.com، develop.pinet.com.</li>
+    <li>باي مجاني في التعدين، فأي حد بيطلب فلوس أو باي عشان «يفعّل» أو «يرحّل» محفظتك مش تابع لباي.</li>
+  </ul>
+  <p class="muted" style="margin-top:8px">المصادر: minepi.com/safety و minepi.com/blog/pi-wallet-safety و minepi.com/safety-notice-02-21-2025.</p>
+</details>
+
+<details class="card">
+  <summary data-t="limitTitle">حدود الأداة (بصراحة)</summary>
+  <p class="muted" data-t="limits">
+    الفحص قواعد محلية على النص والرابط، مش ذكاء اصطناعي ومش خدمة سحابية. بيمسك الأنماط المعروفة والمواقع اللي اتوثقت في قوائم النصب، ومش بيضمن إنه يمسك كل حاجة جديدة. القرار النهائي ليك: العبارة السرية متتكتبش في أي مكان غير wallet.pinet.com جوه متصفح باي. السجل محفوظ على جهازك في المتصفح، وده دليل عبث مش حماية.
+  </p>
+</details>
+
+<footer>
+  <div data-t="footer">حورس — أداة فحص مجانية لرواد باي. مفيش إعلانات، مفيش تتبع، مفيش طلبات دفع.</div>
+</footer>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <h2 id="mTitle" data-t="approveTitle">تأكيد</h2>
+    <div id="mBody"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="mYes" data-t="approveYes">أوافق</button>
+      <button id="mNo" data-t="approveNo">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!--BUNDLE-->
+<script>
+(function () {
+  'use strict';
+  var H = window.HorusPi;
+  var LANG_KEY = 'horus-pi-lang';
+  var lang = 'ar';
+  try { lang = window.localStorage.getItem(LANG_KEY) || 'ar'; } catch (e) { lang = 'ar'; }
+
+  var T = {
+    ar: {
+      title: 'حورس — فحص الاحتيال على باي',
+      sub: 'الصق رابط أو رسالة، واعرف قبل ما تفتحها. الفحص على جهازك، من غير إنترنت.',
+      placeholder: 'الصق هنا الرسالة أو الرابط اللي وصلك...',
+      check: 'افحص', paste: 'الصق من الحافظة', clear: 'مسح',
+      logTitle: 'سجل الفحص', logHint: 'كل فحص وكل موافقة بتتسجل في سلسلة تجزئة مربوطة، تعديل أي سطر فيها بيبان.',
+      logShow: 'اعرض السجل', logExport: 'تصدير السجل',
+      safeTitle: 'إيه اللي لازم تعرفه عن باي (من صفحة السلامة الرسمية)',
+      limitTitle: 'حدود الأداة (بصراحة)',
+      limits: 'الفحص قواعد محلية على النص والرابط، مش ذكاء اصطناعي ومش خدمة سحابية. بيمسك الأنماط المعروفة والمواقع اللي اتوثقت في قوائم النصب، ومش بيضمن إنه يمسك كل حاجة جديدة. القرار النهائي ليك: العبارة السرية متتكتبش في أي مكان غير wallet.pinet.com جوه متصفح باي. السجل محفوظ على جهازك في المتصفح، وده دليل عبث مش حماية.',
+      footer: 'حورس — أداة فحص مجانية لرواد باي. مفيش إعلانات، مفيش تتبع، مفيش طلبات دفع.',
+      approveTitle: 'تأكيد قبل ما تكمل', approveYes: 'أوافق', approveNo: 'إلغاء',
+      vDanger: 'خطر — متفتحش ومتبعتش حاجة', vSuspicious: 'مشبوه — راجع قبل أي خطوة',
+      vSafe: 'مفيش علامات معروفة', vEmpty: 'مفيش حاجة للفحص',
+      score: 'درجة الخطر', reasons: 'الأسباب', links: 'الروابط في الرسالة',
+      official: 'رابط رسمي', unknownLink: 'رابط مش تابع لباي', riskyLink: 'رابط خطر',
+      copy: 'انسخ التقرير', share: 'شارك التقرير', openAnyway: 'افتح الرابط رغم التحذير',
+      approveBody: 'الخطوة دي بتطلع من الصفحة. راجع اللي هيتعمل بالظبط:',
+      chainOk: 'السلسلة سليمة', chainBad: 'السلسلة مكسورة', chainLen: 'عدد السجلات',
+      emptyLog: 'مفيش سجلات لسه.', noLinks: 'مفيش روابط.', copied: 'اتنسخ.',
+      copyBlocked: 'المتصفح منع النسخ. حدد النص وانسخه يدوي.',
+      pasteBlocked: 'المتصفح مش سامح باللصق. الصق يدوي في الخانة.',
+      limitTitle2: '', exported: 'اتصدّر'
+    },
+    en: {
+      title: 'HORUS — Pi scam check',
+      sub: 'Paste a link or a message and see before you open it. Runs on your device, no network.',
+      placeholder: 'Paste the message or link you received...',
+      check: 'Check', paste: 'Paste', clear: 'Clear',
+      logTitle: 'Check log', logHint: 'Every check and every approval is appended to a linked hash chain; an edit to any line shows.',
+      logShow: 'Show log', logExport: 'Export log',
+      safeTitle: 'What you need to know about Pi (from the official Safety Center)',
+      limitTitle: 'Limits (plainly)',
+      limits: 'The check is local rules over the text and the link, not an AI model and not a cloud service. It catches the documented patterns and the hostnames published as scams, and it cannot promise to catch something new. The final call is yours: the passphrase belongs nowhere except wallet.pinet.com inside the Pi Browser. The log lives in this browser on this device: tamper evidence, not protection.',
+      footer: 'HORUS - a free checker for Pi Pioneers. No ads, no tracking, no payment requests.',
+      approveTitle: 'Confirm before continuing', approveYes: 'I approve', approveNo: 'Cancel',
+      vDanger: 'Danger - do not open, do not send anything', vSuspicious: 'Suspicious - check before acting',
+      vSafe: 'No known signals', vEmpty: 'Nothing to check',
+      score: 'Risk score', reasons: 'Reasons', links: 'Links in the message',
+      official: 'official link', unknownLink: 'not a Pi site', riskyLink: 'risky link',
+      copy: 'Copy report', share: 'Share report', openAnyway: 'Open the link anyway',
+      approveBody: 'This step leaves the page. Review exactly what will happen:',
+      chainOk: 'chain verified', chainBad: 'chain broken', chainLen: 'records',
+      emptyLog: 'No records yet.', noLinks: 'No links.', copied: 'Copied.',
+      copyBlocked: 'The browser blocked copying. Select the text and copy it by hand.',
+      pasteBlocked: 'The browser did not allow pasting. Type or paste into the box.',
+      limitTitle2: '', exported: 'Exported'
+    }
+  };
+
+  var REASON_TEXT = {
+    ar: {
+      passphrase_request: 'النص بيطلب العبارة السرية أو كلمات الاسترداد. مفيش سبب مشروع لده.',
+      credential_request: 'النص بيطلب كلمة مرور أو رمز تحقق.',
+      wallet_validation_scam: '«تحقق من محفظتك / فعّلها» خطوة مش موجودة في باي.',
+      kyc_lure: 'بيطلب التحقق من الهوية من رابط مش رسمي.',
+      airdrop_claim: 'بيتكلم عن إيردروب أو مكافأة مجانية. مفيش إيردروب لباي.',
+      impersonation: 'بيدّعي إنه من فريق باي أو الدعم الرسمي.',
+      urgency_threat: 'بيستعجلك أو بيهددك بالحرق أو الإغلاق.',
+      exchange_payout: 'بيع أو شراء باي أو تحويله لكاش من غير منصة معروفة.',
+      send_pi_request: 'بيطلب منك تبعت باي أو تدفع رسوم تفعيل.',
+      price_claim: 'بيتكلم عن سعر GCV أو 314,159 دولار. ده مش سعر رسمي.',
+      price_talk: 'وعود أرباح أو مضاعفة الباي.',
+      dm_lure: 'بيحوّلك لمحادثة خاصة أو جروب.',
+      app_install: 'بيطلب تثبيت تطبيق أو ملف APK.',
+      migration_lure: 'بيستغل الترحيل للشبكة الرئيسية عشان تتحرك بسرعة.',
+      published_scam_host: 'الموقع ده منشور في قوائم مواقع النصب على باي.',
+      published_scam_email: 'الإيميل ده منشور كعنوان نصب على باي.',
+      lookalike_official_domain: 'الدومين بيشبه دومين باي الرسمي لكنه مش هو.',
+      unofficial_pi_domain: 'دومين فيه اسم باي لكنه مش تابع لشبكة باي.',
+      official_name_as_subdomain: 'بيستخدم اسم باي الرسمي جوه دومين تاني.',
+      punycode_host: 'الدومين متشفر بحروف شبيهة عشان يبان زي الأصلي.',
+      non_ascii_host: 'الدومين فيه حروف مش لاتينية، غالبًا لخداعك.',
+      userinfo_trick: 'الرابط فيه خدعة @ بتخلي الشكل يبان غير الحقيقة.',
+      ip_host: 'الرابط بيشاور على عنوان IP مش على موقع معروف.',
+      shortened_link: 'رابط مختصر بيخبي الوجهة الحقيقية.',
+      risky_tld: 'امتداد الدومين مستخدم كتير في النصب.',
+      no_https: 'الرابط مش مؤمّن (http).',
+      installer_download: 'الرابط بينزّل ملف تثبيت.',
+      unparsable_link: 'رابط مش مفهوم.',
+      airdrop_with_link: 'إيردروب + رابط = الطريقة الأشهر لسرقة العبارة السرية.',
+      urgency_with_risky_link: 'استعجال + رابط مش موثوق.',
+      impersonation_with_link: 'ادعاء رسمي + رابط مش رسمي.',
+      kyc_with_risky_link: 'تحقق هوية + رابط مش رسمي.',
+      migration_with_risky_link: 'ترحيل + رابط مش رسمي.',
+      passphrase_with_link: 'طلب العبارة السرية + رابط.',
+      wallet_address_with_transfer_ask: 'عنوان محفظة في رسالة بتطلب تحويل.'
+    },
+    en: {
+      passphrase_request: 'The text asks for a passphrase or recovery words. Nothing legitimate does that.',
+      credential_request: 'The text asks for a password or a verification code.',
+      wallet_validation_scam: '"Validate / activate your wallet" is not a real Pi step.',
+      kyc_lure: 'It asks for identity verification through a link that is not official.',
+      airdrop_claim: 'It offers an airdrop or free reward. Pi has no airdrop.',
+      impersonation: 'It claims to be the Pi team or official support.',
+      urgency_threat: 'It rushes you with a burn or a closure threat.',
+      exchange_payout: 'Buying, selling or cashing out Pi outside a known venue.',
+      send_pi_request: 'It asks you to send Pi or pay an activation fee.',
+      price_claim: 'It quotes GCV or $314,159. That is not an official price.',
+      price_talk: 'Promises of profit or doubling your Pi.',
+      dm_lure: 'It moves you to a private chat or a group.',
+      app_install: 'It asks you to install an app or an APK file.',
+      migration_lure: 'It uses the Mainnet migration to make you act fast.',
+      published_scam_host: 'This hostname is on the published list of Pi scam sites.',
+      published_scam_email: 'This address is published as a Pi scam contact.',
+      lookalike_official_domain: 'The domain imitates an official Pi domain without being it.',
+      unofficial_pi_domain: 'The domain carries a Pi name but is not Pi.',
+      official_name_as_subdomain: 'It puts an official Pi name inside another domain.',
+      punycode_host: 'The domain is encoded with look-alike characters.',
+      non_ascii_host: 'The domain uses non-Latin characters, usually to deceive.',
+      userinfo_trick: 'The link hides its real host behind an @.',
+      ip_host: 'The link points at a raw IP address, not a named site.',
+      shortened_link: 'A short link hides the real destination.',
+      risky_tld: 'This domain ending is common in scams.',
+      no_https: 'The link is not secured (http).',
+      installer_download: 'The link downloads an installer.',
+      unparsable_link: 'Unreadable link.',
+      airdrop_with_link: 'Airdrop plus a link is the most common passphrase theft.',
+      urgency_with_risky_link: 'Urgency plus an unverified link.',
+      impersonation_with_link: 'An official claim plus an unofficial link.',
+      kyc_with_risky_link: 'KYC plus an unofficial link.',
+      migration_with_risky_link: 'Migration plus an unofficial link.',
+      passphrase_with_link: 'A passphrase request plus a link.',
+      wallet_address_with_transfer_ask: 'A wallet address in a message asking for a transfer.'
+    }
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function t(key) { return (T[lang] && T[lang][key]) || key; }
+
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    $('langBtn').textContent = lang === 'ar' ? 'EN' : 'ع';
+    var nodes = document.querySelectorAll('[data-t]');
+    for (var i = 0; i < nodes.length; i++) {
+      var key = nodes[i].getAttribute('data-t');
+      if (T[lang][key]) {
+        if (nodes[i].tagName === 'TEXTAREA') nodes[i].setAttribute('placeholder', T[lang][key]);
+        else nodes[i].textContent = T[lang][key];
+      }
+    }
+    if (lastResult) render(lastResult);
+    refreshChain();
+  }
+
+  var lastResult = null;
+
+  function verdictLabel(v) {
+    if (v === 'danger') return t('vDanger');
+    if (v === 'suspicious') return t('vSuspicious');
+    if (v === 'safe') return t('vSafe');
+    return t('vEmpty');
+  }
+
+  function render(r) {
+    var box = $('result');
+    box.className = 'card ' + r.verdict;
+    box.classList.remove('hidden');
+    var pct = Math.min(100, Math.round(r.score / 2));
+    var html = '<div class="verdict"><span class="dot"></span><span>' + verdictLabel(r.verdict) + '</span></div>';
+    html += '<div class="score"><i style="width:' + pct + '%"></i></div>';
+    html += '<div class="muted">' + t('score') + ': ' + r.score + '</div>';
+
+    var shown = r.reasons.filter(function (x) { return x.weight > 0; });
+    if (shown.length) {
+      html += '<h3 style="font-size:14px;margin:12px 0 0">' + t('reasons') + '</h3><ul class="reasons">';
+      shown.forEach(function (x) {
+        var label = (REASON_TEXT[lang][x.code] || x.code);
+        html += '<li>' + label + ' <span class="code">' + x.code + (x.detail ? ' · ' + String(x.detail).slice(0, 40) : '') + '</span></li>';
+      });
+      html += '</ul>';
+    }
+
+    if (r.links.length) {
+      html += '<h3 style="font-size:14px;margin:14px 0 0">' + t('links') + '</h3>';
+      r.links.forEach(function (l, i) {
+        var cls = l.official ? 'ok' : (l.flags.length ? 'bad' : 'meh');
+        var label = l.official ? t('official') : (l.flags.length ? t('riskyLink') : t('unknownLink'));
+        html += '<div class="link"><b>' + label + ' · <span class="mono">' + l.host + '</span></b>' +
+          '<div class="mono" style="opacity:.8">' + escapeHtml(l.url.slice(0, 160)) + '</div></div>';
+      });
+      if (r.verdict !== 'safe') {
+        html += '<div class="row"><button class="ghost" id="openAnyway" data-i="' + 0 + '">' + t('openAnyway') + '</button></div>';
+      }
+    }
+
+    html += '<div class="row"><button class="ghost" id="copyBtn">' + t('copy') + '</button>' +
+      '<button class="ghost" id="shareBtn">' + t('share') + '</button></div>';
+    box.innerHTML = html;
+
+    var oa = $('openAnyway');
+    if (oa) oa.onclick = function () { askApprove('open_link', r.links[0] ? r.links[0].url : '', function () { window.open(r.links[0].url, '_blank', 'noopener'); }); };
+    $('copyBtn').onclick = function () { askApprove('copy_report', reportText(r), function () { copyText(reportText(r)); }); };
+    $('shareBtn').onclick = function () { askApprove('share_report', reportText(r), function () { shareText(reportText(r)); }); };
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  function reportText(r) {
+    var lines = ['HORUS Pi check: ' + verdictLabel(r.verdict) + ' (' + r.score + ')'];
+    r.reasons.filter(function (x) { return x.weight > 0; }).forEach(function (x) {
+      lines.push('- ' + (REASON_TEXT[lang][x.code] || x.code));
+    });
+    if (r.links.length) lines.push('links: ' + r.links.map(function (l) { return l.host; }).join(', '));
+    return lines.join('\n');
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(function () { fallbackCopy(text); });
+    } else fallbackCopy(text);
+  }
+  function fallbackCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+    } catch (e) { alert(t('copyBlocked')); }
+  }
+  function shareText(text) {
+    if (navigator.share) navigator.share({ text: text }).catch(function () {});
+    else copyText(text);
+  }
+
+  var pending = null;
+  function askApprove(action, detail, run) {
+    pending = { action: action, detail: detail, run: run };
+    $('mBody').innerHTML = '<p class="kv">' + t('approveBody') + '</p>' +
+      '<p class="kv"><span>' + action + '</span></p>' +
+      '<div class="link mono">' + escapeHtml(String(detail).slice(0, 300)) + '</div>';
+    $('modal').classList.add('on');
+  }
+  $('mYes').onclick = function () {
+    $('modal').classList.remove('on');
+    if (!pending) return;
+    H.approve(pending.action, pending.detail);
+    var run = pending.run; pending = null;
+    refreshChain();
+    if (run) run();
+  };
+  $('mNo').onclick = function () {
+    $('modal').classList.remove('on');
+    if (pending) H.refuse(pending.action, pending.detail);
+    pending = null;
+    refreshChain();
+  };
+
+  function refreshChain() {
+    var c = H.chain();
+    var badge = $('chainBadge');
+    badge.textContent = (c.ok ? t('chainOk') : t('chainBad')) + ' · ' + c.length + ' ' + t('chainLen');
+    badge.style.color = c.ok ? 'var(--ok)' : 'var(--danger)';
+    if (!$('logBox').classList.contains('hidden')) showLog();
+  }
+
+  function showLog() {
+    var evs = H.events().slice(-50).reverse();
+    var box = $('logBox');
+    if (!evs.length) { box.innerHTML = '<p class="muted">' + t('emptyLog') + '</p>'; return; }
+    var html = '<table><thead><tr><th>#</th><th>' + (lang === 'ar' ? 'النوع' : 'type') + '</th><th>' +
+      (lang === 'ar' ? 'التفاصيل' : 'detail') + '</th><th>hash</th></tr></thead><tbody>';
+    evs.forEach(function (e) {
+      var d = e.data || {};
+      var detail = d.verdict ? (d.verdict + ' ' + d.score + ' · ' + (d.reasons || []).join(','))
+        : (d.action ? d.action + ' · ' + String(d.detail || '').slice(0, 40) : '');
+      html += '<tr><td>' + e.seq + '</td><td>' + e.type + '</td><td>' + escapeHtml(detail) +
+        '</td><td class="mono">' + String(e.hash || '').slice(0, 10) + '</td></tr>';
+    });
+    html += '</tbody></table>';
+    box.innerHTML = html;
+  }
+
+  $('langBtn').onclick = function () {
+    lang = lang === 'ar' ? 'en' : 'ar';
+    try { window.localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    applyLang();
+  };
+  $('checkBtn').onclick = function () {
+    var text = $('input').value.trim();
+    if (!text) { $('input').focus(); return; }
+    lastResult = H.analyze(text);
+    render(lastResult);
+    refreshChain();
+  };
+  $('pasteBtn').onclick = function () {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(function (v) { $('input').value = v; }).catch(function () { alert(t('pasteBlocked')); });
+    } else alert(t('pasteBlocked'));
+  };
+  $('clearBtn').onclick = function () { $('input').value = ''; $('result').classList.add('hidden'); lastResult = null; };
+  $('logBtn').onclick = function () {
+    var box = $('logBox');
+    box.classList.toggle('hidden');
+    if (!box.classList.contains('hidden')) showLog();
+  };
+  $('exportBtn').onclick = function () {
+    askApprove('export_log', 'JSON', function () {
+      var payload = JSON.stringify({ exportedAt: new Date().toISOString(), chain: H.chain(), events: H.events() }, null, 1);
+      var blob = new Blob([payload], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'horus-pi-log-' + Date.now() + '.json';
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    });
+  };
+
+  applyLang();
+  refreshChain();
+})();
+</script>
+</body>
+</html>

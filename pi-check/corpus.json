@@ -1,5 +1,5 @@
 {
- "built": "2026-12-27T20:26:24.950Z",
+ "built": "2026-12-27T20:28:56.227Z",
  "sources": {
   "S1": {
    "url": "https://minepi.com/blog/pi-wallet-safety/",
@@ -3620,6 +3620,24 @@
    "src": "S9",
    "pattern": "benign_source",
    "text": "Scammers pose as trusted figures and post fake steps. Remember: never share your passphrase."
+  },
+  {
+   "id": "d21",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S1",
+   "pattern": "benign_source",
+   "text": "Only enter your passphrase in wallet.pinet.com inside the Pi Browser. Never share it."
+  },
+  {
+   "id": "d22",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S1",
+   "pattern": "benign_source",
+   "text": "Type your passphrase only in the Pi Wallet app. Anything else that asks is a phishing site."
   },
   {
    "id": "e1",
