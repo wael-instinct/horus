@@ -4,9 +4,8 @@ Paste a link or a message you received and get a verdict before you open it. The
 HORUS core's ledger: every check and every approval is appended to the same hash chain the CLI
 writes, and an edit to any line is visible.
 
-- Live page: https://wael-instinct.github.io/pi-check/
+- Live page: https://pi-scam-check.waelspre242.workers.dev/ (Cloudflare, direct upload of the built file)
 - Built file: `docs/pi-check.html` (one file, no network, no build tool at runtime)
-- Source of the published page: `https://github.com/wael-instinct/pi-check` (a copy of the built file)
 
 ## Run it
 
