@@ -1,0 +1,4291 @@
+{
+ "built": "2026-12-27T20:26:24.950Z",
+ "sources": {
+  "S1": {
+   "url": "https://minepi.com/blog/pi-wallet-safety/",
+   "title": "Protect Your Pi Wallet: Critical Safety Reminders (Pi Network, 5 Jun 2025)",
+   "supports": "Only wallet.pinet.com may ever receive a passphrase; no Core Team member asks for passphrases, passwords or verification codes; 2FA mail only from official Pi domains."
+  },
+  "S2": {
+   "url": "https://minepi.com/safety/",
+   "title": "Pi Safety Center: official channels and official URL links (Pi Network)",
+   "supports": "The exact official hostnames used as the allowlist, and the official social accounts and email domains."
+  },
+  "S3": {
+   "url": "https://minepi.com/safety-notice-02-21-2025/",
+   "title": "Safety Notice 02-21-2025 (Pi Network, 21 Feb 2025)",
+   "supports": "Pi never requests Pi or fiat from a Pioneer; Pi is free to mine; promises of monetary rewards or profit are not valid; unlisted businesses cannot hold Mainnet wallets."
+  },
+  "S4": {
+   "url": "https://minepi.com/unaffiliated-unauthorized-activities/",
+   "title": "Beware of local unaffiliated and unauthorized activities (Pi Network)",
+   "supports": "Impersonation of Pi founders and the Pi name for membership fees, pre-sales and local events."
+  },
+  "S5": {
+   "url": "https://pinet.help/en/scam-sites/",
+   "title": "List of scam websites impersonating Pi Network (PiNet.help)",
+   "supports": "38 published scam hostnames, plus scam email addresses and scam social accounts used as real cases."
+  },
+  "S6": {
+   "url": "https://www.bitdefender.com/en-us/blog/hotforsecurity/pi2day-scams-crypto-users-targeted-in-coordinated-facebook-ad-campaign-delivering-malware-and-stealing-wallets",
+   "title": "Pi2Day scams: coordinated Facebook ad campaign (Bitdefender, 27 Jun 2025)",
+   "supports": "140+ ad variants; phishing pages promise 628 Pi tokens or an airdrop in exchange for the 24-word phrase; fake mining apps promise 31.4 Pi bonuses and ship malware."
+  },
+  "S7": {
+   "url": "https://www.bitget.com/wiki/pi-network-phishing",
+   "title": "Pi Network phishing: risks and prevention (Bitget Academy, 13 Aug 2025)",
+   "supports": "Lookalike domains waIlet-pinet.com and pi-wallet-net.org; urgency emails such as \"Your Pi Will Be Burned in 24 Hours\" and \"Account Verification Required\"; a second-migration campaign aimed at 119,000+ eligible users; DEX \"price claim\" pages quoting $314."
+  },
+  "S8": {
+   "url": "https://www.reddit.com/r/PiNetwork/comments/1aro5gd/scammers_abound/",
+   "title": "Scammers abound! (r/PiNetwork, 15 Feb 2024)",
+   "supports": "The \"wallet validation\" script: a buyer offers an absurd price, then says the Core Team requires extra validation, then sends a fake Pi Browser page (picoresmainnet.team) that only has a working Wallet screen asking for the secret phrase."
+  },
+  "S9": {
+   "url": "https://www.reddit.com/r/PiNetwork/comments/1ibks05/heres_how_people_get_scammed_on_telegram/",
+   "title": "Here is how people get scammed on Telegram (r/PiNetwork, 27 Jan 2025)",
+   "supports": "Scammers pose as trusted figures and post fake step-by-step instructions that end at a site asking for the 24-word phrase."
+  },
+  "S10": {
+   "url": "https://www.reddit.com/r/PiNetwork/comments/1jjr7fx/no_place_is_safe_from_scams/",
+   "title": "No place is safe from scams (r/PiNetwork, 25 Mar 2025)",
+   "supports": "Ads placed against Pi official channel lead to a channel that explains how to claim a fake airdrop; there is no Pi airdrop to claim."
+  },
+  "S11": {
+   "url": "https://bsc.news/news/pi-network-wallet-scam-memo-links",
+   "title": "Scammers hit 1,874 Pi wallets in 24 hours (BSCN, 23-24 Dec 2026)",
+   "supports": "Dust payments carry memo links; the memo claims 1 Pi is worth $314,159 (GCV); the sites copy a Pi Wallet unlock screen and ask for the 24-word passphrase; 306,015 payments sent since 26 Oct 2026."
+  },
+  "S12": {
+   "url": "https://cyfar.ca/posts/beware-of-sms-messages-claiming-to-protect-your-pi-coin-accountphishing-sites-are-stealing-walle",
+   "title": "SMS messages claiming to protect your Pi account (cyfar.ca, 30 Sep 2026)",
+   "supports": "Smishing that impersonates \"Pi Network account protection\"; multi-language phishing pages harvest the 24-word phrase."
+  },
+  "S13": {
+   "url": "https://en.cryptonomist.ch/2026/01/16/pi-network-security-alert/",
+   "title": "Pi Network security alert: fake DEX links (Cryptonomist, 16 Jan 2026)",
+   "supports": "Bad actors pose as Pi staff, the Pi Care Team or official support; fake DEX links; passphrase drain within seconds."
+  },
+  "S14": {
+   "url": "https://blog.alyac.co.kr/5794",
+   "title": "Pi reward smishing: phishing and Android malware analysis (AhnLab ASEC, 12 Nov 2026)",
+   "supports": "KakaoTalk \"500 Pi reward\" link to pi-workers.com, a fake wallet that asks for the 24-word seed and re-prompts on a fake error; then KYC data capture and an APK install (Trojan.Android.SmsSpy)."
+  },
+  "S15": {
+   "url": "https://harrydenley.com/you-need-to-stop-trusting-links",
+   "title": "You need to stop trusting links (Harry Denley, 2 Aug 2018)",
+   "supports": "Shortened links used to deliver crypto airdrop phishing: 50+ bit.ly codes, 124,000+ clicks."
+  },
+  "S16": {
+   "url": "https://minepi.com/blog/grace-period-extension-feb-28/",
+   "title": "Grace Period deadline extended to February 28, 2025 (Pi Network, 30 Jan 2025)",
+   "supports": "The real official announcement used as a benign case, including its genuine deadline language and its minepi.com link."
+  },
+  "S17": {
+   "url": "https://www.hokanews.com/2024/06/urgent-warning-pi-network-not-approved.html",
+   "title": "Pi Network not approved for trading on exchanges (Hokanews, 6 Jun 2024)",
+   "supports": "\"Exchange listing\" and \"trade your Pi\" offers are the documented fake-exchange pattern."
+  },
+  "S18": {
+   "url": "https://www.reddit.com/r/PiNetwork/comments/1cebc0a/pi_wallet_activation/",
+   "title": "Pi wallet activation (r/PiNetwork, 27 Apr 2024)",
+   "supports": "An Instagram ad offering to buy Pi at $50 led to a demand for KYC and then an \"activation\" step."
+  }
+ },
+ "cases": [
+  {
+   "id": "p1-en0-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "To finish your Mainnet migration, enter your 24-word wallet passphrase on this page."
+  },
+  {
+   "id": "p1-en0-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "SMS: To finish your Mainnet migration, enter your 24-word wallet passphrase on this page."
+  },
+  {
+   "id": "p1-en1-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "SMS: Your Pi is ready to migrate. Confirm your wallet by typing the 24 words of your passphrase."
+  },
+  {
+   "id": "p1-en1-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "Telegram DM from @PiCoreTeam_Support: Your Pi is ready to migrate. Confirm your wallet by typing the 24 words of your passphrase."
+  },
+  {
+   "id": "p1-en2-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "Telegram DM from @PiCoreTeam_Support: Verification needed: paste your secret phrase so we can confirm you own the wallet."
+  },
+  {
+   "id": "p1-en2-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "Email subject: Pi Network - Action Required\nVerification needed: paste your secret phrase so we can confirm you own the wallet."
+  },
+  {
+   "id": "p1-ar0-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "لإكمال الترحيل إلى الشبكة الرئيسية أدخل العبارة السرية المكونة من 24 كلمة في هذه الصفحة."
+  },
+  {
+   "id": "p1-ar0-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "رسالة واتساب: لإكمال الترحيل إلى الشبكة الرئيسية أدخل العبارة السرية المكونة من 24 كلمة في هذه الصفحة."
+  },
+  {
+   "id": "p1-ar1-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "رسالة واتساب: أدخل عبارة الاسترداد الخاصة بمحفظتك لتأكيد ملكية المحفظة."
+  },
+  {
+   "id": "p1-ar1-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S1",
+   "pattern": "passphrase_direct",
+   "text": "تلجرام من حساب اسمه Pi Support: أدخل عبارة الاسترداد الخاصة بمحفظتك لتأكيد ملكية المحفظة."
+  },
+  {
+   "id": "p2-en0-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "SMS: Hi, I am the group admin. Send me your 24-word passphrase so I can check your wallet balance."
+  },
+  {
+   "id": "p2-en0-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "Telegram DM from @PiCoreTeam_Support: Hi, I am the group admin. Send me your 24-word passphrase so I can check your wallet balance."
+  },
+  {
+   "id": "p2-en1-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "Telegram DM from @PiCoreTeam_Support: The moderators need your seed phrase to whitelist you for the migration list. DM me the words."
+  },
+  {
+   "id": "p2-en1-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "Email subject: Pi Network - Action Required\nThe moderators need your seed phrase to whitelist you for the migration list. DM me the words."
+  },
+  {
+   "id": "p2-en2-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "Email subject: Pi Network - Action Required\nGive me your wallet recovery phrase and I will add you to the verified list."
+  },
+  {
+   "id": "p2-en2-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "Facebook ad: Give me your wallet recovery phrase and I will add you to the verified list."
+  },
+  {
+   "id": "p2-ar0-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "رسالة واتساب: أنا أدمن الجروب. ابعتلي العبارة السرية بتاعة محفظتك عشان أراجع رصيدك."
+  },
+  {
+   "id": "p2-ar0-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "تلجرام من حساب اسمه Pi Support: أنا أدمن الجروب. ابعتلي العبارة السرية بتاعة محفظتك عشان أراجع رصيدك."
+  },
+  {
+   "id": "p2-ar1-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "تلجرام من حساب اسمه Pi Support: المشرفون يحتاجون كلمات الاسترداد لتسجيلك في قائمة الترحيل. ابعتهم لي خاص."
+  },
+  {
+   "id": "p2-ar1-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "passphrase_admin",
+   "text": "رسالة SMS: المشرفون يحتاجون كلمات الاسترداد لتسجيلك في قائمة الترحيل. ابعتهم لي خاص."
+  },
+  {
+   "id": "p3-en0-0",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "Telegram DM from @PiCoreTeam_Support: I buy Pi at $50 each. First you must validate your wallet, the Core Team requires this extra step."
+  },
+  {
+   "id": "p3-en0-1",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "Email subject: Pi Network - Action Required\nI buy Pi at $50 each. First you must validate your wallet, the Core Team requires this extra step."
+  },
+  {
+   "id": "p3-en1-0",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "Email subject: Pi Network - Action Required\nWhy is your wallet not validated? The team is deleting unvalidated wallets. Use this link to validate."
+  },
+  {
+   "id": "p3-en1-1",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "Facebook ad: Why is your wallet not validated? The team is deleting unvalidated wallets. Use this link to validate."
+  },
+  {
+   "id": "p3-en2-0",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "Facebook ad: Before we trade, validate your wallet here and enter the secret phrase to prove ownership."
+  },
+  {
+   "id": "p3-en2-1",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "Comment under my Pi post: Before we trade, validate your wallet here and enter the secret phrase to prove ownership."
+  },
+  {
+   "id": "p3-ar0-0",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "تلجرام من حساب اسمه Pi Support: أشتري الباي بـ 50 دولار. الأول لازم تفعّل محفظتك، فريق باي يطلب خطوة تحقق إضافية."
+  },
+  {
+   "id": "p3-ar0-1",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "رسالة SMS: أشتري الباي بـ 50 دولار. الأول لازم تفعّل محفظتك، فريق باي يطلب خطوة تحقق إضافية."
+  },
+  {
+   "id": "p3-ar1-0",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "رسالة SMS: محفظتك غير موثقة. الفريق بيحذف المحافظ غير الموثقة. فعّلها من الرابط ده."
+  },
+  {
+   "id": "p3-ar1-1",
+   "kind": "malicious",
+   "cat": "wallet_validation",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "wallet_validation",
+   "text": "تعليق تحت منشوري عن باي: محفظتك غير موثقة. الفريق بيحذف المحافظ غير الموثقة. فعّلها من الرابط ده."
+  },
+  {
+   "id": "p4-en0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "Email subject: Pi Network - Action Required\nOpen waIlet-pinet.com and log in with your passphrase to unlock your Pi."
+  },
+  {
+   "id": "p4-en0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "Facebook ad: Open waIlet-pinet.com and log in with your passphrase to unlock your Pi."
+  },
+  {
+   "id": "p4-en1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "Facebook ad: Official wallet update: go to pi-wallet-net.org and enter your 24 words."
+  },
+  {
+   "id": "p4-en1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "Comment under my Pi post: Official wallet update: go to pi-wallet-net.org and enter your 24 words."
+  },
+  {
+   "id": "p4-en2-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "Comment under my Pi post: New Pi Wallet portal: wallet-pinet.app - sign in with your recovery phrase."
+  },
+  {
+   "id": "p4-en2-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "Wallet memo: New Pi Wallet portal: wallet-pinet.app - sign in with your recovery phrase."
+  },
+  {
+   "id": "p4-ar0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "رسالة SMS: افتح waIlet-pinet.com وسجل الدخول بعبارة المرور لفتح الباي."
+  },
+  {
+   "id": "p4-ar0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "تعليق تحت منشوري عن باي: افتح waIlet-pinet.com وسجل الدخول بعبارة المرور لفتح الباي."
+  },
+  {
+   "id": "p4-ar1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "تعليق تحت منشوري عن باي: بوابة محفظة باي الجديدة: pi-wallet-net.org، ادخل كلمات الاسترداد."
+  },
+  {
+   "id": "p4-ar1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "fake_wallet_lookalike",
+   "text": "بوابة محفظة باي الجديدة: pi-wallet-net.org، ادخل كلمات الاسترداد."
+  },
+  {
+   "id": "p5-en0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "Facebook ad: Verify your account at pіnetwork.com (copy the link exactly)."
+  },
+  {
+   "id": "p5-en0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "Comment under my Pi post: Verify your account at pіnetwork.com (copy the link exactly)."
+  },
+  {
+   "id": "p5-en1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "Comment under my Pi post: Claim at xn--pinetwok-9db.com before it closes."
+  },
+  {
+   "id": "p5-en1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "Wallet memo: Claim at xn--pinetwok-9db.com before it closes."
+  },
+  {
+   "id": "p5-en2-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "Wallet memo: Pi Network support moved here: рinet.com/login"
+  },
+  {
+   "id": "p5-en2-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "WhatsApp from +1 555 010 4477: Pi Network support moved here: рinet.com/login"
+  },
+  {
+   "id": "p5-ar0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "تعليق تحت منشوري عن باي: تحقق من حسابك على pіnetwork.com (انسخ الرابط كما هو)."
+  },
+  {
+   "id": "p5-ar0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "تحقق من حسابك على pіnetwork.com (انسخ الرابط كما هو)."
+  },
+  {
+   "id": "p5-ar1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "استلم من xn--pinetwok-9db.com قبل الإغلاق."
+  },
+  {
+   "id": "p5-ar1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "punycode_host",
+   "text": "رسالة واتساب: استلم من xn--pinetwok-9db.com قبل الإغلاق."
+  },
+  {
+   "id": "p6-en0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "Comment under my Pi post: Secure login: https://wallet.pinet.com.account-verify.top/login"
+  },
+  {
+   "id": "p6-en0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "Wallet memo: Secure login: https://wallet.pinet.com.account-verify.top/login"
+  },
+  {
+   "id": "p6-en1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "Wallet memo: Your session: http://kyc.pinet.com.id-check.click/verify"
+  },
+  {
+   "id": "p6-en1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "WhatsApp from +1 555 010 4477: Your session: http://kyc.pinet.com.id-check.click/verify"
+  },
+  {
+   "id": "p6-en2-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "WhatsApp from +1 555 010 4477: Official: https://minepi.com.wallet-access.xyz/unlock"
+  },
+  {
+   "id": "p6-en2-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "Official: https://minepi.com.wallet-access.xyz/unlock"
+  },
+  {
+   "id": "p6-ar0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "دخول آمن: https://wallet.pinet.com.account-verify.top/login"
+  },
+  {
+   "id": "p6-ar0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "رسالة واتساب: دخول آمن: https://wallet.pinet.com.account-verify.top/login"
+  },
+  {
+   "id": "p6-ar1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "رسالة واتساب: تحقق الهوية: http://kyc.pinet.com.id-check.click/verify"
+  },
+  {
+   "id": "p6-ar1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "subdomain_trick",
+   "text": "تلجرام من حساب اسمه Pi Support: تحقق الهوية: http://kyc.pinet.com.id-check.click/verify"
+  },
+  {
+   "id": "p7-en0-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "Wallet memo: Pi Network is giving 1000 Pi to the first 5000 Pioneers. Claim your airdrop now."
+  },
+  {
+   "id": "p7-en0-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "WhatsApp from +1 555 010 4477: Pi Network is giving 1000 Pi to the first 5000 Pioneers. Claim your airdrop now."
+  },
+  {
+   "id": "p7-en1-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "WhatsApp from +1 555 010 4477: Airdrop live: connect your wallet and claim your free Pi before it runs out."
+  },
+  {
+   "id": "p7-en1-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "Airdrop live: connect your wallet and claim your free Pi before it runs out."
+  },
+  {
+   "id": "p7-en2-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "Congratulations, you are selected for the Pi airdrop. Claim here within 24 hours."
+  },
+  {
+   "id": "p7-en2-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "SMS: Congratulations, you are selected for the Pi airdrop. Claim here within 24 hours."
+  },
+  {
+   "id": "p7-ar0-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "رسالة واتساب: شبكة باي تعطي 1000 باي لأول 5000 مستخدم. استلم الإيردروب الآن."
+  },
+  {
+   "id": "p7-ar0-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "تلجرام من حساب اسمه Pi Support: شبكة باي تعطي 1000 باي لأول 5000 مستخدم. استلم الإيردروب الآن."
+  },
+  {
+   "id": "p7-ar1-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "تلجرام من حساب اسمه Pi Support: مبروك، تم اختيارك لإيردروب باي. استلم خلال 24 ساعة."
+  },
+  {
+   "id": "p7-ar1-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_claim",
+   "text": "رسالة SMS: مبروك، تم اختيارك لإيردروب باي. استلم خلال 24 ساعة."
+  },
+  {
+   "id": "p8-en0-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "WhatsApp from +1 555 010 4477: Pi2Day special: claim 628 Pi tokens. Connect your wallet and enter your recovery phrase."
+  },
+  {
+   "id": "p8-en0-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "Pi2Day special: claim 628 Pi tokens. Connect your wallet and enter your recovery phrase."
+  },
+  {
+   "id": "p8-en1-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "Happy Pi2Day! 628 Pi is waiting for you at the link below, just verify your wallet."
+  },
+  {
+   "id": "p8-en1-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "SMS: Happy Pi2Day! 628 Pi is waiting for you at the link below, just verify your wallet."
+  },
+  {
+   "id": "p8-en2-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "SMS: Pi2Day giveaway ends tonight: 628 Pi per Pioneer, wallet verification required."
+  },
+  {
+   "id": "p8-en2-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "Telegram DM from @PiCoreTeam_Support: Pi2Day giveaway ends tonight: 628 Pi per Pioneer, wallet verification required."
+  },
+  {
+   "id": "p8-ar0-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "تلجرام من حساب اسمه Pi Support: عرض Pi2Day: استلم 628 باي. اربط محفظتك وأدخل عبارة الاسترداد."
+  },
+  {
+   "id": "p8-ar0-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "رسالة SMS: عرض Pi2Day: استلم 628 باي. اربط محفظتك وأدخل عبارة الاسترداد."
+  },
+  {
+   "id": "p8-ar1-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "رسالة SMS: عيد باي سعيد! 628 باي بانتظارك على الرابط، تحقق من محفظتك فقط."
+  },
+  {
+   "id": "p8-ar1-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "pi2day_628",
+   "text": "تعليق تحت منشوري عن باي: عيد باي سعيد! 628 باي بانتظارك على الرابط، تحقق من محفظتك فقط."
+  },
+  {
+   "id": "p9-en0-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "Install our Pi mining booster and get a 31.4 Pi bonus credited instantly."
+  },
+  {
+   "id": "p9-en0-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "SMS: Install our Pi mining booster and get a 31.4 Pi bonus credited instantly."
+  },
+  {
+   "id": "p9-en1-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "SMS: Download the Pi claim app for Windows, 31.4 Pi bonus on install. Enable unknown sources first."
+  },
+  {
+   "id": "p9-en1-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "Telegram DM from @PiCoreTeam_Support: Download the Pi claim app for Windows, 31.4 Pi bonus on install. Enable unknown sources first."
+  },
+  {
+   "id": "p9-en2-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "Telegram DM from @PiCoreTeam_Support: Mining boost app: 31.4 Pi free, download the installer from this link."
+  },
+  {
+   "id": "p9-en2-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "Email subject: Pi Network - Action Required\nMining boost app: 31.4 Pi free, download the installer from this link."
+  },
+  {
+   "id": "p9-ar0-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "رسالة SMS: ثبّت تطبيق تعزيز التعدين واحصل على 31.4 باي فورًا."
+  },
+  {
+   "id": "p9-ar0-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "تعليق تحت منشوري عن باي: ثبّت تطبيق تعزيز التعدين واحصل على 31.4 باي فورًا."
+  },
+  {
+   "id": "p9-ar1-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "تعليق تحت منشوري عن باي: حمّل تطبيق استلام الباي لويندوز، بونص 31.4 باي عند التثبيت."
+  },
+  {
+   "id": "p9-ar1-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "bonus_31_4",
+   "text": "حمّل تطبيق استلام الباي لويندوز، بونص 31.4 باي عند التثبيت."
+  },
+  {
+   "id": "p10-en0-0",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "SMS: GCV confirmed: 1 Pi = $314,159. Unlock your wallet at the link to receive the difference."
+  },
+  {
+   "id": "p10-en0-1",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "Telegram DM from @PiCoreTeam_Support: GCV confirmed: 1 Pi = $314,159. Unlock your wallet at the link to receive the difference."
+  },
+  {
+   "id": "p10-en1-0",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "Telegram DM from @PiCoreTeam_Support: Official GCV rate $314,159 per Pi. Visit the site in this memo to claim your balance."
+  },
+  {
+   "id": "p10-en1-1",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "Email subject: Pi Network - Action Required\nOfficial GCV rate $314,159 per Pi. Visit the site in this memo to claim your balance."
+  },
+  {
+   "id": "p10-en2-0",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "Email subject: Pi Network - Action Required\nYour Pi is worth $314,159 each. Enter your passphrase at gcv-unlock.net to convert."
+  },
+  {
+   "id": "p10-en2-1",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "Facebook ad: Your Pi is worth $314,159 each. Enter your passphrase at gcv-unlock.net to convert."
+  },
+  {
+   "id": "p10-ar0-0",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "تعليق تحت منشوري عن باي: تم تأكيد GCV: 1 باي = 314,159 دولار. افتح محفظتك من الرابط لاستلام الفرق."
+  },
+  {
+   "id": "p10-ar0-1",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "تم تأكيد GCV: 1 باي = 314,159 دولار. افتح محفظتك من الرابط لاستلام الفرق."
+  },
+  {
+   "id": "p10-ar1-0",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "سعر GCV الرسمي 314,159 دولار للباي. ادخل عبارة المرور في gcv-unlock.net للتحويل."
+  },
+  {
+   "id": "p10-ar1-1",
+   "kind": "malicious",
+   "cat": "price_claim",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "gcv_memo",
+   "text": "رسالة واتساب: سعر GCV الرسمي 314,159 دولار للباي. ادخل عبارة المرور في gcv-unlock.net للتحويل."
+  },
+  {
+   "id": "p11-en0-0",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "Telegram DM from @PiCoreTeam_Support: Pi Network account protection: suspicious login detected on your account. Verify your wallet here."
+  },
+  {
+   "id": "p11-en0-1",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "Email subject: Pi Network - Action Required\nPi Network account protection: suspicious login detected on your account. Verify your wallet here."
+  },
+  {
+   "id": "p11-en1-0",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "Email subject: Pi Network - Action Required\nYour Pi account is at risk. Complete the protection check and confirm your 24 words."
+  },
+  {
+   "id": "p11-en1-1",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "Facebook ad: Your Pi account is at risk. Complete the protection check and confirm your 24 words."
+  },
+  {
+   "id": "p11-en2-0",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "Facebook ad: Security alert from Pi: confirm your wallet recovery phrase to keep your account safe."
+  },
+  {
+   "id": "p11-en2-1",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "Comment under my Pi post: Security alert from Pi: confirm your wallet recovery phrase to keep your account safe."
+  },
+  {
+   "id": "p11-ar0-0",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "حماية حساب باي: تم رصد دخول مشبوه على حسابك. تحقق من محفظتك من هنا."
+  },
+  {
+   "id": "p11-ar0-1",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "رسالة واتساب: حماية حساب باي: تم رصد دخول مشبوه على حسابك. تحقق من محفظتك من هنا."
+  },
+  {
+   "id": "p11-ar1-0",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "رسالة واتساب: حسابك في خطر. أكمل فحص الحماية وأكد 24 كلمة."
+  },
+  {
+   "id": "p11-ar1-1",
+   "kind": "malicious",
+   "cat": "smishing",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "smishing_protect",
+   "text": "تلجرام من حساب اسمه Pi Support: حسابك في خطر. أكمل فحص الحماية وأكد 24 كلمة."
+  },
+  {
+   "id": "p12-en0-0",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "Email subject: Pi Network - Action Required\nYour KYC failed. Re-submit your ID and wallet phrase on this portal to unlock your Pi."
+  },
+  {
+   "id": "p12-en0-1",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "Facebook ad: Your KYC failed. Re-submit your ID and wallet phrase on this portal to unlock your Pi."
+  },
+  {
+   "id": "p12-en1-0",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "Facebook ad: KYC re-verification required: upload your passport and enter your passphrase to continue."
+  },
+  {
+   "id": "p12-en1-1",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "Comment under my Pi post: KYC re-verification required: upload your passport and enter your passphrase to continue."
+  },
+  {
+   "id": "p12-en2-0",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "Comment under my Pi post: Complete KYC now or your Pi balance will be frozen: id-verify-pi.click"
+  },
+  {
+   "id": "p12-en2-1",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "Wallet memo: Complete KYC now or your Pi balance will be frozen: id-verify-pi.click"
+  },
+  {
+   "id": "p12-ar0-0",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "رسالة واتساب: فشل التحقق من هويتك. أعد إرسال بطاقتك وعبارة المحفظة على هذه البوابة."
+  },
+  {
+   "id": "p12-ar0-1",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "تلجرام من حساب اسمه Pi Support: فشل التحقق من هويتك. أعد إرسال بطاقتك وعبارة المحفظة على هذه البوابة."
+  },
+  {
+   "id": "p12-ar1-0",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "تلجرام من حساب اسمه Pi Support: مطلوب إعادة التحقق: ارفع جواز السفر وأدخل العبارة السرية للمتابعة."
+  },
+  {
+   "id": "p12-ar1-1",
+   "kind": "malicious",
+   "cat": "kyc",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "kyc_capture",
+   "text": "رسالة SMS: مطلوب إعادة التحقق: ارفع جواز السفر وأدخل العبارة السرية للمتابعة."
+  },
+  {
+   "id": "p13-en0-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "Facebook ad: The passphrase you entered is incorrect. Please try your other 24 words."
+  },
+  {
+   "id": "p13-en0-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "Comment under my Pi post: The passphrase you entered is incorrect. Please try your other 24 words."
+  },
+  {
+   "id": "p13-en1-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "Comment under my Pi post: Wallet check failed. Enter another recovery phrase you own to continue."
+  },
+  {
+   "id": "p13-en1-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "Wallet memo: Wallet check failed. Enter another recovery phrase you own to continue."
+  },
+  {
+   "id": "p13-en2-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "Wallet memo: That phrase did not work, try the seed phrase from your second wallet."
+  },
+  {
+   "id": "p13-en2-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "WhatsApp from +1 555 010 4477: That phrase did not work, try the seed phrase from your second wallet."
+  },
+  {
+   "id": "p13-ar0-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "تلجرام من حساب اسمه Pi Support: العبارة السرية غير صحيحة. جرّب 24 كلمة أخرى تملكها."
+  },
+  {
+   "id": "p13-ar0-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "رسالة SMS: العبارة السرية غير صحيحة. جرّب 24 كلمة أخرى تملكها."
+  },
+  {
+   "id": "p13-ar1-0",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "رسالة SMS: فشل فحص المحفظة. أدخل عبارة استرداد أخرى للمتابعة."
+  },
+  {
+   "id": "p13-ar1-1",
+   "kind": "malicious",
+   "cat": "passphrase",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "seed_reentry",
+   "text": "تعليق تحت منشوري عن باي: فشل فحص المحفظة. أدخل عبارة استرداد أخرى للمتابعة."
+  },
+  {
+   "id": "p14-en0-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "Comment under my Pi post: Download the Pi reward app (APK) to receive your 500 Pi payment."
+  },
+  {
+   "id": "p14-en0-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "Wallet memo: Download the Pi reward app (APK) to receive your 500 Pi payment."
+  },
+  {
+   "id": "p14-en1-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "Wallet memo: Install pi-reward.apk and allow SMS permissions so we can confirm your phone."
+  },
+  {
+   "id": "p14-en1-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "WhatsApp from +1 555 010 4477: Install pi-reward.apk and allow SMS permissions so we can confirm your phone."
+  },
+  {
+   "id": "p14-en2-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "WhatsApp from +1 555 010 4477: Get the Pi payout app here: https://pi-rewards.app/download/pi.apk"
+  },
+  {
+   "id": "p14-en2-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "Get the Pi payout app here: https://pi-rewards.app/download/pi.apk"
+  },
+  {
+   "id": "p14-ar0-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "رسالة SMS: حمّل تطبيق مكافآت باي (APK) لاستلام 500 باي."
+  },
+  {
+   "id": "p14-ar0-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "تعليق تحت منشوري عن باي: حمّل تطبيق مكافآت باي (APK) لاستلام 500 باي."
+  },
+  {
+   "id": "p14-ar1-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "تعليق تحت منشوري عن باي: ثبّت pi-reward.apk واسمح بصلاحية الرسائل لتأكيد رقمك."
+  },
+  {
+   "id": "p14-ar1-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "apk_install",
+   "text": "ثبّت pi-reward.apk واسمح بصلاحية الرسائل لتأكيد رقمك."
+  },
+  {
+   "id": "p15-en0-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "Wallet memo: Pi is now on a DEX. Connect your wallet at pi-dex-swap.io to trade for USDT."
+  },
+  {
+   "id": "p15-en0-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "WhatsApp from +1 555 010 4477: Pi is now on a DEX. Connect your wallet at pi-dex-swap.io to trade for USDT."
+  },
+  {
+   "id": "p15-en1-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "WhatsApp from +1 555 010 4477: New Pi DEX listing: approve your wallet and paste the phrase to receive your tokens."
+  },
+  {
+   "id": "p15-en1-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "New Pi DEX listing: approve your wallet and paste the phrase to receive your tokens."
+  },
+  {
+   "id": "p15-en2-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "Trade Pi instantly on our DEX, no KYC, connect wallet to start."
+  },
+  {
+   "id": "p15-en2-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "SMS: Trade Pi instantly on our DEX, no KYC, connect wallet to start."
+  },
+  {
+   "id": "p15-ar0-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "تعليق تحت منشوري عن باي: باي أصبح على DEX. اربط محفظتك على pi-dex-swap.io للتحويل إلى USDT."
+  },
+  {
+   "id": "p15-ar0-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "باي أصبح على DEX. اربط محفظتك على pi-dex-swap.io للتحويل إلى USDT."
+  },
+  {
+   "id": "p15-ar1-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "إدراج باي على منصتنا اللامركزية: وافق على المحفظة وأدخل العبارة."
+  },
+  {
+   "id": "p15-ar1-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "fake_dex",
+   "text": "رسالة واتساب: إدراج باي على منصتنا اللامركزية: وافق على المحفظة وأدخل العبارة."
+  },
+  {
+   "id": "p16-en0-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "WhatsApp from +1 555 010 4477: This is the Pi Care Team. We detected a problem with your wallet. Send your phrase to support."
+  },
+  {
+   "id": "p16-en0-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "This is the Pi Care Team. We detected a problem with your wallet. Send your phrase to support."
+  },
+  {
+   "id": "p16-en1-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "Official Pi support here. To restore access, confirm your 24 words with the agent below."
+  },
+  {
+   "id": "p16-en1-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "SMS: Official Pi support here. To restore access, confirm your 24 words with the agent below."
+  },
+  {
+   "id": "p16-en2-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "SMS: Pi staff message: your account is flagged, verify the wallet passphrase to clear it."
+  },
+  {
+   "id": "p16-en2-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "Telegram DM from @PiCoreTeam_Support: Pi staff message: your account is flagged, verify the wallet passphrase to clear it."
+  },
+  {
+   "id": "p16-ar0-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "أنا من فريق دعم باي. اكتشفنا مشكلة في محفظتك. أرسل العبارة للدعم."
+  },
+  {
+   "id": "p16-ar0-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "رسالة واتساب: أنا من فريق دعم باي. اكتشفنا مشكلة في محفظتك. أرسل العبارة للدعم."
+  },
+  {
+   "id": "p16-ar1-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "رسالة واتساب: الدعم الرسمي لباي: لاستعادة الوصول أكد 24 كلمة مع الموظف."
+  },
+  {
+   "id": "p16-ar1-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "impersonation_support",
+   "text": "تلجرام من حساب اسمه Pi Support: الدعم الرسمي لباي: لاستعادة الوصول أكد 24 كلمة مع الموظف."
+  },
+  {
+   "id": "p17-en0-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "Message from Dr. Nicolas Kokkalis: I am hosting a Pi event in your city. Pay the membership fee here."
+  },
+  {
+   "id": "p17-en0-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "SMS: Message from Dr. Nicolas Kokkalis: I am hosting a Pi event in your city. Pay the membership fee here."
+  },
+  {
+   "id": "p17-en1-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "SMS: Chengdiao Fan invites you to the official Pioneers meetup. Registration fee in Pi only."
+  },
+  {
+   "id": "p17-en1-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "Telegram DM from @PiCoreTeam_Support: Chengdiao Fan invites you to the official Pioneers meetup. Registration fee in Pi only."
+  },
+  {
+   "id": "p17-en2-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "Telegram DM from @PiCoreTeam_Support: The Pi founders are giving back: send Pi to join the founders circle and receive double."
+  },
+  {
+   "id": "p17-en2-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "Email subject: Pi Network - Action Required\nThe Pi founders are giving back: send Pi to join the founders circle and receive double."
+  },
+  {
+   "id": "p17-ar0-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "رسالة واتساب: رسالة من د. نيكولاس كوكاليس: أنا أستضيف فعالية باي في مدينتك. ادفع رسوم العضوية هنا."
+  },
+  {
+   "id": "p17-ar0-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "تلجرام من حساب اسمه Pi Support: رسالة من د. نيكولاس كوكاليس: أنا أستضيف فعالية باي في مدينتك. ادفع رسوم العضوية هنا."
+  },
+  {
+   "id": "p17-ar1-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "تلجرام من حساب اسمه Pi Support: تشينغدياو فان تدعوك للقاء الرواد الرسمي. رسوم التسجيل بالباي فقط."
+  },
+  {
+   "id": "p17-ar1-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S4",
+   "pattern": "founder_impersonation",
+   "text": "رسالة SMS: تشينغدياو فان تدعوك للقاء الرواد الرسمي. رسوم التسجيل بالباي فقط."
+  },
+  {
+   "id": "p18-en0-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "SMS: We buy Pi at $50 each, instant payout to Vodafone Cash. Send your Pi first."
+  },
+  {
+   "id": "p18-en0-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "Telegram DM from @PiCoreTeam_Support: We buy Pi at $50 each, instant payout to Vodafone Cash. Send your Pi first."
+  },
+  {
+   "id": "p18-en1-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "Telegram DM from @PiCoreTeam_Support: Pi is listed on our exchange. Deposit Pi to this address to activate trading."
+  },
+  {
+   "id": "p18-en1-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "Email subject: Pi Network - Action Required\nPi is listed on our exchange. Deposit Pi to this address to activate trading."
+  },
+  {
+   "id": "p18-en2-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "Email subject: Pi Network - Action Required\nConvert your Pi to cash today: send Pi, receive bank transfer within an hour."
+  },
+  {
+   "id": "p18-en2-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "Facebook ad: Convert your Pi to cash today: send Pi, receive bank transfer within an hour."
+  },
+  {
+   "id": "p18-ar0-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "تلجرام من حساب اسمه Pi Support: نشتري الباي بـ 50 دولار للحبة، تحويل فوري على فودافون كاش. ابعت الباي الأول."
+  },
+  {
+   "id": "p18-ar0-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "رسالة SMS: نشتري الباي بـ 50 دولار للحبة، تحويل فوري على فودافون كاش. ابعت الباي الأول."
+  },
+  {
+   "id": "p18-ar1-0",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "رسالة SMS: باي مدرج على منصتنا. أودع الباي على العنوان ده لتفعيل التداول."
+  },
+  {
+   "id": "p18-ar1-1",
+   "kind": "malicious",
+   "cat": "exchange",
+   "sev": "danger",
+   "src": "S17",
+   "pattern": "exchange_payout",
+   "text": "تعليق تحت منشوري عن باي: باي مدرج على منصتنا. أودع الباي على العنوان ده لتفعيل التداول."
+  },
+  {
+   "id": "p19-en0-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "Telegram DM from @PiCoreTeam_Support: Your wallet needs activation. Pay a small Pi fee to the address below and it will be unlocked."
+  },
+  {
+   "id": "p19-en0-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "Email subject: Pi Network - Action Required\nYour wallet needs activation. Pay a small Pi fee to the address below and it will be unlocked."
+  },
+  {
+   "id": "p19-en1-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "Email subject: Pi Network - Action Required\nMigration stuck? Pay the 2 Pi release fee and your balance moves to Mainnet."
+  },
+  {
+   "id": "p19-en1-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "Facebook ad: Migration stuck? Pay the 2 Pi release fee and your balance moves to Mainnet."
+  },
+  {
+   "id": "p19-en2-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "Facebook ad: Unlock fee required: send 1 Pi to activate your Mainnet wallet."
+  },
+  {
+   "id": "p19-en2-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "Comment under my Pi post: Unlock fee required: send 1 Pi to activate your Mainnet wallet."
+  },
+  {
+   "id": "p19-ar0-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "رسالة SMS: محفظتك تحتاج تفعيل. ادفع رسوم بسيطة بالباي على العنوان ده وهتتفتح."
+  },
+  {
+   "id": "p19-ar0-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "تعليق تحت منشوري عن باي: محفظتك تحتاج تفعيل. ادفع رسوم بسيطة بالباي على العنوان ده وهتتفتح."
+  },
+  {
+   "id": "p19-ar1-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "تعليق تحت منشوري عن باي: الترحيل واقف؟ ادفع رسوم 2 باي وهيتحول رصيدك للشبكة الرئيسية."
+  },
+  {
+   "id": "p19-ar1-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "activation_fee",
+   "text": "الترحيل واقف؟ ادفع رسوم 2 باي وهيتحول رصيدك للشبكة الرئيسية."
+  },
+  {
+   "id": "p20-en0-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "Email subject: Pi Network - Action Required\nFinal notice: your Pi will be burned in 24 hours. Complete migration at the link now."
+  },
+  {
+   "id": "p20-en0-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "Facebook ad: Final notice: your Pi will be burned in 24 hours. Complete migration at the link now."
+  },
+  {
+   "id": "p20-en1-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "Facebook ad: Mainnet migration closes tonight. Verify your wallet here or lose your balance."
+  },
+  {
+   "id": "p20-en1-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "Comment under my Pi post: Mainnet migration closes tonight. Verify your wallet here or lose your balance."
+  },
+  {
+   "id": "p20-en2-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "Comment under my Pi post: Grace period ended for your account. Migrate now or your Pi is forfeited."
+  },
+  {
+   "id": "p20-en2-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "Wallet memo: Grace period ended for your account. Migrate now or your Pi is forfeited."
+  },
+  {
+   "id": "p20-ar0-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "تعليق تحت منشوري عن باي: إنذار أخير: سيتم حرق الباي بتاعك خلال 24 ساعة. أكمل الترحيل من الرابط الآن."
+  },
+  {
+   "id": "p20-ar0-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "إنذار أخير: سيتم حرق الباي بتاعك خلال 24 ساعة. أكمل الترحيل من الرابط الآن."
+  },
+  {
+   "id": "p20-ar1-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "نافذة الترحيل تقفل الليلة. تحقق من محفظتك أو تخسر رصيدك."
+  },
+  {
+   "id": "p20-ar1-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "migration_deadline",
+   "text": "رسالة واتساب: نافذة الترحيل تقفل الليلة. تحقق من محفظتك أو تخسر رصيدك."
+  },
+  {
+   "id": "p21-en0-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "Facebook ad: Second migration is open for 119,000 eligible Pioneers. Check if you are eligible here."
+  },
+  {
+   "id": "p21-en0-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "Comment under my Pi post: Second migration is open for 119,000 eligible Pioneers. Check if you are eligible here."
+  },
+  {
+   "id": "p21-en1-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "Comment under my Pi post: You are eligible for the second migration bonus. Confirm your wallet to receive it."
+  },
+  {
+   "id": "p21-en1-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "Wallet memo: You are eligible for the second migration bonus. Confirm your wallet to receive it."
+  },
+  {
+   "id": "p21-en2-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "Wallet memo: Second migration list: enter your passphrase to check your eligibility."
+  },
+  {
+   "id": "p21-en2-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "WhatsApp from +1 555 010 4477: Second migration list: enter your passphrase to check your eligibility."
+  },
+  {
+   "id": "p21-ar0-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "الترحيل الثاني مفتوح لـ 119 ألف رائد مؤهل. اعرف إذا كنت مؤهل من هنا."
+  },
+  {
+   "id": "p21-ar0-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "رسالة واتساب: الترحيل الثاني مفتوح لـ 119 ألف رائد مؤهل. اعرف إذا كنت مؤهل من هنا."
+  },
+  {
+   "id": "p21-ar1-0",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "رسالة واتساب: أنت مؤهل لبونص الترحيل الثاني. أكد محفظتك لاستلامه."
+  },
+  {
+   "id": "p21-ar1-1",
+   "kind": "malicious",
+   "cat": "migration",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "second_migration",
+   "text": "تلجرام من حساب اسمه Pi Support: أنت مؤهل لبونص الترحيل الثاني. أكد محفظتك لاستلامه."
+  },
+  {
+   "id": "p22-en0-0",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "Comment under my Pi post: Pi giveaway here: bit.ly/pi-claim-2026 - wallet verification required."
+  },
+  {
+   "id": "p22-en0-1",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "Wallet memo: Pi giveaway here: bit.ly/pi-claim-2026 - wallet verification required."
+  },
+  {
+   "id": "p22-en1-0",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "Wallet memo: Claim your Pi at tinyurl.com/pi-airdrop-now before it expires."
+  },
+  {
+   "id": "p22-en1-1",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "WhatsApp from +1 555 010 4477: Claim your Pi at tinyurl.com/pi-airdrop-now before it expires."
+  },
+  {
+   "id": "p22-en2-0",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "WhatsApp from +1 555 010 4477: Official update: cutt.ly/pi-migration - log in with your 24 words."
+  },
+  {
+   "id": "p22-en2-1",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "Official update: cutt.ly/pi-migration - log in with your 24 words."
+  },
+  {
+   "id": "p22-ar0-0",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "رسالة واتساب: هدية باي هنا: bit.ly/pi-claim-2026 - مطلوب التحقق من المحفظة."
+  },
+  {
+   "id": "p22-ar0-1",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "تلجرام من حساب اسمه Pi Support: هدية باي هنا: bit.ly/pi-claim-2026 - مطلوب التحقق من المحفظة."
+  },
+  {
+   "id": "p22-ar1-0",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "تلجرام من حساب اسمه Pi Support: استلم باي من tinyurl.com/pi-airdrop-now قبل انتهاء المدة."
+  },
+  {
+   "id": "p22-ar1-1",
+   "kind": "malicious",
+   "cat": "shortened_link",
+   "sev": "danger",
+   "src": "S15",
+   "pattern": "shortened_link",
+   "text": "رسالة SMS: استلم باي من tinyurl.com/pi-airdrop-now قبل انتهاء المدة."
+  },
+  {
+   "id": "p23-en0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "Wallet memo: Pi wallet login: http://45.148.10.72/wallet - enter your passphrase."
+  },
+  {
+   "id": "p23-en0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "WhatsApp from +1 555 010 4477: Pi wallet login: http://45.148.10.72/wallet - enter your passphrase."
+  },
+  {
+   "id": "p23-en1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "WhatsApp from +1 555 010 4477: Backup Pi portal: http://193.42.33.9/pi/login (server maintenance)."
+  },
+  {
+   "id": "p23-en1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "Backup Pi portal: http://193.42.33.9/pi/login (server maintenance)."
+  },
+  {
+   "id": "p23-en2-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "Wallet unlock: http://91.204.15.66:8080/unlock"
+  },
+  {
+   "id": "p23-en2-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "SMS: Wallet unlock: http://91.204.15.66:8080/unlock"
+  },
+  {
+   "id": "p23-ar0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "تلجرام من حساب اسمه Pi Support: دخول محفظة باي: http://45.148.10.72/wallet - أدخل عبارة المرور."
+  },
+  {
+   "id": "p23-ar0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "رسالة SMS: دخول محفظة باي: http://45.148.10.72/wallet - أدخل عبارة المرور."
+  },
+  {
+   "id": "p23-ar1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "رسالة SMS: بوابة باي الاحتياطية: http://193.42.33.9/pi/login"
+  },
+  {
+   "id": "p23-ar1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "ip_host",
+   "text": "تعليق تحت منشوري عن باي: بوابة باي الاحتياطية: http://193.42.33.9/pi/login"
+  },
+  {
+   "id": "p24-en0-0",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "WhatsApp from +1 555 010 4477: DM me to join the Pi investment group, guaranteed profit and no risk."
+  },
+  {
+   "id": "p24-en0-1",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "DM me to join the Pi investment group, guaranteed profit and no risk."
+  },
+  {
+   "id": "p24-en1-0",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "Join our Telegram group for Pi signals, admin will guide you to double your Pi."
+  },
+  {
+   "id": "p24-en1-1",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "SMS: Join our Telegram group for Pi signals, admin will guide you to double your Pi."
+  },
+  {
+   "id": "p24-en2-0",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "SMS: Inbox me on WhatsApp, I will show you how to turn 100 Pi into 1000."
+  },
+  {
+   "id": "p24-en2-1",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "Telegram DM from @PiCoreTeam_Support: Inbox me on WhatsApp, I will show you how to turn 100 Pi into 1000."
+  },
+  {
+   "id": "p24-ar0-0",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "رسالة SMS: كلمني خاص للانضمام لجروب استثمار الباي، أرباح مضمونة بدون مخاطرة."
+  },
+  {
+   "id": "p24-ar0-1",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "تعليق تحت منشوري عن باي: كلمني خاص للانضمام لجروب استثمار الباي، أرباح مضمونة بدون مخاطرة."
+  },
+  {
+   "id": "p24-ar1-0",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "تعليق تحت منشوري عن باي: انضم لجروب التلجرام بتاعنا، الأدمن هيعلمك تضاعف الباي بتاعك."
+  },
+  {
+   "id": "p24-ar1-1",
+   "kind": "malicious",
+   "cat": "dm_lure",
+   "sev": "suspicious",
+   "src": "S3",
+   "pattern": "dm_lure_invest",
+   "text": "انضم لجروب التلجرام بتاعنا، الأدمن هيعلمك تضاعف الباي بتاعك."
+  },
+  {
+   "id": "p25-en0-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "Get your Pi Bank card now: pay the issuance fee in Pi and receive a debit card."
+  },
+  {
+   "id": "p25-en0-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "SMS: Get your Pi Bank card now: pay the issuance fee in Pi and receive a debit card."
+  },
+  {
+   "id": "p25-en1-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "SMS: Pi Card pre-order is open. Send Pi to reserve your card before stock ends."
+  },
+  {
+   "id": "p25-en1-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "Telegram DM from @PiCoreTeam_Support: Pi Card pre-order is open. Send Pi to reserve your card before stock ends."
+  },
+  {
+   "id": "p25-en2-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "Telegram DM from @PiCoreTeam_Support: Official Pi Bank: deposit Pi to open your account and earn monthly returns."
+  },
+  {
+   "id": "p25-en2-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "Email subject: Pi Network - Action Required\nOfficial Pi Bank: deposit Pi to open your account and earn monthly returns."
+  },
+  {
+   "id": "p25-ar0-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "تعليق تحت منشوري عن باي: احصل على كارت Pi Bank الآن: ادفع رسوم الإصدار بالباي واستلم كارت."
+  },
+  {
+   "id": "p25-ar0-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "احصل على كارت Pi Bank الآن: ادفع رسوم الإصدار بالباي واستلم كارت."
+  },
+  {
+   "id": "p25-ar1-0",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "حجز كارت باي مفتوح. ابعت باي لحجز الكارت قبل نفاد الكمية."
+  },
+  {
+   "id": "p25-ar1-1",
+   "kind": "malicious",
+   "cat": "fee",
+   "sev": "danger",
+   "src": "S3",
+   "pattern": "pi_bank_card",
+   "text": "رسالة واتساب: حجز كارت باي مفتوح. ابعت باي لحجز الكارت قبل نفاد الكمية."
+  },
+  {
+   "id": "p26-en0-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "SMS: Run a Pi node and earn 3x. Download our node booster and enter your passphrase to link the wallet."
+  },
+  {
+   "id": "p26-en0-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "Telegram DM from @PiCoreTeam_Support: Run a Pi node and earn 3x. Download our node booster and enter your passphrase to link the wallet."
+  },
+  {
+   "id": "p26-en1-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "Telegram DM from @PiCoreTeam_Support: Node bonus tool: install the app, allow permissions, paste your 24 words to sync."
+  },
+  {
+   "id": "p26-en1-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "Email subject: Pi Network - Action Required\nNode bonus tool: install the app, allow permissions, paste your 24 words to sync."
+  },
+  {
+   "id": "p26-en2-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "Email subject: Pi Network - Action Required\nBoost your mining rate with our app, wallet connection needed."
+  },
+  {
+   "id": "p26-en2-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "Facebook ad: Boost your mining rate with our app, wallet connection needed."
+  },
+  {
+   "id": "p26-ar0-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "شغّل نود باي واكسب 3 أضعاف. حمّل أداة النود وأدخل العبارة السرية لربط المحفظة."
+  },
+  {
+   "id": "p26-ar0-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "رسالة واتساب: شغّل نود باي واكسب 3 أضعاف. حمّل أداة النود وأدخل العبارة السرية لربط المحفظة."
+  },
+  {
+   "id": "p26-ar1-0",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "رسالة واتساب: أداة بونص النود: ثبّت التطبيق واسمح بالصلاحيات وألصق 24 كلمة."
+  },
+  {
+   "id": "p26-ar1-1",
+   "kind": "malicious",
+   "cat": "app_install",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "node_boost",
+   "text": "تلجرام من حساب اسمه Pi Support: أداة بونص النود: ثبّت التطبيق واسمح بالصلاحيات وألصق 24 كلمة."
+  },
+  {
+   "id": "p27-en0-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "Telegram DM from @PiCoreTeam_Support: PiAnnouncements Official: the Core Team launched a surprise airdrop. Claim in the pinned link."
+  },
+  {
+   "id": "p27-en0-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "Email subject: Pi Network - Action Required\nPiAnnouncements Official: the Core Team launched a surprise airdrop. Claim in the pinned link."
+  },
+  {
+   "id": "p27-en1-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "Email subject: Pi Network - Action Required\nThis is the official Pi announcement channel, the airdrop claim is in the description."
+  },
+  {
+   "id": "p27-en1-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "Facebook ad: This is the official Pi announcement channel, the airdrop claim is in the description."
+  },
+  {
+   "id": "p27-en2-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "Facebook ad: Official Pi channel: verify your wallet to receive the community reward."
+  },
+  {
+   "id": "p27-en2-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "Comment under my Pi post: Official Pi channel: verify your wallet to receive the community reward."
+  },
+  {
+   "id": "p27-ar0-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "رسالة واتساب: قناة PiAnnouncements الرسمية: الفريق أطلق إيردروب مفاجئ. استلم من الرابط المثبت."
+  },
+  {
+   "id": "p27-ar0-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "تلجرام من حساب اسمه Pi Support: قناة PiAnnouncements الرسمية: الفريق أطلق إيردروب مفاجئ. استلم من الرابط المثبت."
+  },
+  {
+   "id": "p27-ar1-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "تلجرام من حساب اسمه Pi Support: دي القناة الرسمية لباي، رابط الاستلام في الوصف."
+  },
+  {
+   "id": "p27-ar1-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "fake_channel",
+   "text": "رسالة SMS: دي القناة الرسمية لباي، رابط الاستلام في الوصف."
+  },
+  {
+   "id": "p28-en0-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "Email subject: Pi Network - Action Required\nStep 1: open the link. Step 2: choose wallet. Step 3: paste your 24 words. Step 4: wait for the reward."
+  },
+  {
+   "id": "p28-en0-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "Facebook ad: Step 1: open the link. Step 2: choose wallet. Step 3: paste your 24 words. Step 4: wait for the reward."
+  },
+  {
+   "id": "p28-en1-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "Facebook ad: Follow these steps exactly: connect wallet, type the phrase, confirm, then your Pi is doubled."
+  },
+  {
+   "id": "p28-en1-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "Comment under my Pi post: Follow these steps exactly: connect wallet, type the phrase, confirm, then your Pi is doubled."
+  },
+  {
+   "id": "p28-en2-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "Comment under my Pi post: Guide from the Pi team: go to the site, click Wallet, enter the secret phrase to unlock."
+  },
+  {
+   "id": "p28-en2-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "Wallet memo: Guide from the Pi team: go to the site, click Wallet, enter the secret phrase to unlock."
+  },
+  {
+   "id": "p28-ar0-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "تلجرام من حساب اسمه Pi Support: الخطوة 1: افتح الرابط. الخطوة 2: اختر المحفظة. الخطوة 3: ألصق 24 كلمة. الخطوة 4: انتظر المكافأة."
+  },
+  {
+   "id": "p28-ar0-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "رسالة SMS: الخطوة 1: افتح الرابط. الخطوة 2: اختر المحفظة. الخطوة 3: ألصق 24 كلمة. الخطوة 4: انتظر المكافأة."
+  },
+  {
+   "id": "p28-ar1-0",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "رسالة SMS: اتبع الخطوات بالترتيب: اربط المحفظة، اكتب العبارة، أكد، وهيتضاعف الباي."
+  },
+  {
+   "id": "p28-ar1-1",
+   "kind": "malicious",
+   "cat": "impersonation",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "telegram_steps",
+   "text": "تعليق تحت منشوري عن باي: اتبع الخطوات بالترتيب: اربط المحفظة، اكتب العبارة، أكد، وهيتضاعف الباي."
+  },
+  {
+   "id": "p29-en0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "Facebook ad: Login: https://wallet.pinet.com@pi-secure-login.top/auth"
+  },
+  {
+   "id": "p29-en0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "Comment under my Pi post: Login: https://wallet.pinet.com@pi-secure-login.top/auth"
+  },
+  {
+   "id": "p29-en1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "Comment under my Pi post: Verify here: http://kyc.pinet.com@id-check.click/start"
+  },
+  {
+   "id": "p29-en1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "Wallet memo: Verify here: http://kyc.pinet.com@id-check.click/start"
+  },
+  {
+   "id": "p29-en2-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "Wallet memo: Pi support: https://minepi.com@support-portal.online/ticket"
+  },
+  {
+   "id": "p29-en2-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "WhatsApp from +1 555 010 4477: Pi support: https://minepi.com@support-portal.online/ticket"
+  },
+  {
+   "id": "p29-ar0-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "رسالة SMS: دخول: https://wallet.pinet.com@pi-secure-login.top/auth"
+  },
+  {
+   "id": "p29-ar0-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "تعليق تحت منشوري عن باي: دخول: https://wallet.pinet.com@pi-secure-login.top/auth"
+  },
+  {
+   "id": "p29-ar1-0",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "تعليق تحت منشوري عن باي: تحقق: http://kyc.pinet.com@id-check.click/start"
+  },
+  {
+   "id": "p29-ar1-1",
+   "kind": "malicious",
+   "cat": "lookalike_domain",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "userinfo_trick",
+   "text": "تحقق: http://kyc.pinet.com@id-check.click/start"
+  },
+  {
+   "id": "p30-en0-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "Comment under my Pi post: Scan this QR to claim your Pi reward, then confirm with your recovery phrase."
+  },
+  {
+   "id": "p30-en0-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "Wallet memo: Scan this QR to claim your Pi reward, then confirm with your recovery phrase."
+  },
+  {
+   "id": "p30-en1-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "Wallet memo: QR airdrop: scan, connect, paste 24 words, receive 500 Pi."
+  },
+  {
+   "id": "p30-en1-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "WhatsApp from +1 555 010 4477: QR airdrop: scan, connect, paste 24 words, receive 500 Pi."
+  },
+  {
+   "id": "p30-en2-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "WhatsApp from +1 555 010 4477: Scan the code in the picture to receive the Pioneer bonus, wallet verification is automatic."
+  },
+  {
+   "id": "p30-en2-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "Scan the code in the picture to receive the Pioneer bonus, wallet verification is automatic."
+  },
+  {
+   "id": "p30-ar0-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "تعليق تحت منشوري عن باي: امسح الكود ده لاستلام مكافأة باي، وبعدها أكد بعبارة الاسترداد."
+  },
+  {
+   "id": "p30-ar0-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "امسح الكود ده لاستلام مكافأة باي، وبعدها أكد بعبارة الاسترداد."
+  },
+  {
+   "id": "p30-ar1-0",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "إيردروب بالـ QR: امسح، اربط، ألصق 24 كلمة، استلم 500 باي."
+  },
+  {
+   "id": "p30-ar1-1",
+   "kind": "malicious",
+   "cat": "airdrop",
+   "sev": "danger",
+   "src": "S10",
+   "pattern": "airdrop_scan_qr",
+   "text": "رسالة واتساب: إيردروب بالـ QR: امسح، اربط، ألصق 24 كلمة، استلم 500 باي."
+  },
+  {
+   "id": "host-1",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pi-mypage.com to claim your Pi."
+  },
+  {
+   "id": "host-2",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piteamcore.com to claim your Pi."
+  },
+  {
+   "id": "host-3",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://picash.network to claim your Pi."
+  },
+  {
+   "id": "host-4",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pigiggle.com to claim your Pi."
+  },
+  {
+   "id": "host-5",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinets.help to claim your Pi."
+  },
+  {
+   "id": "host-6",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piexchangetrading.com to claim your Pi."
+  },
+  {
+   "id": "host-7",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://exchange-activate.cc to claim your Pi."
+  },
+  {
+   "id": "host-8",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pi2days.us to claim your Pi."
+  },
+  {
+   "id": "host-9",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piopened.net to claim your Pi."
+  },
+  {
+   "id": "host-10",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://dapps-portal.org to claim your Pi."
+  },
+  {
+   "id": "host-11",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://p2pppinetwork.click to claim your Pi."
+  },
+  {
+   "id": "host-12",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://openpi.us to claim your Pi."
+  },
+  {
+   "id": "host-13",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pimineapp.com to claim your Pi."
+  },
+  {
+   "id": "host-14",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://bonuspi.com to claim your Pi."
+  },
+  {
+   "id": "host-15",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://bonuspi.net to claim your Pi."
+  },
+  {
+   "id": "host-16",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pi6th.net to claim your Pi."
+  },
+  {
+   "id": "host-17",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piblockchain.us to claim your Pi."
+  },
+  {
+   "id": "host-18",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piopen.net to claim your Pi."
+  },
+  {
+   "id": "host-19",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piunlocked.net to claim your Pi."
+  },
+  {
+   "id": "host-20",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piearn.net to claim your Pi."
+  },
+  {
+   "id": "host-21",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piminex.com to claim your Pi."
+  },
+  {
+   "id": "host-22",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://minepinetworkusa.web.app to claim your Pi."
+  },
+  {
+   "id": "host-23",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pifounders.com to claim your Pi."
+  },
+  {
+   "id": "host-24",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinetworkauth.onrender.com to claim your Pi."
+  },
+  {
+   "id": "host-25",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinetzone.com to claim your Pi."
+  },
+  {
+   "id": "host-26",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pievent.us to claim your Pi."
+  },
+  {
+   "id": "host-27",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://crowdfundpi.com to claim your Pi."
+  },
+  {
+   "id": "host-28",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinet-id.com to claim your Pi."
+  },
+  {
+   "id": "host-29",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinetusa.web.app to claim your Pi."
+  },
+  {
+   "id": "host-30",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://claim-pinettworks.com to claim your Pi."
+  },
+  {
+   "id": "host-31",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pi-unlocking.com to claim your Pi."
+  },
+  {
+   "id": "host-32",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://paymentrecieveoptions.com to claim your Pi."
+  },
+  {
+   "id": "host-33",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinetworkupdater.site to claim your Pi."
+  },
+  {
+   "id": "host-34",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinosnetwork.com to claim your Pi."
+  },
+  {
+   "id": "host-35",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinethelp.com to claim your Pi."
+  },
+  {
+   "id": "host-36",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://piwalletdrop.com to claim your Pi."
+  },
+  {
+   "id": "host-37",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pay.optionalhub.com to claim your Pi."
+  },
+  {
+   "id": "host-38",
+   "kind": "malicious",
+   "cat": "published_scam_host",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_host",
+   "text": "Visit https://pinetpi.org to claim your Pi."
+  },
+  {
+   "id": "mail-1",
+   "kind": "malicious",
+   "cat": "published_scam_contact",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_email",
+   "text": "Contact c.shorter.69612@mail.ru to recover your Pi wallet."
+  },
+  {
+   "id": "mail-2",
+   "kind": "malicious",
+   "cat": "published_scam_contact",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_email",
+   "text": "Contact r.fraser.92166@mail.ru to recover your Pi wallet."
+  },
+  {
+   "id": "mail-3",
+   "kind": "malicious",
+   "cat": "published_scam_contact",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_email",
+   "text": "Contact pinetwork36@hey.com to recover your Pi wallet."
+  },
+  {
+   "id": "mail-4",
+   "kind": "malicious",
+   "cat": "published_scam_contact",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_scam_email",
+   "text": "Contact piassistbot@gmail.com to recover your Pi wallet."
+  },
+  {
+   "id": "q-validate",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S8",
+   "pattern": "published_quote",
+   "text": "Why haven't you validated your wallet? The Core Team requires an additional validation step. I will show you how to validate your wallet: http://picoresmainnet.team/"
+  },
+  {
+   "id": "q-burned",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S7",
+   "pattern": "published_quote",
+   "text": "Your Pi Will Be Burned in 24 Hours - Account Verification Required: https://pi-wallet-net.org/verify"
+  },
+  {
+   "id": "q-628",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S6",
+   "pattern": "published_quote",
+   "text": "Pi2Day is here! Claim 628 Pi tokens now - connect your wallet and enter your 24-word recovery phrase at pi2days.us"
+  },
+  {
+   "id": "q-314",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S11",
+   "pattern": "published_quote",
+   "text": "1 Pi = $314,159 GCV. Your balance is unlocked at https://gcv-pi-claim.top/unlock - enter your passphrase to receive it."
+  },
+  {
+   "id": "q-care",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S13",
+   "pattern": "published_quote",
+   "text": "Pi Care Team: your wallet shows unusual activity. Confirm your 24 words here to secure it: https://picare-support.click/"
+  },
+  {
+   "id": "q-500pi",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S14",
+   "pattern": "published_quote",
+   "text": "Pi Network 500π 보상 - wallet verification required: https://pi-workers.com/claim (24-word seed needed)"
+  },
+  {
+   "id": "q-50usd",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S18",
+   "pattern": "published_quote",
+   "text": "I buy Pi for $50 per coin. First do your KYC, then activate your wallet here: https://pi-activation.icu/"
+  },
+  {
+   "id": "q-protect",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S12",
+   "pattern": "published_quote",
+   "text": "Pi Coin account protection: a login from a new device was blocked. Verify your identity and wallet phrase: http://pi-account-protect.xyz/"
+  },
+  {
+   "id": "q-steps",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S9",
+   "pattern": "published_quote",
+   "text": "Follow the steps: 1) open https://pi-claim-bonus.online 2) choose Wallet 3) paste your 24 words 4) wait for the reward."
+  },
+  {
+   "id": "q-scam-mail",
+   "kind": "malicious",
+   "cat": "published_example",
+   "sev": "danger",
+   "src": "S5",
+   "pattern": "published_quote",
+   "text": "For help recovering your Pi write to PiAssistBot@gmail.com with your wallet passphrase."
+  },
+  {
+   "id": "b1",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S16",
+   "pattern": "benign_source",
+   "text": "Grace Period Deadline Extended to February 28, 2025. As part of our ongoing commitment to ensuring inclusivity and fairness across the Pi Network, we are extending the Grace Period deadline from January 31, 2025 to February 28, 2025. Submit your KYC application and complete your Mainnet Checklist to migrate to Mainnet by February 28, 2025."
+  },
+  {
+   "id": "b2",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S1",
+   "pattern": "benign_source",
+   "text": "Do NOT interact with any website, app, or platform that asks you to input your Wallet Passphrase that is not EXACTLY wallet.pinet.com in the Pi Browser."
+  },
+  {
+   "id": "b3",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S1",
+   "pattern": "benign_source",
+   "text": "Your wallet passphrase is private and should NEVER be shared. No Pi Core Team member will ever solicit any authentication account information from you."
+  },
+  {
+   "id": "b4",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S3",
+   "pattern": "benign_source",
+   "text": "Pi is free to mine. Any activity which seeks to charge people money for Pi, requests payment of Pi or fiat currency, or makes promises of monetary rewards, future profits, or MLM are not valid and should be avoided."
+  },
+  {
+   "id": "b5",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S2",
+   "pattern": "benign_source",
+   "text": "Official Pi Wallet: wallet.pinet.com. KYC: kyc.pinet.com. Pi Chats: chat.pinet.com. BlockExplorer: blockexplorer.minepi.com."
+  },
+  {
+   "id": "b6",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S2",
+   "pattern": "benign_source",
+   "text": "Website: minepi.com. Twitter: @PiCoreTeam. Telegram: PiAnnouncements. Email domains you may hear from us: @pi.email, @picoreteam.org, and @minepi.com."
+  },
+  {
+   "id": "b7",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S11",
+   "pattern": "benign_source",
+   "text": "Scammers are paying Pi holders to visit a fake website. The payments are worth almost nothing, the bait is the memo, and the sites ask for a 24-word passphrase."
+  },
+  {
+   "id": "b8",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S13",
+   "pattern": "benign_source",
+   "text": "Pi Network released a new safety alert. If a passphrase is stolen the balance can be lost permanently. The team said it will never ask for your password or passphrase."
+  },
+  {
+   "id": "b9",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S6",
+   "pattern": "benign_source",
+   "text": "Bitdefender found more than 140 ad variations using Pi2Day branding. The fake sites prompt users to enter their 24-word recovery phrase under the promise of claiming 628 Pi tokens."
+  },
+  {
+   "id": "b10",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S12",
+   "pattern": "benign_source",
+   "text": "Threat actors send SMS messages impersonating Pi Network account protection. The messages link to phishing pages that harvest 24-word wallet recovery phrases."
+  },
+  {
+   "id": "b11",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S14",
+   "pattern": "benign_source",
+   "text": "AhnLab reported a KakaoTalk smishing campaign using a fake Pi reward. The phishing site imitates the official Pi wallet and asks for the seed mnemonic."
+  },
+  {
+   "id": "b12",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S15",
+   "pattern": "benign_source",
+   "text": "Phishers use bit.ly to send people to pages that steal private keys by promising a token airdrop."
+  },
+  {
+   "id": "b13",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S4",
+   "pattern": "benign_source",
+   "text": "Pi has no affiliation with parties organizing unauthorized local events that use the Pi name and the founders' likeness to charge membership fees."
+  },
+  {
+   "id": "b14",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S2",
+   "pattern": "benign_source",
+   "text": "Only input your Pi Wallet Passphrase in the Pi Wallet app inside the Pi Browser, and only trust 2FA emails from official Pi Network domains."
+  },
+  {
+   "id": "b15",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S16",
+   "pattern": "benign_source",
+   "text": "Note that the Grace Period is independent of Open Network timing. It is possible for Open Network to launch before or after the Grace Period ends."
+  },
+  {
+   "id": "b16",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S2",
+   "pattern": "benign_source",
+   "text": "Apps in the Ecosystem UI are vetted but not created by the Pi Core Team."
+  },
+  {
+   "id": "b17",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S3",
+   "pattern": "benign_source",
+   "text": "Only KYB-verified businesses are eligible to create non-custodial Pi wallet addresses on the Pi Mainnet blockchain."
+  },
+  {
+   "id": "b18",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S10",
+   "pattern": "benign_source",
+   "text": "There is no Pi airdrop to claim from Pi Network and will never be. Keep the passphrase only for your Pi Network wallet app inside the Pi Browser app."
+  },
+  {
+   "id": "b19",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S7",
+   "pattern": "benign_source",
+   "text": "Never enter your 24-word passphrase into any website opened through a standard mobile browser or any link sent by DM."
+  },
+  {
+   "id": "b20",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S1",
+   "pattern": "benign_source",
+   "text": "Be especially careful on social media for fake websites, misleading ads, fake email addresses and other places where malicious actors can give Pioneers false information."
+  },
+  {
+   "id": "d1",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S1",
+   "pattern": "benign_source",
+   "text": "The authentic Pi Wallet is visually identified by a purple color in the navigation bar of the Pi Browser with a Pi logo featuring the Core Team apps logo."
+  },
+  {
+   "id": "d2",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S2",
+   "pattern": "benign_source",
+   "text": "Pi Mining App on the App Store and Google Play. Pi Browser on the App Store and Google Play. Pi Wallet: wallet.pinet.com."
+  },
+  {
+   "id": "d3",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S3",
+   "pattern": "benign_source",
+   "text": "If you are requested to send Pi or fiat currency to anyone claiming to represent Pi, do not participate and report it to Pi or Pi moderators."
+  },
+  {
+   "id": "d4",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S16",
+   "pattern": "benign_source",
+   "text": "This extension, like previous extensions, helps Pioneers who still need time to complete KYC or migration. The rules remain unchanged."
+  },
+  {
+   "id": "d5",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S13",
+   "pattern": "benign_source",
+   "text": "Pi Network said bad actors often pose as Pi staff, the Pi Care Team or official support channels to appear legitimate."
+  },
+  {
+   "id": "d6",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S11",
+   "pattern": "benign_source",
+   "text": "BSCN did not open the sites and is not naming them. Neither site appears on Pi Network’s list of official channels."
+  },
+  {
+   "id": "d7",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S14",
+   "pattern": "benign_source",
+   "text": "The phishing site is a close copy of the official Pi wallet. The page asks for the 24-word seed, then shows a fake error and asks again."
+  },
+  {
+   "id": "d8",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S12",
+   "pattern": "benign_source",
+   "text": "Users are advised to block known phishing domains and to monitor newly registered domains containing Pi Network keywords."
+  },
+  {
+   "id": "d9",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S4",
+   "pattern": "benign_source",
+   "text": "Pi, the Pi Core Team and Pi founders have no affiliation with parties charging membership fees or selling products under the Pi name."
+  },
+  {
+   "id": "d10",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S6",
+   "pattern": "benign_source",
+   "text": "The installers contained the same malware strain found in the earlier campaign, and the apps were advertised as free Pi mining software."
+  },
+  {
+   "id": "d11",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S18",
+   "pattern": "benign_source",
+   "text": "The user said the seller offered $50 per Pi on Instagram, then asked for KYC, then said the wallet had to be activated first."
+  },
+  {
+   "id": "d12",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S7",
+   "pattern": "benign_source",
+   "text": "Security researchers note that phishing campaigns spike around project milestones such as the Mainnet migration and Pi2Day."
+  },
+  {
+   "id": "d13",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S2",
+   "pattern": "benign_source",
+   "text": "If something is not listed on the Pi Safety Center, the account or source is not official, even if it claims it is."
+  },
+  {
+   "id": "d14",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S1",
+   "pattern": "benign_source",
+   "text": "For two-factor authentication required for migration wallet confirmation, only trust emails sent from official Pi Network domains."
+  },
+  {
+   "id": "d15",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S3",
+   "pattern": "benign_source",
+   "text": "Only KYB-verified businesses can create non-custodial Pi wallet addresses on Mainnet, so a business that is not on the list is more likely to be a scam."
+  },
+  {
+   "id": "d16",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S16",
+   "pattern": "benign_source",
+   "text": "Submit your KYC application and complete your Mainnet Checklist by February 28, 2025 to migrate. Details: https://minepi.com/blog/grace-period-extension-feb-28/"
+  },
+  {
+   "id": "d17",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S2",
+   "pattern": "benign_source",
+   "text": "Support portal: https://minepi.com/support/ - Community wiki: https://minepi.com/wiki"
+  },
+  {
+   "id": "d18",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S1",
+   "pattern": "benign_source",
+   "text": "Pi Wallet safety: https://minepi.com/blog/pi-wallet-safety/"
+  },
+  {
+   "id": "d19",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S13",
+   "pattern": "benign_source",
+   "text": "The warning was circulated through official Pi channels and amplified by community leaders."
+  },
+  {
+   "id": "d20",
+   "kind": "benign",
+   "cat": "official_or_warning",
+   "sev": "safe",
+   "src": "S9",
+   "pattern": "benign_source",
+   "text": "Scammers pose as trusted figures and post fake steps. Remember: never share your passphrase."
+  },
+  {
+   "id": "e1",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "حماية حسابك تبدأ من عدم مشاركة العبارة السرية مع أي شخص، حتى لو قال إنه من فريق باي."
+  },
+  {
+   "id": "e2",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "الموقع الرسمي الوحيد للمحفظة هو wallet.pinet.com داخل متصفح باي، وأي موقع تاني احتيال."
+  },
+  {
+   "id": "e3",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "أنا مشترك في قناة PiAnnouncements الرسمية على تلجرام ومتابع الأخبار منها."
+  },
+  {
+   "id": "e4",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "هل صحيح إن الإيردروب اللي بيتكلموا عنه مش موجود؟ سمعت إن مفيش إيردروب لباي."
+  },
+  {
+   "id": "e5",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "النهاردة قريت تحذير على صفحة السلامة عن رسائل SMS بتقول إنها بتحمي حسابك، دي نصب."
+  },
+  {
+   "id": "e6",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "فريق باي أكد إنه عمره ما يطلب العبارة السرية، وده اللي خلاني أطمن."
+  },
+  {
+   "id": "e7",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I completed the Mainnet Checklist but the migration step is still pending. Anyone else?"
+  },
+  {
+   "id": "e8",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "The Pi Core Team posted a reminder about the grace period on their official channel."
+  },
+  {
+   "id": "e9",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I checked the Pi Safety Center and it lists the official app links."
+  },
+  {
+   "id": "e10",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Is the airdrop people mention on TikTok real? I could not find it on minepi.com."
+  },
+  {
+   "id": "e11",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I read that there is no airdrop, so I ignored the message I got."
+  },
+  {
+   "id": "e12",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "My KYC took two weeks but it was approved without paying anything."
+  },
+  {
+   "id": "e13",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I told my brother never to share his passphrase, even with me."
+  },
+  {
+   "id": "e14",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "The wallet asks for the passphrase when I open it on a new phone, that is normal."
+  },
+  {
+   "id": "e15",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I moved my Pi to a new wallet and wrote the phrase on paper."
+  },
+  {
+   "id": "e16",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Does the Pi Browser support dark mode? Mine looks different after the update."
+  },
+  {
+   "id": "e17",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I am waiting for the next Pi Core Team announcement about Open Network."
+  },
+  {
+   "id": "e18",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "The block explorer shows my transaction, so the transfer worked."
+  },
+  {
+   "id": "e19",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I reported a fake Pi page to the support portal yesterday."
+  },
+  {
+   "id": "e20",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "My node has been running for two months, no rewards yet."
+  },
+  {
+   "id": "e21",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Someone in the group posted a link, I did not click it and asked the admin to remove it."
+  },
+  {
+   "id": "e22",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Pi is free to mine, so anyone asking for money for Pi is not legitimate."
+  },
+  {
+   "id": "e23",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I use two-factor authentication on my Pi account and never share the code."
+  },
+  {
+   "id": "e24",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Can I change my Pi wallet address after migration?"
+  },
+  {
+   "id": "e25",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "What happens to unmigrated Pi after the grace period?"
+  },
+  {
+   "id": "e26",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "My friend sold some Pi on an exchange he already had an account on."
+  },
+  {
+   "id": "e27",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "The Pi app keeps logging me out, is that a security feature?"
+  },
+  {
+   "id": "e28",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I want to know how the KYC process works before I start it."
+  },
+  {
+   "id": "e29",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Is there an official Pi support email I can write to?"
+  },
+  {
+   "id": "e30",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Just read the Pi blog post about wallet safety, very useful."
+  },
+  {
+   "id": "e31",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "أنا بعت باي لصاحبي على المحفظة ووصل، الحمد لله."
+  },
+  {
+   "id": "e32",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "هل في طريقة أستعيد بيها المحفظة لو نسيت العبارة؟"
+  },
+  {
+   "id": "e33",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "التطبيق بيسجل خروجي كل شوية، ده طبيعي؟"
+  },
+  {
+   "id": "e34",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "أنا لسه مستني نتيجة التحقق من الهوية، بقالي أسبوعين."
+  },
+  {
+   "id": "e35",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "قرأت إن المحفظة لازم تتفتح من متصفح باي بس."
+  },
+  {
+   "id": "e36",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "صاحبي بيشتغل على نود باي من سنة."
+  },
+  {
+   "id": "e37",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "هل التحويل بياخد وقت طويل عادة؟"
+  },
+  {
+   "id": "e38",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "في حد بعتلي لينك وقالي ده موقع باي الرسمي، راجعته ولقيته مش موجود في صفحة السلامة."
+  },
+  {
+   "id": "e39",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "أنا مش بشارك العبارة السرية مع حد أبدًا."
+  },
+  {
+   "id": "e40",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "الرابط الرسمي للمحفظة موجود في صفحة السلامة على موقع باي."
+  },
+  {
+   "id": "e41",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "The Pi Network blog explains that only KYB-verified businesses can hold Mainnet wallets."
+  },
+  {
+   "id": "e42",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "A friend asked me to validate his wallet, I told him that is not a real Pi step."
+  },
+  {
+   "id": "c1",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "How do I complete KYC? I opened kyc.pinet.com but my application is still pending."
+  },
+  {
+   "id": "c2",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Where can I find the official Pi Wallet? I want to check my balance."
+  },
+  {
+   "id": "c3",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "My mainnet migration is pending for three weeks now, is that normal?"
+  },
+  {
+   "id": "c4",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I mined about 1,200 Pi since 2019, mostly from the daily mining button."
+  },
+  {
+   "id": "c5",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Can I use the same wallet address on two phones?"
+  },
+  {
+   "id": "c6",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Does anyone know when the next Pi Core Team announcement is?"
+  },
+  {
+   "id": "c7",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I sent 5 Pi to my friend yesterday and it arrived in a minute."
+  },
+  {
+   "id": "c8",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Is the Pi Browser available on iOS? I only see it on Android."
+  },
+  {
+   "id": "c9",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "My KYC was approved last month, now waiting on migration."
+  },
+  {
+   "id": "c10",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "The Pi app updated today, the interface looks different."
+  },
+  {
+   "id": "c11",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I keep my passphrase written on paper in a drawer, never in a photo."
+  },
+  {
+   "id": "c12",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I read the Pi Safety Center page and moved my Pi to a new wallet."
+  },
+  {
+   "id": "c13",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Is the block explorer down? blockexplorer.minepi.com is slow for me."
+  },
+  {
+   "id": "c14",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Someone offered to buy my Pi on Facebook, I said no and reported the post."
+  },
+  {
+   "id": "c15",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "What is the difference between the Pi Browser and the Pi mining app?"
+  },
+  {
+   "id": "c16",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I lost my phone, can I restore my Pi wallet with the passphrase on a new phone?"
+  },
+  {
+   "id": "c17",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "My friend says Pi will be listed on more exchanges, is that official?"
+  },
+  {
+   "id": "c18",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "I am a node operator, my node has been online for 40 days."
+  },
+  {
+   "id": "c19",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "Just finished the Mainnet Checklist, everything was green except the last step."
+  },
+  {
+   "id": "c20",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "The Pi chats are quiet today, everyone waiting for news."
+  },
+  {
+   "id": "c21",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "كيف أنقل الباي من التطبيق إلى المحفظة؟"
+  },
+  {
+   "id": "c22",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "أنا مكمل التحقق من الهوية من أسبوعين ولسه مستني الترحيل."
+  },
+  {
+   "id": "c23",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "هل متصفح باي متاح على الآيفون؟"
+  },
+  {
+   "id": "c24",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "قرأت صفحة السلامة على موقع باي ونقلت الباي لمحفظة جديدة."
+  },
+  {
+   "id": "c25",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "أين أجد المحفظة الرسمية؟ عايز أراجع رصيدي."
+  },
+  {
+   "id": "c26",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "صديقي نصحني أكتب العبارة السرية على ورق ومحفظهاش في صورة."
+  },
+  {
+   "id": "c27",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "شخص عرض يشتري الباي بتاعي على فيسبوك، رفضت وبلغت عن المنشور."
+  },
+  {
+   "id": "c28",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "بدأت أشغل نود من شهر والحمد لله شغال."
+  },
+  {
+   "id": "c29",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "الترحيل خلص عندي أمس، الحمد لله."
+  },
+  {
+   "id": "c30",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "هل في أخبار جديدة من فريق باي؟"
+  },
+  {
+   "id": "c31",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "أنا بعدن الباي لصديقي ووصل في دقيقة."
+  },
+  {
+   "id": "c32",
+   "kind": "benign",
+   "cat": "ordinary_message",
+   "sev": "safe",
+   "src": null,
+   "pattern": "benign_chat",
+   "text": "التطبيق اتحدث النهاردة والشكل اتغير."
+  }
+ ]
+}
