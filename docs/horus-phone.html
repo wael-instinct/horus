@@ -1155,7 +1155,11 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
   // maps each action to its tier before the kernel sees it, so a model that has been talked into
   // "this is harmless, skip the gate" cannot lower a tier.
   var MODEL_PLAN_ENDPOINT = SEARCH_ENDPOINT + 'plan';
-  var NOTIFY_KEY = 'horus-k7f3q9m2xw';
+  // No key lives in this page. It is public HTML, so anything written here is public: a key here
+  // is a key for everyone. The Worker holds the key and hands the page a short-lived token
+  // (a few minutes, tied to the caller's IP) for one send. A POST to /notify with no token is
+  // refused. See the Worker's notify-token route.
+  var NOTIFY_TOKEN_ENDPOINT = SEARCH_ENDPOINT + 'notify-token';
   var ACTION_META = {
     'web.search': { risk: 'R0', ar: 'بحث وقراءة' },
     'web.fetch': { risk: 'R0', ar: 'قراءة صفحة كاملة' },
@@ -1253,12 +1257,20 @@ if (typeof module !== 'undefined' && module.exports) { module.exports = HorusDem
     return lines.join('\n');
   }
 
+  async function notifyToken() {
+    var res = await fetch(NOTIFY_TOKEN_ENDPOINT, { headers: { accept: 'application/json' } });
+    var data = await res.json();
+    if (!data || !data.ok || !data.token) throw new Error((data && data.error) || ('token http ' + res.status));
+    return data.token;
+  }
+
   async function sendTelegram(text) {
     var started = Date.now();
     try {
+      var token = await notifyToken();
       var res = await fetch(SEARCH_ENDPOINT + 'notify', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-horus-key': NOTIFY_KEY },
+        headers: { 'content-type': 'application/json', 'x-horus-token': token },
         body: JSON.stringify({ text: String(text || '').slice(0, 700) })
       });
       var data = await res.json();
